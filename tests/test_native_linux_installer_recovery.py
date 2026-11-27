@@ -1445,12 +1445,25 @@ def test_managed_update_drill_binds_inputs_and_runs_offline(module, tmp_path, mo
     assert len(mounts) == 4 and all(mount.endswith(",readonly") for mount in mounts)
 
 
-def test_managed_drill_accepts_the_reviewed_debian_xvfb_dependencies(module):
-    module.validate_library_dependencies(
-        "libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libgl1, libnettle8t64, libpixman-1-0 (>= 0.30.0), "
-        "libselinux1 (>= 3.1~), libsystemd0, libunwind8, libxau6 (>= 1:1.0.11), libxdmcp6, "
-        "libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.16-1.3+deb13u4)"
-    )
+@pytest.mark.parametrize(
+    "depends",
+    [
+        pytest.param(
+            "libaudit1 (>= 1:2.2.1), libbsd0 (>= 0.7.0), libc6 (>= 2.38), libgcrypt20 (>= 1.10.0), "
+            "libgl1, libpixman-1-0 (>= 0.30.0), libselinux1 (>= 3.1~), libsystemd0, libunwind8, "
+            "libxau6 (>= 1:1.0.9), libxdmcp6, libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.7-3+deb12u13)",
+            id="bookworm",
+        ),
+        pytest.param(
+            "libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libgl1, libnettle8t64, libpixman-1-0 (>= 0.30.0), "
+            "libselinux1 (>= 3.1~), libsystemd0, libunwind8, libxau6 (>= 1:1.0.11), libxdmcp6, "
+            "libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.16-1.3+deb13u4)",
+            id="trixie",
+        ),
+    ],
+)
+def test_managed_drill_accepts_the_reviewed_debian_xvfb_dependencies(module, depends):
+    module.validate_library_dependencies(depends)
 
 
 @pytest.mark.parametrize("depends", ["curl", "libssl3t64, libc6", "libc6, libc6"])

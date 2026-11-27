@@ -180,7 +180,7 @@ namespace RemoteOpsWorkspace.XpHost
             close.Text = "Close";
             close.Location = new Point(390, 200);
             close.Size = new Size(100, 28);
-            close.DialogResult = DialogResult.Cancel;
+            close.Click += delegate { window.Close(); };
 
             window.CancelButton = close;
             window.Controls.Add(heading);

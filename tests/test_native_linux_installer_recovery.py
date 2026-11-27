@@ -312,6 +312,26 @@ def test_package_license_paths_preserve_stock_payload_restrictions(module, versi
             module.payload_inventory(tar_bytes(rows), version)
 
 
+@pytest.mark.parametrize(("library_count", "accepted"), [(19, True), (39, False)])
+def test_package_member_limit_accommodates_staged_runtime_notices(module, library_count, accepted):
+    root = "usr/share/doc/remote-ops-workspace/licenses"
+    rows = payload_rows(module, "1.0.28") + [(root, b"", tarfile.DIRTYPE, 0o755, 0)]
+    for index in range(library_count):
+        component = f"{root}/system-libfixture{index}"
+        rows.extend([
+            (component, b"", tarfile.DIRTYPE, 0o755, 0),
+            (f"{component}/copyright", b"Runtime license", tarfile.REGTYPE, 0o644, 0),
+            (f"{component}/package-version.txt", b"1.0\n", tarfile.REGTYPE, 0o644, 0),
+        ])
+    archive = tar_bytes(rows)
+    if accepted:
+        payload = module.payload_inventory(archive, "1.0.28")
+        assert len(payload.files) == len(module.FILES) + 2 * library_count
+    else:
+        with pytest.raises(module.EvidenceError, match="^payload-member-count-bound$"):
+            module.payload_inventory(archive, "1.0.28")
+
+
 @pytest.mark.parametrize("version", ["1.0.23", "1.0.024", "1.0.24\n"])
 def test_compatibility_is_only_for_exact_reviewed_previous_version(module, version):
     with pytest.raises(module.EvidenceError):

@@ -49,7 +49,8 @@ PACKAGE = "remote-ops-workspace"
 SCHEMA = "row.linux-deb-upgrade-rollback.v1"
 MAX_FILE = 150 * 1024 * 1024
 MAX_PAYLOAD = 180 * 1024 * 1024
-MAX_PAYLOAD_MEMBERS = 64
+# The locked x64 build includes 58 runtime-license members in addition to the package payload.
+MAX_PAYLOAD_MEMBERS = 128
 REPORT = Path("build/native-smoke/linux-x86_64/native-upgrade-rollback.json")
 MANAGED_REPORT = REPORT.with_name(REPORT_NAME)
 PINS = Path("configs/native_linux_previous_release_pins.json")
@@ -211,6 +212,7 @@ PUBLIC_FAILURE_CODES = frozenset(
         "package-database-query-malformed",
         "package-expanded-payload-bound",
         "package-payload-files-incomplete",
+        "payload-member-count-bound",
         "payload-archive-bound",
         "pinned-cpython31410-required",
         "preexisting-or-partial-package-registration",
@@ -730,13 +732,9 @@ def payload_inventory(raw: bytes, version: str) -> Payload:
             license_member = version != PREVIOUS and is_runtime_license_member(
                 PurePosixPath(name), directory=item.isdir(),
             )
-            if (
-                name in seen
-                or len(seen) >= MAX_PAYLOAD_MEMBERS
-                or item.uid != 0
-                or item.gid != 0
-                or item.pax_headers
-            ):
+            if len(seen) >= MAX_PAYLOAD_MEMBERS:
+                raise EvidenceError("payload-member-count-bound")
+            if name in seen or item.uid != 0 or item.gid != 0 or item.pax_headers:
                 raise EvidenceError("duplicate-or-unexpected-package-member")
             seen.add(name)
             if item.isdir():

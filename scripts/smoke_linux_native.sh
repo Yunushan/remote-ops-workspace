@@ -572,18 +572,29 @@ debian_server_manifest=/usr/lib/remote-ops-workspace/servers/servers-runtime.jso
 if [[ -f "$debian_server_manifest" ]]; then
   server_status="$SMOKE_ROOT/debian-server-status.json"
   env -u ROW_SERVER_RUNTIME_DIR /usr/bin/row servers runtime-status --json > "$server_status"
-  python3 - "$debian_server_manifest" "$server_status" <<'PY'
+  python3 - "$debian_server_manifest" "$server_status" "$DEB_ARCH" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-manifest, status_path = map(Path, sys.argv[1:])
+from scripts.debian_release_fixture import DEBIAN_TARGETS
+from scripts.moba_debian_server_payload import server_manifest
+
+manifest, status_path = map(Path, sys.argv[1:3])
+document, _ = server_manifest(manifest.read_bytes(), DEBIAN_TARGETS[sys.argv[3]])
 status = json.loads(status_path.read_bytes())
-services = json.loads(manifest.read_bytes())["services"]
-discovered = {(runtime["service"], runtime["executable"]) for runtime in status["runtimes"]}
-expected = {(row["service"], str(manifest.parent / row["runtime"]["executable"])) for row in services}
-if len(expected) != 8 or not expected <= discovered:
-    raise SystemExit("Installed Debian launcher did not discover all eight shipped server runtimes")
+discovered = {
+    (runtime["service"], runtime["key"], runtime["executable"])
+    for runtime in status["runtimes"]
+    if runtime["available"] and runtime["bundled"]
+}
+expected = {
+    (row["service"], row["runtime"]["key"], str(manifest.parent / row["runtime"]["executable"]))
+    for row in document["services"]
+}
+missing = sorted(service for service, _key, _path in expected - discovered)
+if missing:
+    raise SystemExit(f"Installed Debian launcher did not discover packaged server runtimes: {', '.join(missing)}")
 PY
   echo "native installer smoke: DEB server runtime discovery"
 fi

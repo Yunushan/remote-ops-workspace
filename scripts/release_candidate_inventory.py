@@ -1851,6 +1851,7 @@ def extract_archive(
     archive: Path, destination: Path, *,
     max_expanded_bytes: int = MAX_EXPANDED_BYTES,
     only_name: str | None = None,
+    allow_subdirectories: bool = False,
 ) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     names: set[str] = set()
@@ -1865,8 +1866,10 @@ def extract_archive(
             raise ValueError(f"artifact ZIP must contain only {only_name}")
         for member in members:
             name = member.orig_filename
-            if name != member.filename or not safe_name(name):
-                raise ValueError(f"artifact ZIP must contain safe files at ZIP root: {name!r}")
+            parts = name.split("/") if allow_subdirectories else [name]
+            if name != member.filename or not all(safe_name(part) for part in parts):
+                scope = "" if allow_subdirectories else " at ZIP root"
+                raise ValueError(f"artifact ZIP must contain safe files{scope}: {name!r}")
             mode = (member.external_attr >> 16) & 0xFFFF
             if stat.S_IFMT(mode) not in (0, stat.S_IFREG) or member.external_attr & 0x10:
                 raise ValueError(f"artifact ZIP contains non-regular entry: {name!r}")
@@ -1883,6 +1886,7 @@ def extract_archive(
         for member in members:
             name = member.filename
             target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
             digest = hashlib.sha256()
             size = 0
             with bundle.open(member) as source, target.open("xb") as output:

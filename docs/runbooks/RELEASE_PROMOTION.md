@@ -323,7 +323,7 @@ The policy must map every production target to the tracked lock its workflow
 consumes.
 
 On the protected source commit, install the hash-locked verifier dependencies
-from a Linux x64 Python environment.
+from a Linux x64 Python environment. The Debian artifact checks use `dpkg-deb`.
 
 ```bash
 python -m pip install --require-hashes --requirement requirements-locks/release-verifier-linux-x86_64.txt
@@ -340,7 +340,7 @@ Use the following credentials for their respective checks.
 
 - Export `GITHUB_TOKEN` for an account with push access so the release listing
   includes drafts. The token also needs Actions read for exact-commit CI
-  and the selected Debian server bundle artifact.
+  and the selected Debian server, MobApt, and optional Xvfb artifacts.
 - Use `GH_TOKEN` for branch protection and tag-ruleset inspection, including
   visibility of bypass actors, if `GITHUB_TOKEN` lacks that access.
 - Export `ROW_RELEASE_IMMUTABILITY_TOKEN` for the repository setting check
@@ -348,7 +348,7 @@ Use the following credentials for their respective checks.
   [GitHub release listing permissions](https://docs.github.com/en/rest/releases/releases#list-releases)
 - Give `GITHUB_TOKEN` Environments read access for the signing inventory check,
   or export a separate `ROW_RELEASE_SIGNING_INVENTORY_TOKEN` with that access.
-  The same permission covers the selected Debian bundle, the Professional
+  The same permission covers the Debian input selections, the Professional
   variables, and the required promotion and platform runner secret names in
   their own environments.
   [GitHub environment secret listing permissions](https://docs.github.com/en/rest/actions/secrets#list-environment-secrets)
@@ -479,6 +479,22 @@ secret names.
 python scripts/check_release_remote_preconditions.py signing \
   --repository "$release_repository"
 ```
+
+Check the Debian inputs separately while signing is pending. Configure
+`ROW_DEBIAN_AMD64_SERVER_BUNDLE` and `ROW_DEBIAN_AMD64_MOBAPT_BUNDLE` in
+the protected `release` environment. Set `ROW_DEBIAN_AMD64_XVFB` in that same
+environment if the release will bundle Xvfb. Leave it unset for a release
+without bundled Xvfb.
+
+```bash
+python scripts/check_release_remote_preconditions.py debian-inputs \
+  --repository "$release_repository" --tag "$release_tag"
+```
+
+The check verifies the exact Actions artifact and its digest, then stages the
+reviewed Debian payload in temporary storage to validate it. It rereads the
+selections before returning success. The full pre-tag check performs the same
+validation.
 
 ```bash
 python scripts/check_release_remote_preconditions.py pre-tag \

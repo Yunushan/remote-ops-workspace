@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import re
 import struct
 from base64 import b64encode
 from pathlib import Path
 from subprocess import CompletedProcess
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
@@ -42,6 +46,11 @@ def test_signing_inventory_matches_the_production_workflow() -> None:
     configured = set(re.findall(r"\$\{\{ secrets\.(ROW_[A-Z0-9_]+) \}\}", step))
     checked = {name for names in signing.SIGNING_INPUTS.values() for name in names}
     assert configured == checked == preconditions.RELEASE_SIGNING_SECRETS
+
+
+def test_debian_preflight_covers_every_debian_selection_used_by_the_release_workflow() -> None:
+    workflow = (preconditions.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert set(re.findall(r"vars\.(ROW_DEBIAN_AMD64_[A-Z_]+)", workflow)) == set(preconditions.DEBIAN_INPUT_VARIABLES)
 
 
 def test_parity_configuration_matches_the_qualification_workflows() -> None:
@@ -251,41 +260,135 @@ def test_signing_access_failure_reports_the_required_permission(monkeypatch) -> 
     assert "remote response body" not in str(exc.value)
 
 
-@pytest.mark.parametrize("value", [
-    f"{RELEASE_TAG} 42 {BUNDLE_SHA}",
-    "",
-    None,
-    f"v1.2.2 42 {BUNDLE_SHA}",
-    f"{RELEASE_TAG} 0 {BUNDLE_SHA}",
-    f"{RELEASE_TAG} 42 {BUNDLE_SHA.upper()}",
-    f"{RELEASE_TAG} 42 {BUNDLE_SHA}\n",
+DEBIAN_SERVER, DEBIAN_MOBAPT, DEBIAN_XVFB = preconditions.DEBIAN_INPUT_VARIABLES
+DEBIAN_VALUES = {
+    DEBIAN_SERVER: f"{RELEASE_TAG} 42 {BUNDLE_SHA}",
+    DEBIAN_MOBAPT: f"{RELEASE_TAG} 43 44 {BUNDLE_SHA}",
+    DEBIAN_XVFB: f"{RELEASE_TAG} 45 46 {BUNDLE_SHA}",
+}
+DEBIAN_SELECTIONS = {
+    name: tuple(value.split()[1:]) for name, value in DEBIAN_VALUES.items()
+}
+
+
+@pytest.mark.parametrize(("name", "value", "passes"), [
+    (DEBIAN_SERVER, DEBIAN_VALUES[DEBIAN_SERVER], True),
+    (DEBIAN_SERVER, "", False),
+    (DEBIAN_SERVER, None, False),
+    (DEBIAN_SERVER, f"v1.2.2 42 {BUNDLE_SHA}", False),
+    (DEBIAN_SERVER, f"{RELEASE_TAG} 0 {BUNDLE_SHA}", False),
+    (DEBIAN_SERVER, f"{RELEASE_TAG} 42 {BUNDLE_SHA.upper()}", False),
+    (DEBIAN_SERVER, f"{RELEASE_TAG} 42 {BUNDLE_SHA}\n", False),
+    (DEBIAN_MOBAPT, None, False),
+    (DEBIAN_MOBAPT, f"{RELEASE_TAG} 44 {BUNDLE_SHA}", False),
+    (DEBIAN_MOBAPT, f"{RELEASE_TAG} 0 44 {BUNDLE_SHA}", False),
+    (DEBIAN_XVFB, None, True),
+    (DEBIAN_XVFB, "", True),
+    (DEBIAN_XVFB, " ", False),
+    (DEBIAN_XVFB, f"v1.2.2 45 46 {BUNDLE_SHA}", False),
 ])
-def test_debian_bundle_selection_is_bound_to_the_release_environment_and_tag(monkeypatch, value) -> None:
-    name = preconditions.DEBIAN_SERVER_BUNDLE_VARIABLE
+def test_debian_selections_are_bound_to_the_release_environment_and_tag(monkeypatch, name, value, passes) -> None:
+    variables = {**DEBIAN_VALUES, name: value}
+    rows = [{"name": key, "value": item} for key, item in variables.items() if item is not None]
 
     def get_json(url, token, *, api_version):
-        assert url == f"{REPOSITORY_URL}/environments/release/variables/{name}"
+        assert url == f"{REPOSITORY_URL}/environments/release/variables?per_page=30&page=1"
         assert token == "environments-token" and api_version == "2026-03-10"
-        return {"name": name, "value": value}, {}
+        return {"total_count": len(rows), "variables": rows}, {}
 
     monkeypatch.setattr(preconditions, "get_json", get_json)
-    if value == f"{RELEASE_TAG} 42 {BUNDLE_SHA}":
-        assert preconditions.read_debian_server_bundle_selection(
-            API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token",
-        ) == ("42", BUNDLE_SHA)
+    args = (API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token")
+    if passes:
+        expected = {key: tuple(item.split()[1:]) for key, item in variables.items() if item}
+        assert preconditions.read_debian_release_selections(*args) == expected
     else:
-        with pytest.raises(RuntimeError, match="must contain v1.2.3, a positive artifact ID and the reviewed SHA-256"):
-            preconditions.read_debian_server_bundle_selection(API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token")
+        with pytest.raises(RuntimeError, match=f"{name} must contain v1.2.3"):
+            preconditions.read_debian_release_selections(*args)
 
 
-def test_debian_bundle_selection_is_required_when_the_environment_variable_is_unavailable(monkeypatch) -> None:
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_optional_xvfb_absence_requires_a_complete_variable_inventory(monkeypatch, incomplete) -> None:
+    page1 = [{"name": f"OTHER_{index}", "value": "fixture"} for index in range(30)]
+    page2 = [{"name": name, "value": DEBIAN_VALUES[name]} for name in (DEBIAN_SERVER, DEBIAN_MOBAPT)]
+    requests = []
+
+    def get_json(url, token, *, api_version):
+        for index, rows in enumerate((page1, page2), start=1):
+            if url.endswith(f"per_page=30&page={index}"):
+                requests.append(index)
+                return {"total_count": 32, "variables": rows[:-1] if incomplete and index == 2 else rows}, {}
+        raise AssertionError(url)
+
+    monkeypatch.setattr(preconditions, "get_json", get_json)
+    args = (API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token")
+    if incomplete:
+        with pytest.raises(RuntimeError, match="incomplete release environment variable inventory"):
+            preconditions.read_debian_release_selections(*args)
+    else:
+        assert preconditions.read_debian_release_selections(*args) == {
+            name: DEBIAN_SELECTIONS[name] for name in (DEBIAN_SERVER, DEBIAN_MOBAPT)
+        }
+    assert requests == [1, 2]
+
+
+def test_debian_inputs_refuse_unreadable_environment_without_logging_the_response(monkeypatch) -> None:
     def unavailable(*args, **kwargs):
         raise RuntimeError("remote response body")
 
     monkeypatch.setattr(preconditions, "get_json", unavailable)
-    with pytest.raises(RuntimeError, match="could not read ROW_DEBIAN_AMD64_SERVER_BUNDLE") as exc:
-        preconditions.read_debian_server_bundle_selection(API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token")
+    with pytest.raises(RuntimeError, match="could not read release environment variables") as exc:
+        preconditions.read_debian_release_selections(API_ROOT, REPOSITORY, RELEASE_TAG, "environments-token")
     assert "remote response body" not in str(exc.value)
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    (None, None),
+    ("wrong-run", "does not match its Actions run"),
+    ("wrong-artifact", "does not match its Actions run"),
+    ("expired", "expired"),
+    ("digest", "does not match GitHub digest and size"),
+    ("size", "does not match GitHub digest and size"),
+    ("unsafe-name", "must contain safe files"),
+    ("root-only", "must contain safe files at ZIP root"),
+])
+def test_debian_artifact_checks_exact_run_digest_and_safe_nested_files(tmp_path, change, error) -> None:
+    stream = io.BytesIO()
+    entry = "../outside" if change == "unsafe-name" else "packages/tree.deb"
+    with ZipFile(stream, "w") as archive:
+        archive.writestr(entry, b"test bytes")
+    archive_bytes = stream.getvalue()
+    digest = f"sha256:{hashlib.sha256(archive_bytes).hexdigest()}"
+    metadata = {
+        "id": 45 if change == "wrong-artifact" else 44,
+        "workflow_run": {"id": 42 if change == "wrong-run" else 43},
+        "expired": change == "expired",
+        "digest": f"sha256:{BUNDLE_SHA}" if change == "digest" else digest,
+        "size_in_bytes": len(archive_bytes) + (1 if change == "size" else 0),
+    }
+
+    def get_artifact(endpoint):
+        assert endpoint == "actions/artifacts/44"
+        return metadata
+
+    def download(endpoint, destination, *, max_bytes):
+        assert endpoint == "actions/artifacts/44/zip"
+        assert max_bytes == metadata["size_in_bytes"]
+        destination.write_bytes(archive_bytes)
+        return digest
+
+    client = SimpleNamespace(json=get_artifact, download=download)
+    destination = tmp_path / "extracted"
+    if error:
+        with pytest.raises(ValueError, match=error):
+            preconditions.download_debian_input(
+                client, "43", "44", destination, allow_subdirectories=change != "root-only",
+            )
+        assert not (tmp_path / "outside").exists()
+    else:
+        assert preconditions.download_debian_input(
+            client, "43", "44", destination, allow_subdirectories=True,
+        ) == destination
+        assert (destination / "packages/tree.deb").read_bytes() == b"test bytes"
 
 
 @pytest.mark.parametrize(("change", "error"), [
@@ -526,11 +629,16 @@ def test_remote_pre_tag_binds_qualified_history_without_accepting_an_existing_ta
         preconditions.check_remote_pre_tag_refs(REPOSITORY, RELEASE_TAG, RELEASE_SHA)
 
 
-@pytest.mark.parametrize(("tag_created_during_audit", "signing_ready", "bundle_changed"), [
-    (False, True, False), (True, True, False), (False, False, False), (False, True, True),
+@pytest.mark.parametrize(("tag_created_during_audit", "signing_ready", "changed"), [
+    (False, True, None),
+    (True, True, None),
+    (False, False, None),
+    (False, True, DEBIAN_SERVER),
+    (False, True, DEBIAN_MOBAPT),
+    (False, True, DEBIAN_XVFB),
 ])
 def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
-    monkeypatch, capsys, tag_created_during_audit, signing_ready, bundle_changed,
+    monkeypatch, capsys, tag_created_during_audit, signing_ready, changed,
 ) -> None:
     calls = []
     staging_dirs = []
@@ -552,9 +660,14 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
     def check_script(script, *args, env=None):
         if script == "stage_debian_server_bundle.py":
             output = Path(args[-1])
-            assert output.name == "verified" and output.parent.is_dir() and not output.exists()
+            assert output.name == "verified-server" and output.parent.is_dir() and not output.exists()
             staging_dirs.append(output.parent)
             calls.append((script, *args[:-1]))
+        elif script in ("stage_debian_mobapt_cache.py", "stage_debian_xvfb.py"):
+            root = Path(args[-1])
+            assert root.is_dir() and root.parent == staging_dirs[0]
+            assert root.name == "debian-root"
+            calls.append((script, args[0], Path(args[1]).relative_to(root.parent).as_posix(), *args[2:-1]))
         else:
             calls.append((script, *args))
         if script == "check_platform_evidence_runner_readiness.py":
@@ -567,11 +680,22 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
         if not signing_ready:
             raise RuntimeError("missing signing secrets in the release environment")
 
-    def read_bundle(*args):
-        event = ("read-bundle", *args)
-        changed = event in calls and bundle_changed
+    def read_bundles(*args):
+        event = ("read-debian-selections", *args)
+        selections = DEBIAN_SELECTIONS.copy()
+        if event in calls and changed:
+            if changed == DEBIAN_XVFB:
+                selections.pop(changed)
+            else:
+                selections[changed] = (*selections[changed][:-1], "c" * 64)
         calls.append(event)
-        return ("43" if changed else "42"), BUNDLE_SHA
+        return selections
+
+    def download(client, run_id, artifact_id, output, *, allow_subdirectories=False):
+        assert client.headers["Authorization"] == "Bearer namespace-token"
+        assert output.parent == staging_dirs[0]
+        calls.append(("download", run_id, artifact_id, output.name, allow_subdirectories))
+        return output
 
     monkeypatch.setattr(preconditions, "check_remote_pre_tag_refs", check_remote)
     monkeypatch.setattr(preconditions, "run_release_check", check_script)
@@ -580,7 +704,8 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
     monkeypatch.setattr(preconditions, "require_signing_secret_inventory", check_signing)
     monkeypatch.setattr(preconditions, "require_parity_environment_readiness",
                         lambda *args, variable_token: calls.append(("parity", *args, variable_token)))
-    monkeypatch.setattr(preconditions, "read_debian_server_bundle_selection", read_bundle)
+    monkeypatch.setattr(preconditions, "read_debian_release_selections", read_bundles)
+    monkeypatch.setattr(preconditions, "download_debian_input", download)
     monkeypatch.setattr(preconditions, "require_environment_secret_inventory", lambda *args: calls.append(("environment-secrets", *args)))
     monkeypatch.setattr(preconditions, "require_unused_namespace", lambda *args, require_push: calls.append(("namespace", *args, require_push)))
 
@@ -609,9 +734,15 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
         ("environment-secrets", API_ROOT, REPOSITORY, "release-compliance-review", {"ROW_RELEASE_IMMUTABILITY_TOKEN"}, "signing-token"),
         ("environment-secrets", API_ROOT, REPOSITORY, "platform-evidence", {"ROW_PLATFORM_RUNNER_INVENTORY_TOKEN"}, "signing-token"),
         ("parity", API_ROOT, REPOSITORY, RELEASE_TAG, "namespace-token", "signing-token"),
-        ("read-bundle", API_ROOT, REPOSITORY, RELEASE_TAG, "signing-token"),
+        ("read-debian-selections", API_ROOT, REPOSITORY, RELEASE_TAG, "signing-token"),
         ("stage_debian_server_bundle.py", "--repository", REPOSITORY, "--artifact-id", "42",
          "--sha256", BUNDLE_SHA, "--target", "linux-x86_64", "--out"),
+        ("download", "43", "44", "mobapt", True),
+        ("stage_debian_mobapt_cache.py", "--bundle", "mobapt", "--review-sha256", BUNDLE_SHA,
+         "--tag", RELEASE_TAG, "--architecture", "amd64", "--debian-root"),
+        ("download", "45", "46", "xvfb", False),
+        ("stage_debian_xvfb.py", "--xvfb-deb", "xvfb/xvfb.deb", "--sha256", BUNDLE_SHA,
+         "--architecture", "amd64", "--debian-root"),
         ("check_python315_ci_evidence.py", *coordinates, "--sha", RELEASE_SHA),
         ("check_repository_governance.py", *coordinates, "--sha", RELEASE_SHA),
         ("check_repository_governance.py", *coordinates, "--release-tag", RELEASE_TAG),
@@ -626,9 +757,9 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
     else:
         expected.extend([
             ("remote", REPOSITORY, RELEASE_TAG, RELEASE_SHA),
-            ("read-bundle", API_ROOT, REPOSITORY, RELEASE_TAG, "signing-token"),
+            ("read-debian-selections", API_ROOT, REPOSITORY, RELEASE_TAG, "signing-token"),
         ])
-        if bundle_changed:
+        if changed:
             assert result == 1 and "changed during the pre-tag check" in captured.err
             assert captured.out == ""
         else:

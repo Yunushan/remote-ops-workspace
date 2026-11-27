@@ -12,6 +12,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
@@ -39,6 +40,15 @@ PROFESSIONAL_ENVIRONMENT_VARIABLES = {
     ),
 }
 DEBIAN_SERVER_BUNDLE_VARIABLE = "ROW_DEBIAN_AMD64_SERVER_BUNDLE"
+DEBIAN_MOBAPT_BUNDLE_VARIABLE = "ROW_DEBIAN_AMD64_MOBAPT_BUNDLE"
+DEBIAN_XVFB_VARIABLE = "ROW_DEBIAN_AMD64_XVFB"
+DEBIAN_INPUT_VARIABLES = (
+    DEBIAN_SERVER_BUNDLE_VARIABLE,
+    DEBIAN_MOBAPT_BUNDLE_VARIABLE,
+    DEBIAN_XVFB_VARIABLE,
+)
+ENVIRONMENT_VARIABLE_PAGE_SIZE = 30
+MAX_ENVIRONMENT_VARIABLES = 100
 RELEASE_SIGNING_SECRETS = frozenset({
     "ROW_WINDOWS_CERTIFICATE_BASE64",
     "ROW_WINDOWS_CERTIFICATE_PASSWORD",
@@ -69,7 +79,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for command in ("immutable", "namespace", "environments"):
+    for command in ("immutable", "namespace", "environments", "debian-inputs"):
         child = subparsers.add_parser(command)
         child.add_argument("--repository", required=True)
         child.add_argument("--tag", required=True)
@@ -100,6 +110,12 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "environments":
             token = require_token("GITHUB_TOKEN") if os.environ.get("GITHUB_TOKEN") else None
             require_deployment_environment_policies(api_root, repository, token)
+        elif args.command == "debian-inputs":
+            inventory_token = signing_inventory_token()
+            selections = verify_debian_release_inputs(
+                api_root, repository, tag, inventory_token, require_token("GITHUB_TOKEN"),
+            )
+            recheck_debian_release_selections(api_root, repository, tag, inventory_token, selections)
         elif args.command == "signing":
             require_signing_secret_inventory(api_root, repository, signing_inventory_token())
         elif args.command == "parity":
@@ -112,11 +128,11 @@ def main(argv: list[str] | None = None) -> int:
             if re.fullmatch(r"[0-9a-fA-F]{40}", args.sha) is None:
                 raise ValueError("--sha must be a full 40-character commit SHA")
             require_pre_tag(api_root, repository, tag, args.sha.lower())
-    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
         print(f"release remote precondition: {exc}", file=sys.stderr)
         return 1
     scope = f" for {repository}@{args.sha.lower()} and {tag}" if args.command == "pre-tag" else ""
-    if args.command in ("environments", "parity"):
+    if args.command in ("environments", "parity", "debian-inputs"):
         scope = f" for {repository} and {tag}"
     check = "parity deployment policies" if args.command == "parity" and args.deployment_only else args.command
     print(f"release remote precondition {check} passed{scope}")
@@ -145,13 +161,7 @@ def require_pre_tag(api_root: str, repository: str, tag: str, sha: str) -> None:
         api_root, repository, "platform-evidence", {"ROW_PLATFORM_RUNNER_INVENTORY_TOKEN"}, inventory_token,
     )
     require_parity_environment_readiness(api_root, repository, tag, namespace_token, variable_token=inventory_token)
-    server_bundle = read_debian_server_bundle_selection(api_root, repository, tag, inventory_token)
-    artifact_id, sha256 = server_bundle
-    with tempfile.TemporaryDirectory(prefix="row-pre-tag-server-") as scratch:
-        run_release_check(
-            "stage_debian_server_bundle.py", "--repository", repository, "--artifact-id", artifact_id,
-            "--sha256", sha256, "--target", "linux-x86_64", "--out", str(Path(scratch) / "verified"),
-        )
+    debian_selections = verify_debian_release_inputs(api_root, repository, tag, inventory_token, namespace_token)
     coordinates = ("--repository", repository, "--branch", PRODUCTION_BRANCH)
     run_release_check("check_python315_ci_evidence.py", *coordinates, "--sha", sha)
     run_release_check("check_repository_governance.py", *coordinates, "--sha", sha)
@@ -165,8 +175,7 @@ def require_pre_tag(api_root: str, repository: str, tag: str, sha: str) -> None:
     )
     require_unused_namespace(api_root, repository, tag, namespace_token, require_push=True)
     check_remote_pre_tag_refs(repository, tag, sha)
-    if read_debian_server_bundle_selection(api_root, repository, tag, inventory_token) != server_bundle:
-        raise RuntimeError(f"{DEBIAN_SERVER_BUNDLE_VARIABLE} changed during the pre-tag check")
+    recheck_debian_release_selections(api_root, repository, tag, inventory_token, debian_selections)
     run_release_check("check_repository_cleanup.py", "--require-clean")
     check_local_pre_tag_refs(tag, sha)
 
@@ -323,13 +332,120 @@ def require_signing_secret_inventory(api_root: str, repository: str, token: str)
     require_environment_secret_inventory(api_root, repository, "release", RELEASE_SIGNING_SECRETS, token)
 
 
-def read_debian_server_bundle_selection(api_root: str, repository: str, tag: str, token: str) -> tuple[str, str]:
-    name = DEBIAN_SERVER_BUNDLE_VARIABLE
-    value = read_environment_variable(api_root, repository, "release", name, token)
-    match = re.fullmatch(rf"{re.escape(tag)} ([1-9][0-9]*) ([0-9a-f]{{64}})", value) if value is not None else None
-    if match is None:
-        raise RuntimeError(f"{name} must contain {tag}, a positive artifact ID and the reviewed SHA-256")
-    return match[1], match[2]
+def read_debian_release_selections(api_root: str, repository: str, tag: str, token: str) -> dict[str, tuple[str, ...]]:
+    values = {}
+    total = None
+    endpoint = f"{api_root}/repos/{repository}/environments/release/variables"
+    for page in range(1, (MAX_ENVIRONMENT_VARIABLES - 1) // ENVIRONMENT_VARIABLE_PAGE_SIZE + 2):
+        try:
+            payload, _ = get_json(
+                f"{endpoint}?per_page={ENVIRONMENT_VARIABLE_PAGE_SIZE}&page={page}",
+                token,
+                api_version="2026-03-10",
+            )
+        except (RuntimeError, ValueError) as exc:
+            raise RuntimeError("could not read release environment variables with Environments read access") from exc
+        count = payload.get("total_count") if isinstance(payload, dict) else None
+        rows = payload.get("variables") if isinstance(payload, dict) else None
+        if type(count) is not int or not 0 <= count <= MAX_ENVIRONMENT_VARIABLES or not isinstance(rows, list):
+            raise RuntimeError("GitHub returned malformed release environment variable metadata")
+        if total is None:
+            total = count
+        if count != total or len(rows) != min(ENVIRONMENT_VARIABLE_PAGE_SIZE, total - len(values)):
+            raise RuntimeError("GitHub returned an incomplete release environment variable inventory")
+        for row in rows:
+            name = row.get("name") if isinstance(row, dict) else None
+            value = row.get("value") if isinstance(row, dict) else None
+            if not isinstance(name, str) or not name or name in values or not isinstance(value, str):
+                raise RuntimeError("GitHub returned malformed or duplicate release environment variables")
+            values[name] = value
+        if len(values) == total:
+            break
+
+    selections = {}
+    for name in DEBIAN_INPUT_VARIABLES:
+        value = values.get(name, "")
+        if name == DEBIAN_XVFB_VARIABLE and not value:
+            continue
+        server = name == DEBIAN_SERVER_BUNDLE_VARIABLE
+        run = "" if server else " ([1-9][0-9]*)"
+        fields = re.fullmatch(rf"{re.escape(tag)}{run} ([1-9][0-9]*) ([0-9a-f]{{64}})", value)
+        if fields is None:
+            identifiers = "a positive artifact ID" if server else "a positive run ID and artifact ID"
+            raise RuntimeError(f"{name} must contain {tag}, {identifiers} and the reviewed SHA-256")
+        selections[name] = fields.groups()
+    return selections
+
+
+def recheck_debian_release_selections(
+    api_root: str, repository: str, tag: str, token: str, verified: dict[str, tuple[str, ...]],
+) -> None:
+    current = read_debian_release_selections(api_root, repository, tag, token)
+    for name in DEBIAN_INPUT_VARIABLES:
+        if current.get(name) != verified.get(name):
+            raise RuntimeError(f"{name} changed during the pre-tag check")
+
+
+def verify_debian_release_inputs(
+    api_root: str, repository: str, tag: str, inventory_token: str, artifact_token: str,
+) -> dict[str, tuple[str, ...]]:
+    from scripts.release_candidate_inventory import GitHubClient
+
+    selections = read_debian_release_selections(api_root, repository, tag, inventory_token)
+    client = GitHubClient(repository, artifact_token, api_url=api_root)
+    with tempfile.TemporaryDirectory(prefix="row-pre-tag-debian-") as scratch:
+        root = Path(scratch)
+        artifact_id, sha256 = selections[DEBIAN_SERVER_BUNDLE_VARIABLE]
+        run_release_check(
+            "stage_debian_server_bundle.py", "--repository", repository, "--artifact-id", artifact_id,
+            "--sha256", sha256, "--target", "linux-x86_64", "--out", str(root / "verified-server"),
+        )
+        run_id, artifact_id, sha256 = selections[DEBIAN_MOBAPT_BUNDLE_VARIABLE]
+        cache = download_debian_input(client, run_id, artifact_id, root / "mobapt", allow_subdirectories=True)
+        debian_root = root / "debian-root"
+        debian_root.mkdir()
+        run_release_check(
+            "stage_debian_mobapt_cache.py", "--bundle", str(cache), "--review-sha256", sha256,
+            "--tag", tag, "--architecture", "amd64", "--debian-root", str(debian_root),
+        )
+        if xvfb := selections.get(DEBIAN_XVFB_VARIABLE):
+            run_id, artifact_id, sha256 = xvfb
+            files = download_debian_input(client, run_id, artifact_id, root / "xvfb")
+            run_release_check(
+                "stage_debian_xvfb.py", "--xvfb-deb", str(files / "xvfb.deb"), "--sha256", sha256,
+                "--architecture", "amd64", "--debian-root", str(debian_root),
+            )
+    return selections
+
+
+def download_debian_input(
+    client, run_id: str, artifact_id: str, output: Path, *, allow_subdirectories: bool = False,
+) -> Path:
+    from scripts.release_candidate_inventory import (
+        MAX_ARCHIVE_BYTES,
+        extract_archive,
+        normalize_digest,
+    )
+
+    endpoint = f"actions/artifacts/{artifact_id}"
+    artifact = client.json(endpoint)
+    run = artifact.get("workflow_run")
+    if (
+        artifact.get("id") != int(artifact_id)
+        or artifact.get("expired") is not False
+        or not isinstance(run, dict)
+        or run.get("id") != int(run_id)
+    ):
+        raise ValueError("selected Debian input is expired or does not match its Actions run and artifact ID")
+    digest = normalize_digest(artifact.get("digest"), "Debian input ZIP digest")
+    size = artifact.get("size_in_bytes")
+    if type(size) is not int or not 0 < size <= MAX_ARCHIVE_BYTES:
+        raise ValueError("selected Debian input has an invalid ZIP size")
+    archive = output.with_suffix(".zip")
+    if client.download(f"{endpoint}/zip", archive, max_bytes=size) != digest or archive.stat().st_size != size:
+        raise ValueError("downloaded Debian input ZIP does not match GitHub digest and size")
+    extract_archive(archive, output, allow_subdirectories=allow_subdirectories)
+    return output
 
 
 def read_environment_variable(api_root: str, repository: str, environment: str, name: str, token: str) -> str | None:

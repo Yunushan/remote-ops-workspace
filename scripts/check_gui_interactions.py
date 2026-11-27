@@ -325,7 +325,6 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     try:
         from PyQt6.QtCore import (
             PYQT_VERSION_STR,
-            QEventLoop,
             QPoint,
             Qt,
             QTimer,
@@ -389,6 +388,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     errors: list[str] = []
     captured_images: list[Path] = []
     responsiveness_metrics: dict[str, dict[str, object]] = {}
+    responsiveness_metrics_by_preset: dict[str, dict[str, dict[str, object]]] = {}
 
     def record(name: str, passed: bool, detail: object = "") -> None:
         detail_snapshot = copy.deepcopy(detail)
@@ -397,30 +397,6 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         )
         if not passed:
             errors.append(f"{name}: {detail_snapshot}")
-
-    def record_latency(
-        name: str,
-        samples_ms: list[float],
-        **detail: object,
-    ) -> None:
-        budgets = RESPONSIVENESS_BUDGETS_MS[name]
-        budget_errors = latency_budget_errors(
-            name,
-            samples_ms,
-            p95_budget_ms=budgets["p95"],
-            maximum_budget_ms=budgets["maximum"],
-        )
-        summary = summarize_latency_samples_ms(samples_ms)
-        summary.update(
-            {
-                "p95_budget_ms": budgets["p95"],
-                "maximum_budget_ms": budgets["maximum"],
-                "budget_errors": budget_errors,
-                **detail,
-            }
-        )
-        responsiveness_metrics[name] = summary
-        record(f"responsiveness-{name}", not budget_errors, summary)
 
     app = QApplication.instance()
     if app is None:
@@ -465,6 +441,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "supported_window_sizes": [list(size) for size in SUPPORTED_WINDOW_SIZES],
             "responsiveness_budgets_ms": RESPONSIVENESS_BUDGETS_MS,
             "responsiveness_metrics": responsiveness_metrics,
+            "responsiveness_metrics_by_preset": responsiveness_metrics_by_preset,
             "checks": checks,
             "images": [],
             "errors": errors,
@@ -3947,6 +3924,8 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         second_was_focused = second_pane.output.hasFocus()
         window.search_input.setText("pane-two-only-needle")
         window.focus_find_control()
+        # A late terminal signal can refresh the session count after Find returns.
+        window.update_session_status()
         app.processEvents()
         record(
             "find-control-preserves-second-split-pane-target",
@@ -4037,15 +4016,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             app.processEvents()
         record_minimum_size_preset_geometry(preset_id)
 
-    event_loop_samples_ms: list[float] = []
-    for _ in range(RESPONSIVENESS_SAMPLE_COUNT):
-        loop = QEventLoop()
-        started_ns = time.perf_counter_ns()
-        QTimer.singleShot(0, loop.quit)
-        loop.exec()
-        event_loop_samples_ms.append((time.perf_counter_ns() - started_ns) / 1_000_000)
-    record_latency("qt-event-loop-roundtrip", event_loop_samples_ms)
-
+    # Seed the same profile fixture once so every preset measures the same tree size.
     existing_profiles = window.store.load(resolve=False)
     responsiveness_profiles = [
         profile_from_editor_data(
@@ -4062,6 +4033,112 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     window.store.save(existing_profiles + responsiveness_profiles)
     window.refresh_profiles()
     app.processEvents()
+
+    for preset_id in preset_ids:
+        window.set_design_preset(preset_id)
+        window.resize(1024, 768)
+        for _ in range(4):
+            app.processEvents()
+        active_preset = str(window.design_select.currentData() or "")
+        if active_preset != preset_id or bool(window.property("designTransitionActive")):
+            record(
+                f"{preset_id}-responsiveness-preset-active",
+                False,
+                {"expected": preset_id, "active": active_preset},
+            )
+            continue
+        # Keep the original check names and flat metrics for the final preset.
+        prefix = "" if preset_id == preset_ids[-1] else f"{preset_id}-"
+        responsiveness_metrics_by_preset[preset_id] = measure_responsiveness(
+            app, window, record, check_prefix=prefix
+        )
+    responsiveness_metrics = responsiveness_metrics_by_preset.get(preset_ids[-1], {})
+
+    image_records = []
+    for path in sorted(set(captured_images)):
+        image_records.append(
+            {"path": path.name, "sha256": sha256_file(path), "bytes": path.stat().st_size}
+        )
+    screen = app.primaryScreen()
+    manifest = {
+        "schema": "row.gui-interaction-evidence.v1",
+        "capture_mode": capture_mode,
+        "os": platform.platform(),
+        "qt_platform_plugin": QApplication.platformName(),
+        "qt_platform_env": os.environ.get("QT_QPA_PLATFORM", "native"),
+        "qt_version": qVersion(),
+        "pyqt_version": PYQT_VERSION_STR,
+        "font_render_evidence": font_render_payload,
+        "screen": {
+            "size": [screen.size().width(), screen.size().height()] if screen is not None else None,
+            "logical_dpi": screen.logicalDotsPerInch() if screen is not None else None,
+            "device_pixel_ratio": screen.devicePixelRatio() if screen is not None else None,
+        },
+        "supported_window_sizes": [list(size) for size in SUPPORTED_WINDOW_SIZES],
+        "responsiveness_budgets_ms": RESPONSIVENESS_BUDGETS_MS,
+        "responsiveness_metrics": responsiveness_metrics,
+        "responsiveness_metrics_by_preset": responsiveness_metrics_by_preset,
+        "checks": checks,
+        "images": image_records,
+        "errors": errors,
+    }
+    (out_dir / "interaction-manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+    for pane in window.all_terminal_panes():
+        if pane.is_running():
+            pane.process.kill()
+            pane.process.waitForFinished(1000)
+    window.close()
+    app.processEvents()
+    return checks, errors
+
+
+def measure_responsiveness(
+    app, window, record, *, check_prefix: str
+) -> dict[str, dict[str, object]]:
+    """Measure the active preset with the shared interaction workload."""
+    from PyQt6.QtCore import QEventLoop, QTimer
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    responsiveness_metrics: dict[str, dict[str, object]] = {}
+
+    def record_latency(
+        name: str,
+        samples_ms: list[float],
+        **detail: object,
+    ) -> None:
+        budgets = RESPONSIVENESS_BUDGETS_MS[name]
+        budget_errors = latency_budget_errors(
+            name,
+            samples_ms,
+            p95_budget_ms=budgets["p95"],
+            maximum_budget_ms=budgets["maximum"],
+        )
+        summary = summarize_latency_samples_ms(samples_ms)
+        summary.update(
+            {
+                "p95_budget_ms": budgets["p95"],
+                "maximum_budget_ms": budgets["maximum"],
+                "budget_errors": budget_errors,
+                **detail,
+            }
+        )
+        responsiveness_metrics[name] = summary
+        record(f"{check_prefix}responsiveness-{name}", not budget_errors, summary)
+
+    event_loop_samples_ms: list[float] = []
+    for _ in range(RESPONSIVENESS_SAMPLE_COUNT):
+        loop = QEventLoop()
+        started_ns = time.perf_counter_ns()
+        QTimer.singleShot(0, loop.quit)
+        loop.exec()
+        event_loop_samples_ms.append((time.perf_counter_ns() - started_ns) / 1_000_000)
+    record_latency("qt-event-loop-roundtrip", event_loop_samples_ms)
+
     profile_filter_samples_ms: list[float] = []
     profile_filter_needles = (
         "responsiveness-profile-1",
@@ -4131,7 +4208,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         transitions_settled=transitions_settled,
     )
     record(
-        "terminal-tab-switch-transitions-settle",
+        f"{check_prefix}terminal-tab-switch-transitions-settle",
         transitions_settled,
         {
             "transition_active": bool(
@@ -4174,7 +4251,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         scrolled_to_end=terminal_scrolled_to_end,
     )
     record(
-        "terminal-incremental-render-stays-at-bottom",
+        f"{check_prefix}terminal-incremental-render-stays-at-bottom",
         terminal_scrolled_to_end,
         {
             "value": terminal_scroll.value(),
@@ -4186,46 +4263,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         if tab_index >= 0:
             window.close_tab(tab_index)
             app.processEvents()
-
-    image_records = []
-    for path in sorted(set(captured_images)):
-        image_records.append(
-            {"path": path.name, "sha256": sha256_file(path), "bytes": path.stat().st_size}
-        )
-    screen = app.primaryScreen()
-    manifest = {
-        "schema": "row.gui-interaction-evidence.v1",
-        "capture_mode": capture_mode,
-        "os": platform.platform(),
-        "qt_platform_plugin": QApplication.platformName(),
-        "qt_platform_env": os.environ.get("QT_QPA_PLATFORM", "native"),
-        "qt_version": qVersion(),
-        "pyqt_version": PYQT_VERSION_STR,
-        "font_render_evidence": font_render_payload,
-        "screen": {
-            "size": [screen.size().width(), screen.size().height()] if screen is not None else None,
-            "logical_dpi": screen.logicalDotsPerInch() if screen is not None else None,
-            "device_pixel_ratio": screen.devicePixelRatio() if screen is not None else None,
-        },
-        "supported_window_sizes": [list(size) for size in SUPPORTED_WINDOW_SIZES],
-        "responsiveness_budgets_ms": RESPONSIVENESS_BUDGETS_MS,
-        "responsiveness_metrics": responsiveness_metrics,
-        "checks": checks,
-        "images": image_records,
-        "errors": errors,
-    }
-    (out_dir / "interaction-manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
-
-    for pane in window.all_terminal_panes():
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close()
-    app.processEvents()
-    return checks, errors
+    return responsiveness_metrics
 
 
 def main() -> int:

@@ -946,7 +946,7 @@ def create_main_window(
             if self.search_input.text().strip():
                 self.find_log_text()
             else:
-                self.statusBar().showMessage("Type search text and press Enter")
+                self.show_transient_status_message("Type search text and press Enter")
 
         def find_log_text(self) -> None:
             needle = self.search_input.text().strip()
@@ -955,13 +955,13 @@ def create_main_window(
             pane = self.active_terminal_pane()
             if pane is not None and self.find_in_text_widget(pane.output, needle):
                 pane.output.setFocus()
-                self.statusBar().showMessage(f"Found in active terminal: {needle}")
+                self.show_transient_status_message(f"Found in active terminal: {needle}")
                 return
             if self.find_in_text_widget(self.log, needle):
                 self.log.setFocus()
-                self.statusBar().showMessage(f"Found in activity log: {needle}")
+                self.show_transient_status_message(f"Found in activity log: {needle}")
                 return
-            self.statusBar().showMessage(f"Not found: {needle}")
+            self.show_transient_status_message(f"Not found: {needle}")
 
         @staticmethod
         def find_in_text_widget(widget: QTextEdit, needle: str) -> bool:

@@ -165,6 +165,11 @@ def test_gui_interaction_gate_records_release_blocking_responsiveness_evidence()
 
     assert '"responsiveness_budgets_ms": RESPONSIVENESS_BUDGETS_MS' in checker
     assert '"responsiveness_metrics": responsiveness_metrics' in checker
+    assert (
+        '"responsiveness_metrics_by_preset": responsiveness_metrics_by_preset' in checker
+    )
+    assert "responsiveness_metrics_by_preset[preset_id] = measure_responsiveness(" in checker
+    assert "responsiveness_metrics_by_preset.get(preset_ids[-1], {})" in checker
     for metric in (
         "qt-event-loop-roundtrip",
         "workspace-terminal-tab-switch",

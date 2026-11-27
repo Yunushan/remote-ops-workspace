@@ -363,8 +363,8 @@
     },
     {
       "path": "src/remote_ops_workspace/launcher.py",
-      "sha256": "7c0b10d8183785b1cfbf652f5212c95c37d9f0c417fa5ab4d07484ddd94aa22f",
-      "size": 46141
+      "sha256": "8567ea17751311cf96b1d6e39074cd2050bb78bcd4c7cd0a3bd35f037af3e006",
+      "size": 46158
     },
     {
       "path": "src/remote_ops_workspace/layouts.py",

@@ -1073,6 +1073,24 @@ def test_ssh_smartcard_certificate_options_build_open_ssh_args() -> None:
     assert any("Microsoft CryptoAPI/CAPI smart-card provider requested" in note for note in plan.notes)
 
 
+@pytest.mark.parametrize(
+    ("options", "agent", "smartcard_requested"),
+    [
+        ({"identity_agent": "none"}, "none", False),
+        ({"ssh_identity_agent": "NONE"}, "NONE", False),
+        ({"mobagent_socket": "/tmp/ssh-agent.sock"}, "/tmp/ssh-agent.sock", True),
+        ({"identity_agent": "none", "certificate_file": "/tmp/key-cert.pub"}, "none", True),
+    ],
+)
+def test_ssh_and_sftp_smartcard_notice_distinguishes_disabled_agent(
+    options: dict[str, str], agent: str, smartcard_requested: bool,
+) -> None:
+    profile = Profile(name="file-transfer", protocol="ssh", host="192.0.2.10", options=options)
+    for plan in (build_launch_plan(profile), build_sftp_list_plan(profile)):
+        assert f"IdentityAgent={agent}" in plan.command
+        assert any("Smart-card/certificate SSH auth requested" in note for note in plan.notes) is smartcard_requested
+
+
 def test_mosh_option_depth_builds_flags_and_ssh_handoff() -> None:
     profile = Profile(
         name="mobile",

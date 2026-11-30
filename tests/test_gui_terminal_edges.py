@@ -799,6 +799,8 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
     pane = _new_pane(window, command=["ssh", "macro.example.invalid"])
     process = _FakeProcess(running=True)
     pane.process = process
+    # Preserve a replay delay without relying on how fast the test records input.
+    monkeypatch.setattr(pane, "macro_event_delay_ms", lambda: 50)
     pane.start_macro_capture()
     pane.send_raw_input(b"a", record_macro=True)
     pane.send_raw_input(b"\n", record_macro=True)
@@ -826,7 +828,7 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
     pane.replay_macro_capture()
     assert not pane.macro_replay_button.isEnabled()
     pane.replay_macro_capture()
-    QTest.qWait(35)
+    wait_for(lambda: not pane.macro_replay_active)
     assert observed_defaults == [True, True]
     assert process.written == b"a\r"
     process.written = b""
@@ -866,7 +868,7 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
     pane.send_raw_input(b"partial", record_macro=True)
     assert pane.macro_capture_state is None
     pane.replay_macro_capture()
-    QTest.qWait(30)
+    wait_for(lambda: not pane.macro_replay_active)
     assert "did not accept the complete event" in pane.output.toPlainText()
 
     def close_during_review(_recording):

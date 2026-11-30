@@ -6,6 +6,7 @@ import json
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -121,6 +122,56 @@ def bundle_with_iperf(approved_bundle: Path) -> Path:
     }
     manifest.write_text(json.dumps(document), encoding="utf-8")
     return approved_bundle
+
+
+@pytest.mark.parametrize(("include_iperf", "defect", "error"), [
+    (False, None, None),
+    (True, None, None),
+    (True, "host-iperf", "did not discover packaged server runtimes: iperf"),
+    (True, "missing-core-service", "must describe the required services"),
+])
+def test_native_debian_smoke_discovers_the_manifest_services(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    include_iperf: bool, defect: str | None, error: str | None,
+) -> None:
+    bundle = request.getfixturevalue("bundle_with_iperf" if include_iperf else "approved_bundle")
+    package = tmp_path / "debian"
+    launcher = package / payload.LAUNCHER
+    launcher.parent.mkdir(parents=True)
+    launcher.write_bytes(make_elf(b"ROW"))
+    monkeypatch.setattr(payload, "debian_dependencies", lambda *_: ["libc6 (>= 2.38)"])
+    payload.stage_payload(bundle, package, TARGET)
+    manifest = package / payload.PAYLOAD / payload.MANIFEST
+    document = json.loads(manifest.read_bytes())
+    if defect == "missing-core-service":
+        document["services"] = [row for row in document["services"] if row["service"] != "http"]
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+    runtimes = [
+        {
+            "service": row["service"], "key": row["runtime"]["key"],
+            "executable": str(manifest.parent / row["runtime"]["executable"]),
+            "available": True, "bundled": True,
+        }
+        for row in document["services"]
+    ]
+    if defect == "host-iperf":
+        iperf = next(runtime for runtime in runtimes if runtime["service"] == "iperf")
+        iperf.update(executable="/usr/bin/iperf", bundled=False)
+    status = tmp_path / "runtime-status.json"
+    status.write_text(json.dumps({"runtimes": runtimes}), encoding="utf-8")
+    script = (payload.ROOT / "scripts/smoke_linux_native.sh").read_text(encoding="utf-8")
+    check = script.split('  python3 - "$debian_server_manifest" "$server_status" "$DEB_ARCH" <<\'PY\'\n', 1)[1]
+    check = check.split("\nPY\n", 1)[0]
+    result = subprocess.run(
+        [sys.executable, "-c", check, str(manifest), str(status), "amd64"],
+        cwd=payload.ROOT, capture_output=True, text=True, timeout=10,
+        check=False,
+    )
+    if error is None:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert error in result.stderr
 
 
 def test_reviewed_iperf_reaches_candidate_payload_and_depends(

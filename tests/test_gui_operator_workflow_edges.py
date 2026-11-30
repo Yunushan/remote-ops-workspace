@@ -671,19 +671,23 @@ def test_launch_files_find_and_recover_session_edges(gui_window, monkeypatch) ->
     monkeypatch.setattr(window, "active_terminal_pane", lambda: pane)
     window.search_input.setText("needle")
     window.find_log_text()
-    assert "active terminal" in window.statusBar().currentMessage()
+    window.update_session_status()
+    assert window.statusBar().currentMessage() == "Found in active terminal: needle"
 
     monkeypatch.setattr(window, "active_terminal_pane", lambda: None)
     window.log.append("activity-only-value")
     window.search_input.setText("activity-only-value")
     window.find_log_text()
-    assert "activity log" in window.statusBar().currentMessage()
+    window.update_session_status()
+    assert window.statusBar().currentMessage() == "Found in activity log: activity-only-value"
     window.search_input.setText("absent-value")
     window.find_log_text()
+    window.update_session_status()
     assert window.statusBar().currentMessage() == "Not found: absent-value"
     window.search_input.clear()
     window.focus_find_control()
-    assert "Type search text" in window.statusBar().currentMessage()
+    window.update_session_status()
+    assert window.statusBar().currentMessage() == "Type search text and press Enter"
     window.search_input.setText("activity-only-value")
     window.focus_find_control()
 

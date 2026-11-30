@@ -312,6 +312,26 @@ def test_package_license_paths_preserve_stock_payload_restrictions(module, versi
             module.payload_inventory(tar_bytes(rows), version)
 
 
+@pytest.mark.parametrize(("library_count", "accepted"), [(19, True), (39, False)])
+def test_package_member_limit_accommodates_staged_runtime_notices(module, library_count, accepted):
+    root = "usr/share/doc/remote-ops-workspace/licenses"
+    rows = payload_rows(module, "1.0.28") + [(root, b"", tarfile.DIRTYPE, 0o755, 0)]
+    for index in range(library_count):
+        component = f"{root}/system-libfixture{index}"
+        rows.extend([
+            (component, b"", tarfile.DIRTYPE, 0o755, 0),
+            (f"{component}/copyright", b"Runtime license", tarfile.REGTYPE, 0o644, 0),
+            (f"{component}/package-version.txt", b"1.0\n", tarfile.REGTYPE, 0o644, 0),
+        ])
+    archive = tar_bytes(rows)
+    if accepted:
+        payload = module.payload_inventory(archive, "1.0.28")
+        assert len(payload.files) == len(module.FILES) + 2 * library_count
+    else:
+        with pytest.raises(module.EvidenceError, match="^payload-member-count-bound$"):
+            module.payload_inventory(archive, "1.0.28")
+
+
 @pytest.mark.parametrize("version", ["1.0.23", "1.0.024", "1.0.24\n"])
 def test_compatibility_is_only_for_exact_reviewed_previous_version(module, version):
     with pytest.raises(module.EvidenceError):
@@ -1425,12 +1445,25 @@ def test_managed_update_drill_binds_inputs_and_runs_offline(module, tmp_path, mo
     assert len(mounts) == 4 and all(mount.endswith(",readonly") for mount in mounts)
 
 
-def test_managed_drill_accepts_the_reviewed_debian_xvfb_dependencies(module):
-    module.validate_library_dependencies(
-        "libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libgl1, libnettle8t64, libpixman-1-0 (>= 0.30.0), "
-        "libselinux1 (>= 3.1~), libsystemd0, libunwind8, libxau6 (>= 1:1.0.11), libxdmcp6, "
-        "libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.16-1.3+deb13u4)"
-    )
+@pytest.mark.parametrize(
+    "depends",
+    [
+        pytest.param(
+            "libaudit1 (>= 1:2.2.1), libbsd0 (>= 0.7.0), libc6 (>= 2.38), libgcrypt20 (>= 1.10.0), "
+            "libgl1, libpixman-1-0 (>= 0.30.0), libselinux1 (>= 3.1~), libsystemd0, libunwind8, "
+            "libxau6 (>= 1:1.0.9), libxdmcp6, libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.7-3+deb12u13)",
+            id="bookworm",
+        ),
+        pytest.param(
+            "libaudit1 (>= 1:2.2.1), libc6 (>= 2.38), libgl1, libnettle8t64, libpixman-1-0 (>= 0.30.0), "
+            "libselinux1 (>= 3.1~), libsystemd0, libunwind8, libxau6 (>= 1:1.0.11), libxdmcp6, "
+            "libxfont2 (>= 1:2.0.1), xauth, xserver-common (>= 2:21.1.16-1.3+deb13u4)",
+            id="trixie",
+        ),
+    ],
+)
+def test_managed_drill_accepts_the_reviewed_debian_xvfb_dependencies(module, depends):
+    module.validate_library_dependencies(depends)
 
 
 @pytest.mark.parametrize("depends", ["curl", "libssl3t64, libc6", "libc6, libc6"])

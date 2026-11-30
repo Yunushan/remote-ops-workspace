@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       xvfb_version:
-        description: Exact Debian binary package version of xvfb
+        description: Exact Debian 12 (bookworm) binary package version of xvfb
         required: true
         type: string
 
@@ -41,11 +41,12 @@ jobs:
           [[ "$XVFB_PACKAGE_VERSION" =~ $version_pattern ]]
           output="$RUNNER_TEMP/debian-xvfb-input"
           mkdir "$output"
+          # Keep the upstream dependency floor installable on the Ubuntu 24.04 release runner.
           docker run --rm --platform linux/amd64 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" \
             --mount "type=bind,source=$output,target=/out" \
             --env RELEASE_TAG --env XVFB_PACKAGE_VERSION --env PYTHONDONTWRITEBYTECODE=1 \
-            docker.io/library/python:3.14.10-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f \
+            docker.io/library/python:3.14.10-slim-bookworm@sha256:59f6892d5620527923071f2ae8c374f90a9208728b70ff6e72e80d75ae2dc8ff \
             bash -euo pipefail -c '
               project_version="$(python -c "import tomllib; print(tomllib.load(open(\"/src/pyproject.toml\", \"rb\"))[\"project\"][\"version\"])")"
               test "$RELEASE_TAG" = "v$project_version"

@@ -446,6 +446,7 @@ def _smartcard_provider_path(value: str | None, label: str) -> str | None:
 
 
 def _ssh_smartcard_notes(options: Mapping[str, str]) -> list[str]:
+    agent_requested = (ssh_identity_agent(options) or "none").strip().casefold() != "none"
     smartcard_requested = any(
         _option(options, name)
         for name in (
@@ -462,9 +463,6 @@ def _ssh_smartcard_notes(options: Mapping[str, str]) -> list[str]:
             "smartcard_certificate_file",
             "smart_card_certificate_file",
             "smartcard_cert_file",
-            "identity_agent",
-            "ssh_identity_agent",
-            "mobagent_socket",
             "security_key_provider",
             "ssh_security_key_provider",
             "sk_provider",
@@ -472,7 +470,7 @@ def _ssh_smartcard_notes(options: Mapping[str, str]) -> list[str]:
             "add_smartcard_to_mobagent",
         )
     )
-    if not smartcard_requested:
+    if not (smartcard_requested or agent_requested):
         return []
     notes = [
         "Smart-card/certificate SSH auth requested; OpenSSH options are emitted for configured certificate, PKCS#11 provider, security-key provider or agent handoff."

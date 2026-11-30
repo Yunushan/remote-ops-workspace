@@ -305,7 +305,9 @@ reviews, and the downloaded release assets. See the
    reviewed Debian Xvfb archive and `ROW_RELEASE_XVFB_SHA256` to its hash.
    The build retains Debian's copyright notice and minimum dependencies.
    Run **Prepare Debian amd64 Xvfb input** on main with the target tag and
-   exact Debian package version. Review the downloaded archive, package
+   the exact Debian 12 (bookworm) security-updated package version. This source
+   keeps the upstream minimum dependencies installable on the Ubuntu 24.04
+   release runner and on Debian 13. Review the downloaded archive, package
    index record, dependency list, runtime manifest and notice in the
    resulting artifact. Use the selection from its workflow summary to set
    the release environment variable `ROW_DEBIAN_AMD64_XVFB` to

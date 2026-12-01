@@ -2181,7 +2181,7 @@ def test_moba_monitoring_forces_trusted_noninteractive_ssh_without_mutating_plan
         b"Permission denied (publickey,keyboard-interactive,password).\r\n"
     )
     dock.handle_remote_monitoring_finished(255, QProcess.ExitStatus.NormalExit)
-    assert "password-only SSH cannot run background monitoring" in dock.property(
+    assert "Check the background password" in dock.property(
         "mobaRemoteMonitoringRuntimeMessage"
     )
 

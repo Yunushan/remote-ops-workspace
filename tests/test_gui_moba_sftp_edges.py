@@ -1164,13 +1164,13 @@ def test_monitoring_refresh_generation_and_snapshot_edges(
     dock.schedule_background_auth_retry = lambda: retries.append("retry")
     monkeypatch.setattr(gui_remote_monitoring, "parse_remote_monitoring_output", lambda _output: None)
     dock.shared_ssh_control_path = lambda: ""
-    process.output = b"Permission denied (password).\n"
+    process.output = b"Permission denied (password).\r\n\x1b[?9001l\x1b[?1004l"
     dock.monitoring_output_buffer.clear()
     dock.handle_remote_monitoring_finished(1, QProcess.ExitStatus.CrashExit)
-    assert "password-only SSH" in dock.property("mobaRemoteMonitoringLastError")
+    assert "Check the background password" in dock.property("mobaRemoteMonitoringLastError")
 
     dock.shared_ssh_control_path = lambda: "control-path"
-    process.output = b"Host key verification failed\n"
+    process.output = b"Host key verification failed\r\n\x1b[?1004l"
     dock.monitoring_output_buffer.clear()
     dock.handle_remote_monitoring_finished(1, QProcess.ExitStatus.CrashExit)
     assert "host key not trusted" in dock.property("mobaRemoteMonitoringLastError")

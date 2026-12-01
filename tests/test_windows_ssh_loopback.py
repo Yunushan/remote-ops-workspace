@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -24,8 +25,10 @@ from windows_window_observer import (
     visible_windows as observe_visible_windows,
 )
 
+from remote_ops_workspace.moba_connected import REMOTE_MONITORING_SCRIPT
 from remote_ops_workspace.models import Profile
 from remote_ops_workspace.terminal import (
+    TerminalPanePlan,
     openssh_command_without_windows_connection_sharing,
     terminal_plan_for_profile,
 )
@@ -78,13 +81,16 @@ class _PasswordServer:
         password: str = _PASSWORD,
         allow_shell: bool = True,
         direct_tcpip_target: tuple[str, int] | None = None,
+        expected_exec: bytes | None = None,
     ) -> None:
         self._paramiko = paramiko_module
         self._username = username
         self._password = password
         self._allow_shell = allow_shell
         self._direct_tcpip_target = direct_tcpip_target
+        self._expected_exec = expected_exec
         self.shell_requested = threading.Event()
+        self.exec_requested = threading.Event()
         self.authenticated = threading.Event()
         self.direct_tcpip_requested = threading.Event()
         self.direct_tcpip_destination: tuple[str, int] | None = None
@@ -103,7 +109,7 @@ class _PasswordServer:
             return "password"
 
         def check_channel_request(_interface: Any, kind: str, _channel_id: int) -> int:
-            if kind == "session" and owner._allow_shell:
+            if kind == "session" and (owner._allow_shell or owner._expected_exec is not None):
                 return paramiko_module.OPEN_SUCCEEDED
             return paramiko_module.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
@@ -138,6 +144,12 @@ class _PasswordServer:
                 return True
             return False
 
+        def check_channel_exec_request(_interface: Any, _channel: Any, command: bytes) -> bool:
+            if command != owner._expected_exec:
+                return False
+            owner.exec_requested.set()
+            return True
+
         interface_type = type(
             "PasswordServerInterface",
             (paramiko_module.ServerInterface,),
@@ -148,15 +160,20 @@ class _PasswordServer:
                 "check_channel_direct_tcpip_request": (check_channel_direct_tcpip_request),
                 "check_channel_pty_request": check_channel_pty_request,
                 "check_channel_shell_request": check_channel_shell_request,
+                "check_channel_exec_request": check_channel_exec_request,
             },
         )
         return interface_type()
 
 
 class _LoopbackSshServer:
-    def __init__(self, paramiko_module: Any) -> None:
+    def __init__(self, paramiko_module: Any, *, exec_exchange: tuple[bytes, bytes] | None = None) -> None:
         self._paramiko = paramiko_module
-        self._password_server = _PasswordServer(paramiko_module)
+        self._exec_exchange = exec_exchange
+        self._password_server = _PasswordServer(
+            paramiko_module, allow_shell=exec_exchange is None,
+            expected_exec=None if exec_exchange is None else exec_exchange[0],
+        )
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
@@ -196,6 +213,16 @@ class _LoopbackSshServer:
                 raise TimeoutError("native OpenSSH did not open a session channel")
             self._channel = channel
             channel.settimeout(15.0)
+            if self._exec_exchange is not None:
+                if not self._password_server.exec_requested.wait(timeout=10.0):
+                    raise TimeoutError("native OpenSSH did not request the exact monitoring command")
+                channel.sendall(self._exec_exchange[1])
+                channel.send_exit_status(0)
+                channel.shutdown_write()
+                deadline = time.monotonic() + 5
+                while not channel.closed and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                return
             if not self._password_server.shell_requested.wait(timeout=15.0):
                 raise TimeoutError("native OpenSSH did not request an interactive shell")
             channel.sendall(_AUTHENTICATED + b"\r\n" + _READY + b" ")
@@ -800,6 +827,94 @@ def test_native_windows_ssh_auth_input_output_over_qt_conpty(tmp_path: Path) -> 
         )
     finally:
         process.close()
+        server.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows SSH/ConPTY gate")
+def test_moba_monitoring_authenticates_saved_password_only_profile(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """An explicit footer refresh authenticates and displays the real SSH response."""
+    paramiko_module = _optional_paramiko()
+    if paramiko_module is None:
+        if _REQUIRE_LOOPBACK:
+            pytest.fail("required Paramiko loopback SSH server dependency is unavailable")
+        pytest.skip("Paramiko loopback SSH server dependency is unavailable")
+
+    monkeypatch.setenv("ROW_HOME", str(tmp_path / "row-home"))
+    monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    server = _LoopbackSshServer(
+        paramiko_module,
+        exec_exchange=(
+            f"sh -c {shlex.quote(REMOTE_MONITORING_SCRIPT)}".encode(),
+            b"cpu=17 mem_mb=512/2048 disk_mb=1024/8192 net_up_mbps=1.25 net_down_mbps=2.5 "
+            b"processes=42 uptime_seconds=600\n",
+        ),
+    )
+    known_hosts = tmp_path / "known_hosts"
+    server.write_known_hosts(known_hosts)
+    profile = Profile(
+        name="password-only-monitor",
+        protocol="ssh",
+        host="127.0.0.1",
+        port=server.port,
+        username=_USERNAME,
+        options={"user_known_hosts_file": known_hosts.as_posix()},
+    )
+    gui = importlib.import_module("remote_ops_workspace.gui")
+    qt_widgets = importlib.import_module("PyQt6.QtWidgets")
+    app, window = gui.create_main_window(
+        ["remote-ops-workspace-windows-monitor-loopback"], show=False, preview_samples=False,
+    )
+    prompts: list[str] = []
+
+    def enter_password(_parent, _title, label, _echo_mode):
+        prompts.append(label)
+        return _PASSWORD, True
+
+    try:
+        server.start()
+        window.set_design_preset("mobaxterm")
+        window.store.add(profile)
+        panel = window.open_moba_connected_session_tab(
+            profile, TerminalPanePlan(title=profile.name, command=[], source="test"),
+        )
+        dock = window.moba_connected_dock
+        assert dock is not None and dock.background_auth_transport_is_pty()
+        assert dock.profile_for_sftp_action() == profile
+        app.processEvents()
+        assert not dock.monitoring_control_widgets["remote-monitoring"].isChecked()
+        assert not panel.telemetry_bar.property("mobaTelemetryLive")
+        # This fixture only implements SSH exec. SFTP has an independent listener
+        # in its own integration tests.
+        monkeypatch.setattr(dock, "request_sftp_refresh", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(qt_widgets.QInputDialog, "getText", enter_password)
+        refresh = panel.telemetry_bar.findChild(qt_widgets.QToolButton, "mobaTelemetryRefresh")
+        assert refresh is not None
+        refresh.click()
+        try:
+            _process_events_until(app, lambda: panel.telemetry_bar.property("mobaTelemetryLive"))
+        except AssertionError:
+            pytest.fail(
+                f"monitor did not become live: {dock.monitoring_status_label.text()!r}, "
+                f"prompt count={len(prompts)}, authenticated={server.authenticated}, "
+                f"exec requested={server._password_server.exec_requested.is_set()}, "
+                f"server failure={server.failure!r}"
+            )
+        assert prompts == [f"SSH password for {_USERNAME}@127.0.0.1:"]
+        assert server.authenticated
+        assert server.failure is None
+        assert dock.monitoring_status_label.property("state") == "live"
+        assert dock.monitoring_control_widgets["remote-monitoring"].isChecked()
+        snapshot = panel.state.monitoring
+        assert (snapshot.cpu_percent, snapshot.memory_total_gb, snapshot.disk_total_gb) == (17, 2, 8)
+        assert (snapshot.net_up_mbps, snapshot.net_down_mbps, snapshot.process_count) == (1.25, 2.5, 42)
+        assert snapshot.uptime_seconds == 600
+        assert _PASSWORD.encode() not in dock.monitoring_output_buffer
+    finally:
+        window.close()
+        app.processEvents()
         server.close()
 
 

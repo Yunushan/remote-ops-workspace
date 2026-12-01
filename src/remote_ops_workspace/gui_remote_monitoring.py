@@ -13,6 +13,7 @@ from .moba_connected import (
     MobaConnectedSessionState,
     RemoteMonitoringSnapshot,
     parse_remote_monitoring_output,
+    strip_monitoring_control_sequences,
 )
 from .terminal import (
     openssh_command_with_overrides,
@@ -305,14 +306,15 @@ class RemoteMonitoringRuntime(_MonitoringHost):
             return
         snapshot = parse_remote_monitoring_output(output) if exit_code == 0 else None
         if snapshot is None:
+            clean_output = strip_monitoring_control_sequences(output)
             detail = next(
-                (line.strip() for line in reversed(output.splitlines()) if line.strip()),
+                (line.strip() for line in reversed(clean_output.splitlines()) if line.strip()),
                 f"exit {exit_code}",
             )
             if "permission denied" in detail.lower() and "password" in detail.lower():
                 detail = (
-                    "password-only SSH cannot run background monitoring; "
-                    "configure key or agent authentication"
+                    "SSH authentication failed. Check the background password "
+                    "or use a configured key or agent."
                 )
             elif "host key verification failed" in detail.lower():
                 detail = (

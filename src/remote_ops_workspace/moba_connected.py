@@ -1715,14 +1715,17 @@ def parse_sftp_ls_output(text: str, *, directory: str | None = None) -> list[Rem
     return rows
 
 
+def strip_monitoring_control_sequences(text: str) -> str:
+    return re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))", "", text)
+
+
 def parse_remote_monitoring_output(text: str) -> RemoteMonitoringSnapshot | None:
     # Background SSH output can contain a login banner, an authentication
     # prompt, or a PTY line wrap before the one machine-readable record.  Only
     # accept a record that starts with the monitor's CPU marker and carries at
     # least one additional metric; this prevents stale prompt text from being
     # published as a live bottom-bar snapshot.
-    clean_text = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))", "", text)
-    lines = clean_text.splitlines()
+    lines = strip_monitoring_control_sequences(text).splitlines()
     cpu_line_indexes = [
         index
         for index, line in enumerate(lines)

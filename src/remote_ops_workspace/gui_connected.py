@@ -1732,35 +1732,37 @@ def create_moba_connected_classes(
             label = getattr(self, "monitoring_status_label", None)
             if label is not None:
                 label.setText(message)
-                label.setProperty("state", state)
                 label.setToolTip(_safe_tooltip_html(message))
-                label_style = _widget_style(label)
-                label_style.unpolish(label)
-                label_style.polish(label)
-                label.update()
+                if label.property("state") != state:
+                    label.setProperty("state", state)
+                    label_style = _widget_style(label)
+                    label_style.unpolish(label)
+                    label_style.polish(label)
+                    label.update()
             control = self.monitoring_control_widgets.get("remote-monitoring")
             if control is not None:
-                control.setProperty("state", state)
                 control.setProperty("mobaMonitoringStatusBadgeState", state)
                 control.setProperty("mobaMonitoringStatusBadgeMessage", message)
                 control.setToolTip(self._background_ssh_tooltip(message))
                 control.setAccessibleDescription(message)
-                status_icon = {
-                    "starting": QStyle.StandardPixmap.SP_BrowserReload,
-                    "refreshing": QStyle.StandardPixmap.SP_BrowserReload,
-                    "live": QStyle.StandardPixmap.SP_DialogApplyButton,
-                    "error": QStyle.StandardPixmap.SP_MessageBoxWarning,
-                    "auth-required": QStyle.StandardPixmap.SP_MessageBoxWarning,
-                }.get(state)
-                control.setIcon(
-                    _widget_style(self).standardIcon(status_icon)
-                    if status_icon is not None
-                    else self.monitoring_control_icon("monitor")
-                )
-                control_style = _widget_style(control)
-                control_style.unpolish(control)
-                control_style.polish(control)
-                control.update()
+                if control.property("state") != state:
+                    control.setProperty("state", state)
+                    status_icon = {
+                        "starting": QStyle.StandardPixmap.SP_BrowserReload,
+                        "refreshing": QStyle.StandardPixmap.SP_BrowserReload,
+                        "live": QStyle.StandardPixmap.SP_DialogApplyButton,
+                        "error": QStyle.StandardPixmap.SP_MessageBoxWarning,
+                        "auth-required": QStyle.StandardPixmap.SP_MessageBoxWarning,
+                    }.get(state)
+                    control.setIcon(
+                        _widget_style(self).standardIcon(status_icon)
+                        if status_icon is not None
+                        else self.monitoring_control_icon("monitor")
+                    )
+                    control_style = _widget_style(control)
+                    control_style.unpolish(control)
+                    control_style.polish(control)
+                    control.update()
             panel = getattr(self, "remote_monitoring_panel", None)
             for widget in (self, panel):
                 if widget is not None:
@@ -1867,34 +1869,13 @@ def create_moba_connected_classes(
             telemetry_bar.setProperty("mobaTelemetryDataSource", "live-ssh")
             telemetry_bar.setProperty("mobaTelemetryLive", True)
             for cell in cells:
-                frame = next(
-                    (
-                        candidate
-                        for candidate in telemetry_bar.findChildren(
-                            QFrame,
-                            "mobaTelemetryCell",
-                        )
-                        if candidate.property("mobaTelemetryKey") == cell.key
-                    ),
-                    None,
-                )
-                if frame is None:
+                frame = panel.telemetry_cell_frames.get(cell.key)
+                if frame is None or frame.property("mobaTelemetryDisplayText") == cell.display_text:
                     continue
                 frame.setProperty("mobaTelemetryDisplayText", cell.display_text)
-                frame.setToolTip(
-                    _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
-                )
-                label = next(
-                    (
-                        candidate
-                        for candidate in frame.findChildren(
-                            QLabel,
-                            "mobaTelemetryItem",
-                        )
-                        if candidate.property("mobaTelemetryKey") == cell.key
-                    ),
-                    None,
-                )
+                tooltip = _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
+                frame.setToolTip(tooltip)
+                label = frame.findChild(QLabel, "mobaTelemetryItem")
                 if label is not None:
                     rendered_text = MobaConnectedSessionPanel.telemetry_label_text(
                         label,
@@ -1911,12 +1892,7 @@ def create_moba_connected_classes(
                         "mobaTelemetryRenderedText",
                         rendered_text,
                     )
-                    label.setToolTip(
-                        _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
-                    )
-                    label.updateGeometry()
-                frame.updateGeometry()
-            telemetry_bar.updateGeometry()
+                    label.setToolTip(tooltip)
 
         def apply_live_remote_monitoring_snapshot(self, snapshot) -> bool:
             if not self.monitoring_surface_is_current():

@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1443,6 +1444,21 @@ def present_widgets_for_preset(preset_id: str) -> dict[str, str]:
     return NON_MOBA_PRESENT_WIDGETS
 
 
+def has_moba_monitoring_command(command: str) -> bool:
+    try:
+        ssh_arguments = shlex.split(command)
+        shell_arguments = shlex.split(ssh_arguments[-1]) if ssh_arguments else []
+    except ValueError:
+        return False
+    return (
+        "-T" in ssh_arguments
+        and "ClearAllForwardings=yes" in ssh_arguments
+        and len(shell_arguments) == 3
+        and shell_arguments[:2] == ["sh", "-c"]
+        and "/proc/" in shell_arguments[2]
+    )
+
+
 def expected_moba_monitoring_checked(background_auth_available: bool) -> bool:
     return bool(
         background_auth_available
@@ -2850,7 +2866,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
             ]:
                 errors.append("mobaxterm live GUI monitoring control geometry sequence drifted")
             command = str(monitoring_panel.property("mobaRemoteMonitoringCommand") or "")
-            if "sh -lc" not in command or "/proc" not in command:
+            if not has_moba_monitoring_command(command):
                 errors.append("mobaxterm live GUI monitoring panel must expose SSH telemetry command evidence")
             follow_plan = str(monitoring_panel.property("mobaRemoteMonitoringFollowPlan") or "")
             if "ls -la /" not in follow_plan:
@@ -3216,7 +3232,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
                                 f"tooltip is missing {fragment!r}"
                             )
                 command = str(widget.property("mobaMonitoringCommand") or "")
-                if "sh -lc" not in command or "/proc" not in command:
+                if not has_moba_monitoring_command(command):
                     errors.append("mobaxterm live GUI remote-monitoring control missing command evidence")
                 if int(widget.property("mobaMonitoringRefreshSeconds") or 0) != (
                     EXPECTED_MOBA_REMOTE_MONITORING_DOCK_CHROME.refresh_seconds

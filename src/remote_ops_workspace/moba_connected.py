@@ -17,11 +17,11 @@ from .terminal import ssh_connection_key
 
 REMOTE_MONITORING_SCRIPT = (
     "LC_ALL=C; export LC_ALL; "
-    "cpu_before=$(awk 'NR==1{print ($2+$3+$4+$5+$6+$7+$8+$9)\"/\"($5+$6)}' /proc/stat 2>/dev/null); "
+    "cpu_before=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
     "net_before=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
     "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
     "sleep 0.2; "
-    "cpu_after=$(awk 'NR==1{print ($2+$3+$4+$5+$6+$7+$8+$9)\"/\"($5+$6)}' /proc/stat 2>/dev/null); "
+    "cpu_after=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
     "net_after=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
     "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
     "cpu=$(awk -F/ -v before=\"$cpu_before\" -v after=\"$cpu_after\" 'BEGIN{split(before,b,\"/\"); split(after,a,\"/\"); total=a[1]-b[1]; idle=a[2]-b[2]; if(total>0) printf \"%d\", ((total-idle)*100)/total; else print 0}'); "
@@ -1364,11 +1364,18 @@ def build_same_parameters_sftp_plan(profile: Profile) -> LaunchPlan:
 
 def build_remote_monitoring_plan(profile: Profile) -> RemoteMonitoringPlan:
     _require_ssh_browser_profile(profile)
-    ssh_profile = replace_dataclass(profile, protocol="ssh")
+    ssh_profile = replace_dataclass(
+        profile, protocol="ssh", tunnels=[],
+        options={**profile.options, "x11": "false", "agent_forward": "false", "forward_agent": "false"},
+    )
     plan = build_launch_plan(ssh_profile)
+    # OpenSSH joins command arguments with spaces before invoking the login
+    # shell. Quote the script for that shell, not for the local process.
+    remote_command = f"sh -c {shlex.quote(REMOTE_MONITORING_SCRIPT)}"
     return RemoteMonitoringPlan(
         profile_name=profile.name,
-        command=[*plan.command, "sh", "-lc", REMOTE_MONITORING_SCRIPT],
+        command=[*plan.command[:-1], "-T", "-x", "-a", "-o", "ClearAllForwardings=yes",
+                 "-o", "RemoteCommand=none", plan.command[-1], remote_command],
         notes=[
             "Agentless remote monitoring uses the existing SSH transport.",
             "The command reads portable best-effort procfs, df, process, session, uptime, and filesystem data when available.",

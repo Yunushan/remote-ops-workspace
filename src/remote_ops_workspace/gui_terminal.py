@@ -310,7 +310,7 @@ class TerminalPane(QWidget):
     remoteDirectoryChanged = pyqtSignal()  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
-    OUTPUT_RENDER_TURN_BUDGET_BYTES = 256 * 1024
+    OUTPUT_RENDER_TURN_BUDGET_BYTES = 32 * 1024
     OUTPUT_SYNC_DRAIN_BUDGET_BYTES = 64 * 1024
     OUTPUT_READ_CHUNK_BYTES = 64 * 1024
     OUTPUT_BUFFER_HIGH_WATER_BYTES = 4 * 1024 * 1024
@@ -367,6 +367,7 @@ class TerminalPane(QWidget):
         self._restart_after_stop = False
         self._rendered_terminal_text = ""
         self._rendered_terminal_revision = -1
+        self._rendered_terminal_start_row: int | None = None
         self._rendered_alternate_rows: tuple[TerminalScreenRow, ...] | None = None
         self._rendered_alternate_palette: tuple[str, str] | None = None
         self._pending_terminal_transcript: str | None = None
@@ -2561,6 +2562,7 @@ class TerminalPane(QWidget):
         self.output.clear()
         self._rendered_terminal_text = ""
         self._rendered_terminal_revision = -1
+        self._rendered_terminal_start_row = None
         self._rendered_alternate_rows = None
         self._rendered_alternate_palette = None
 
@@ -2677,6 +2679,7 @@ class TerminalPane(QWidget):
         alternate_rows = self.terminal_emulator.styled_alternate_rows() if alternate_screen_active else None
         alternate_palette = self._terminal_document_palette() if alternate_screen_active else None
         alternate_changes = self._alternate_screen_changes(alternate_rows, alternate_palette)
+        start_row = self.terminal_emulator.transcript_start_row()
         if alternate_changes == [] or (
             not alternate_screen_active
             and transcript == previous
@@ -2697,12 +2700,13 @@ class TerminalPane(QWidget):
         self.output.setUpdatesEnabled(False)
         try:
             if alternate_changes is None:
-                self._replace_terminal_document(transcript, previous, full_redraw_hint, alternate_screen_active)
+                self._replace_terminal_document(transcript, previous, full_redraw_hint, alternate_screen_active, start_row)
             else:
                 self._patch_alternate_screen(alternate_changes)
         except Exception:
             self._rendered_terminal_text = ""
             self._rendered_terminal_revision = -1
+            self._rendered_terminal_start_row = None
             self._rendered_alternate_rows = None
             self._rendered_alternate_palette = None
             self.output.setProperty("terminalAlternateScreenRedraw", False)
@@ -2712,6 +2716,7 @@ class TerminalPane(QWidget):
         self._rendered_alternate_palette = alternate_palette
         self._rendered_terminal_text = transcript
         self._rendered_terminal_revision = terminal_revision
+        self._rendered_terminal_start_row = start_row
         if alternate_screen_active:
             # The retained screen is a viewport, not scrollback.  Always
             # anchor it at row zero even if the previous shell page had a
@@ -2759,18 +2764,34 @@ class TerminalPane(QWidget):
         previous: str,
         full_redraw_hint: bool,
         alternate_screen_active: bool,
+        start_row: int | None,
     ) -> None:
+        retained = previous
+        discarded_chars = 0
+        previous_start_row = self._rendered_terminal_start_row
+        if (
+            start_row is not None and previous_start_row is not None and start_row > previous_start_row
+            and not full_redraw_hint
+        ):
+            discarded_rows = start_row - previous_start_row
+            rows = previous.split("\n", discarded_rows)
+            retained = rows[-1] if len(rows) == discarded_rows + 1 else ""
+            discarded_chars = len(previous) - len(retained)
         append_only = bool(
-            previous
-            and transcript.startswith(previous)
+            retained
+            and transcript.startswith(retained)
             and not full_redraw_hint
             and not alternate_screen_active
         )
         replace_from = 0
         if append_only:
-            replace_from = previous.rfind("\n") + 1
+            replace_from = retained.rfind("\n") + 1
             cursor = self.output.textCursor()
-            cursor.setPosition(_qt_text_units(previous[:replace_from]))
+            if discarded_chars:
+                cursor.setPosition(0)
+                cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
+            cursor.setPosition(_qt_text_units(retained[:replace_from]))
             cursor.movePosition(
                 QTextCursor.MoveOperation.End,
                 QTextCursor.MoveMode.KeepAnchor,
@@ -2820,40 +2841,37 @@ class TerminalPane(QWidget):
         ordered_boundaries = sorted(boundaries)
         ansi_index = 0
         syntax_index = 0
-        for start, end in zip(
-            ordered_boundaries,
-            ordered_boundaries[1:],
-            strict=False,
-        ):
-            while ansi_index < len(ansi_ranges) and ansi_ranges[ansi_index][1] <= start:
-                ansi_index += 1
-            while syntax_index < len(syntax_spans) and syntax_spans[syntax_index].end <= start:
-                syntax_index += 1
-            ansi_style = (
-                ansi_ranges[ansi_index][2]
-                if ansi_index < len(ansi_ranges)
-                and ansi_ranges[ansi_index][0] <= start < ansi_ranges[ansi_index][1]
-                else AnsiTextStyle()
-            )
-            syntax_span = (
-                syntax_spans[syntax_index]
-                if syntax_index < len(syntax_spans)
-                and syntax_spans[syntax_index].start <= start < syntax_spans[syntax_index].end
-                else None
-            )
-            cursor.insertText(
-                fragment_source[start:end],
-                self.terminal_text_format(
-                    ansi_style,
-                    syntax_span.color if syntax_span is not None else "",
-                    syntax_rule_key=(syntax_span.rule_key if syntax_span is not None else ""),
-                    link_target=(
-                        syntax_span.text
-                        if syntax_span is not None and syntax_span.rule_key == "url"
-                        else ""
-                    ),
-                ),
-            )
+        formats: dict[tuple[AnsiTextStyle, str, str, str], QTextCharFormat] = {}
+        cursor.beginEditBlock()
+        try:
+            for start, end in zip(ordered_boundaries, ordered_boundaries[1:], strict=False):
+                while ansi_index < len(ansi_ranges) and ansi_ranges[ansi_index][1] <= start:
+                    ansi_index += 1
+                while syntax_index < len(syntax_spans) and syntax_spans[syntax_index].end <= start:
+                    syntax_index += 1
+                ansi_style = (
+                    ansi_ranges[ansi_index][2]
+                    if ansi_index < len(ansi_ranges)
+                    and ansi_ranges[ansi_index][0] <= start < ansi_ranges[ansi_index][1]
+                    else AnsiTextStyle()
+                )
+                syntax_span = (
+                    syntax_spans[syntax_index]
+                    if syntax_index < len(syntax_spans)
+                    and syntax_spans[syntax_index].start <= start < syntax_spans[syntax_index].end
+                    else None
+                )
+                color = syntax_span.color if syntax_span else ""
+                rule = syntax_span.rule_key if syntax_span else ""
+                target = syntax_span.text if syntax_span and rule == "url" else ""
+                key = (ansi_style, color, rule, target)
+                char_format = formats.get(key)
+                if char_format is None:
+                    char_format = self.terminal_text_format(ansi_style, color, syntax_rule_key=rule, link_target=target)
+                    formats[key] = char_format
+                cursor.insertText(fragment_source[start:end], char_format)
+        finally:
+            cursor.endEditBlock()
 
     def update_remote_cursor_overlay(self, transcript: str) -> None:
         """Place the painted cursor at the emulator's active grid cell."""

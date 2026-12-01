@@ -1,3 +1,5 @@
+import shlex
+
 import pytest
 
 from remote_ops_workspace.moba_connected import (
@@ -441,7 +443,7 @@ def test_terminal_transcript_uses_generic_connected_state_without_user_samples()
 
 
 def test_remote_monitoring_plan_uses_existing_ssh_transport_even_for_sftp_profiles() -> None:
-    profile = ssh_profile(protocol="sftp", port=2222)
+    profile = ssh_profile(protocol="sftp", port=2222, options={"x11": "true", "forward_agent": "true"})
 
     plan = build_remote_monitoring_plan(profile)
 
@@ -449,9 +451,15 @@ def test_remote_monitoring_plan_uses_existing_ssh_transport_even_for_sftp_profil
     assert "ssh" in plan.command[0].lower()
     assert "-p" in plan.command
     assert "2222" in plan.command
-    assert "sh" in plan.command
-    assert "-lc" in plan.command
-    assert REMOTE_MONITORING_SCRIPT in plan.command
+    assert plan.command[-2] == "operator@example.internal"
+    assert shlex.split(plan.command[-1]) == ["sh", "-c", REMOTE_MONITORING_SCRIPT]
+    assert "-T" in plan.command
+    assert "-x" in plan.command
+    assert "-a" in plan.command
+    assert "ClearAllForwardings=yes" in plan.command
+    assert "RemoteCommand=none" in plan.command
+    assert "-X" not in plan.command
+    assert "-A" not in plan.command
     assert any("existing SSH transport" in note for note in plan.notes)
 
 

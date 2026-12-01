@@ -1210,6 +1210,59 @@ def test_monitoring_refresh_generation_and_snapshot_edges(
     menu.deleteLater()
 
 
+def test_monitoring_timeout_bounds_output_and_allows_another_refresh(connected_workspace) -> None:
+    from PyQt6.QtCore import QProcess
+
+    from remote_ops_workspace.gui_remote_monitoring import MONITORING_OUTPUT_LIMIT
+
+    _app, _window, _panel, dock, _profile = connected_workspace
+    control = dock.monitoring_control_widgets["remote-monitoring"]
+    _set_checked(control, True)
+    process = _FakeProcess(output=b"x" * MONITORING_OUTPUT_LIMIT + b"\nlate")
+    dock.monitoring_process = process
+    dock.ensure_background_authentication_for_request = lambda: True
+    dock.request_remote_monitoring_refresh()
+    dock.read_remote_monitoring_output()
+    assert len(dock.monitoring_output_buffer) == MONITORING_OUTPUT_LIMIT
+    assert dock.monitoring_output_buffer.endswith(b"\nlate")
+    assert dock.monitoring_timeout_timer.isActive()
+
+    dock.handle_remote_monitoring_timeout()
+    dock.handle_remote_monitoring_finished(-1, QProcess.ExitStatus.CrashExit)
+    assert process.kill_calls == 1
+    assert dock.monitoring_status_label.property("state") == "error"
+    assert "timed out" in dock.monitoring_status_label.text()
+    assert not dock.monitoring_timeout_timer.isActive()
+
+    dock.request_remote_monitoring_refresh()
+    assert process.start_calls == 2
+    assert not dock.monitoring_output_buffer
+
+
+def test_footer_refresh_uses_explicit_auth_for_current_terminal_only(connected_workspace, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QToolButton
+
+    _app, _window, panel, dock, _profile = connected_workspace
+    refresh = panel.telemetry_bar.findChild(QToolButton, "mobaTelemetryRefresh")
+    control = dock.monitoring_control_widgets["remote-monitoring"]
+    requests: list[bool] = []
+    monkeypatch.setattr(dock, "ensure_background_authentication_for_request",
+                        lambda **kwargs: requests.append(kwargs["allow_prompt"]) or False)
+    refresh.click()
+    assert requests == [True]
+    assert not control.isChecked()
+
+    monkeypatch.setattr(dock, "request_remote_monitoring_refresh",
+                        lambda **kwargs: requests.append(kwargs["allow_prompt"]))
+    _set_checked(control, True)
+    refresh.click()
+    assert requests == [True, True]
+
+    dock.state = replace(dock.state, ssh_connection_key="other-session")
+    refresh.click()
+    assert requests == [True, True]
+
+
 def test_manual_monitoring_refresh_recovers_paused_footer_without_toggle(
     connected_workspace,
     monkeypatch,

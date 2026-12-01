@@ -572,14 +572,23 @@ def test_commercial_channel_has_no_self_asserted_bypass(tmp_path: Path) -> None:
         module.evidence_materials(evidence, "v1.0.27")
 
 
-def test_source_archive_records_pin_official_urls_versions_and_upstream_digests() -> None:
+@pytest.fixture
+def committed_preview_evidence() -> tuple[Path, str]:
+    evidence_dir = ROOT / "redistribution-evidence"
+    manifest = json.loads((evidence_dir / "preview.json").read_text(encoding="utf-8"))
+    return evidence_dir, manifest["release_tag"]
+
+
+def test_source_archive_records_pin_official_urls_versions_and_upstream_digests(
+    committed_preview_evidence: tuple[Path, str],
+) -> None:
     module = checker()
     upstream_digests = {
         "pyqt6_source": "17bb18b3ae953ab54b23026291ecea2579b028597b56c281a752c8ed66dd1a58",
         "qt_source": "98ff4f44bac6ec3e1e62ee2a4316ae0e3d15badb015d753cc0268a20db52f165",
     }
     with patch.object(module, "fetch_upstream_checksum", side_effect=lambda key, _url, _filename: upstream_digests[key]):
-        materials = module.evidence_materials(Path("redistribution-evidence"), "v1.0.27")
+        materials = module.evidence_materials(*committed_preview_evidence)
         records = module.source_archive_records(materials)
 
     assert records["pyqt6_source"] == {
@@ -617,11 +626,11 @@ def test_official_checksum_parsers_extract_pinned_archive_digests() -> None:
     assert module.parse_upstream_checksum(qt_payload, "qt_source", qt_filename) == qt_digest
 
 
-def test_upstream_digest_mismatch_fails_closed() -> None:
+def test_upstream_digest_mismatch_fails_closed(committed_preview_evidence: tuple[Path, str]) -> None:
     module = checker()
     with patch.object(module, "fetch_upstream_checksum", return_value="0" * 64):
         with pytest.raises(ValueError, match="does not match the official upstream checksum"):
-            module.evidence_materials(Path("redistribution-evidence"), "v1.0.27")
+            module.evidence_materials(*committed_preview_evidence)
 
 
 def test_source_archive_record_rejects_unpinned_hosts_or_versions(tmp_path: Path) -> None:

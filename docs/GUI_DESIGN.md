@@ -675,7 +675,7 @@ path row. The live PyQt browser, path field, table, monitoring footer and
 checkbox all expose the same `mobaSftpFollowRouteKey`,
 `mobaSftpFollowRoutePath`, `mobaSftpFollowRoutePlan` and enabled-state metadata,
 so the render checker can reject a path strip, table or checkbox that no longer
-matches the follow-folder SFTP `ls -la` plan.
+matches the follow-folder SFTP `ls -lan` plan.
 MobaXterm-style SFTP terminal-folder route raises that workflow to the full
 connected-session surface. `MobaSftpTerminalFolderRoute` is derived from the
 active connected-session state and binds `mobaTerminalArea`, `terminalOutput`,

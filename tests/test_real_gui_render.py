@@ -2237,7 +2237,7 @@ def test_real_gui_render_manifest_records_live_contract_summaries(tmp_path: Path
         "parent_row_label": "..",
         "selected_row_kind": "parent-dir",
         "remote_path": "/var/log",
-        "list_command": "ls -la /var/log",
+        "list_command": "ls -lan /var/log",
         "follow_enabled": True,
         "path_property": "mobaSftpTerminalFolderRoutePath",
         "plan_property": "mobaSftpTerminalFolderRoutePlan",

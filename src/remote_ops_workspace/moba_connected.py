@@ -893,7 +893,7 @@ def build_moba_connected_session_state(
         remote_path=selected_path,
         follow_terminal_folder=follow_terminal_folder,
         file_entries=entries,
-        sftp_list_plan=build_sftp_list_plan(profile, selected_path),
+        sftp_list_plan=build_sftp_list_plan(profile, selected_path, client_format=True),
         follow_folder_plan=build_follow_terminal_folder_plan(profile, selected_path),
         monitoring_plan=build_remote_monitoring_plan(profile),
         monitoring=monitoring,
@@ -1354,7 +1354,7 @@ def moba_telemetry_target_display(state: MobaConnectedSessionState) -> str:
 
 def build_follow_terminal_folder_plan(profile: Profile, terminal_cwd: str) -> SftpBatchPlan:
     _require_ssh_browser_profile(profile)
-    return build_sftp_list_plan(profile, normalise_remote_path(terminal_cwd))
+    return build_sftp_list_plan(profile, normalise_remote_path(terminal_cwd), client_format=True)
 
 
 def build_same_parameters_sftp_plan(profile: Profile) -> LaunchPlan:

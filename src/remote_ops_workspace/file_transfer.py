@@ -181,8 +181,13 @@ def run_sftp_interactive(plan: LaunchPlan, dry_run: bool = False) -> LaunchPlan:
     return plan
 
 
-def build_sftp_list_plan(profile: Profile, remote_path: str = ".") -> SftpBatchPlan:
-    return _build_batch_plan(profile, [f"ls -la {_quote_remote(remote_path)}"])
+def build_sftp_list_plan(
+    profile: Profile, remote_path: str = ".", *, client_format: bool = False,
+) -> SftpBatchPlan:
+    # Format names from SFTP directory entries. Server-supplied long listings
+    # can add padding that is indistinguishable from a leading filename space.
+    options = "-lan" if client_format else "-la"
+    return _build_batch_plan(profile, [f"ls {options} {_quote_remote(remote_path)}"])
 
 
 def build_sftp_remote_preview_plan(profile: Profile, remote_path: str = ".") -> SftpBatchPlan:

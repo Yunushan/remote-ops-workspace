@@ -61,8 +61,8 @@ def test_connected_session_state_tracks_browser_follow_monitoring_and_banner() -
     assert state.remote_path == "/var/log"
     assert state.follow_terminal_folder is True
     assert [entry.name for entry in state.file_entries] == ["app.log", "nginx"]
-    assert state.sftp_list_plan.batch_commands == ["ls -la /var/log"]
-    assert state.follow_folder_plan.batch_commands == ["ls -la /var/log"]
+    assert state.sftp_list_plan.batch_commands == ["ls -lan /var/log"]
+    assert state.follow_folder_plan.batch_commands == ["ls -lan /var/log"]
     assert state.monitoring.cpu_percent == 12
     assert state.monitoring.connection_count == 2
     assert state.monitoring.process_count == 158
@@ -317,7 +317,7 @@ def test_sftp_terminal_folder_route_ties_terminal_checkbox_path_and_rows() -> No
     assert route.parent_row_label == ".."
     assert route.selected_row_kind == "parent-dir"
     assert route.remote_path == "/var/log"
-    assert route.list_command == "ls -la /var/log"
+    assert route.list_command == "ls -lan /var/log"
     assert route.follow_enabled is True
     assert route.path_property == "mobaSftpTerminalFolderRoutePath"
     assert route.plan_property == "mobaSftpTerminalFolderRoutePlan"
@@ -491,7 +491,7 @@ def test_terminal_directory_file_uri_accepts_only_same_host_literal_paths() -> N
 def test_follow_terminal_folder_plan_normalises_remote_paths() -> None:
     plan = build_follow_terminal_folder_plan(ssh_profile(), "var/www")
 
-    assert plan.batch_commands == ["ls -la /var/www"]
+    assert plan.batch_commands == ["ls -lan /var/www"]
     assert normalise_remote_path("var/www") == "/var/www"
 
 

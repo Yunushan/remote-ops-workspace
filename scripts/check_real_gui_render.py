@@ -2676,7 +2676,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
             if not bool(sftp_table.property("mobaSftpRoutedRowsEnabled")):
                 errors.append("mobaxterm live GUI SFTP routed-row table must be enabled by follow-folder state")
             routed_rows_plan = str(sftp_table.property("mobaSftpRoutedRowsPlan") or "")
-            if "ls -la /" not in routed_rows_plan:
+            if "ls -lan /" not in routed_rows_plan:
                 errors.append("mobaxterm live GUI SFTP routed-row table missing follow-folder list plan")
             if sftp_table.topLevelItemCount() != 1:
                 errors.append(
@@ -2869,7 +2869,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
             if not has_moba_monitoring_command(command):
                 errors.append("mobaxterm live GUI monitoring panel must expose SSH telemetry command evidence")
             follow_plan = str(monitoring_panel.property("mobaRemoteMonitoringFollowPlan") or "")
-            if "ls -la /" not in follow_plan:
+            if "ls -lan /" not in follow_plan:
                 errors.append("mobaxterm live GUI monitoring panel must expose follow-folder SFTP plan evidence")
             control_route = EXPECTED_MOBA_REMOTE_MONITORING_CONTROL_ROUTE
             if control_route.signal != "toggled":
@@ -2996,7 +2996,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
             if not captured_follow_path.startswith("/"):
                 errors.append("mobaxterm live GUI follow-folder control route panel captured path missing")
             captured_follow_plan = str(monitoring_panel.property(follow_control_route.captured_plan_property) or "")
-            if captured_follow_path not in captured_follow_plan or "ls -la " not in captured_follow_plan:
+            if captured_follow_path not in captured_follow_plan or "ls -lan " not in captured_follow_plan:
                 errors.append("mobaxterm live GUI follow-folder control route panel captured plan drifted")
             if str(monitoring_panel.property(follow_control_route.live_path_property) or "") != captured_follow_path:
                 errors.append("mobaxterm live GUI follow-folder control route panel live path drifted")
@@ -3294,7 +3294,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
                 if bool(widget.property(follow_control_route.live_checked_property)) != widget.isChecked():
                     errors.append("mobaxterm live GUI follow-folder control route live checked state drifted")
                 follow_plan = str(widget.property("mobaMonitoringFollowPlan") or "")
-                if "ls -la /" not in follow_plan:
+                if "ls -lan /" not in follow_plan:
                     errors.append("mobaxterm live GUI follow-terminal-folder control missing SFTP plan evidence")
                 follow_path = str(widget.property("mobaMonitoringFollowPath") or "")
                 if not follow_path.startswith("/"):
@@ -3362,7 +3362,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
         if sftp_path is not None and route_paths and any(path != sftp_path.text() for path in route_paths):
             errors.append("mobaxterm live GUI follow-folder route path must match SFTP path strip text")
         if route_plans and any(
-            route_path not in plan or "ls -la " not in plan
+            route_path not in plan or "ls -lan " not in plan
             for route_path, plan in zip(route_paths, route_plans, strict=False)
         ):
             errors.append("mobaxterm live GUI follow-folder route plan must list the routed SFTP path")

@@ -2118,7 +2118,7 @@ def create_moba_connected_classes(
                 )
                 return
             try:
-                plan = build_sftp_list_plan(profile, request_path)
+                plan = build_sftp_list_plan(profile, request_path, client_format=True)
             except (LauncherError, ValueError) as exc:
                 self.set_sftp_runtime_status(
                     f"SFTP refresh unavailable: {exc}",
@@ -2486,7 +2486,7 @@ def create_moba_connected_classes(
                 if normalized != self.active_remote_path:
                     profile = self.profile_for_sftp_action()
                     if profile is not None:
-                        plan = build_sftp_list_plan(profile, normalized)
+                        plan = build_sftp_list_plan(profile, normalized, client_format=True)
                         self.remember_sftp_location(normalized, (), plan)
             except (LauncherError, ValueError) as exc:
                 self.path.setText(self.active_remote_path)

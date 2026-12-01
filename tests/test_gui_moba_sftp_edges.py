@@ -361,7 +361,7 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
         assert process.start_calls == 0
         pane.append_decoded_process_output(b"\\")
         assert dock.path.text() == "/first"
-        assert dock.sftp_refresh_plan.batch_input() == "ls -la /first\n"
+        assert dock.sftp_refresh_plan.batch_input() == "ls -lan /first\n"
         assert process.start_calls == 1
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/first\a\x1b]7;file://localhost/other\a")
         assert process.start_calls == 1 and dock.sftp_refresh_pending is None
@@ -379,7 +379,7 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
         process.process_state = QProcess.ProcessState.NotRunning
         dock.handle_sftp_refresh_finished(0, QProcess.ExitStatus.NormalExit)
         app.processEvents()
-        assert dock.sftp_refresh_plan.batch_input() == "ls -la /latest\n"
+        assert dock.sftp_refresh_plan.batch_input() == "ls -lan /latest\n"
         # Deferred auth setup can run after the queued folder listing has started.
         dock.activate_initial_background_state()
         process.output = b"-rw-r--r-- 1 row row 4 Nov 23 08:00 retained.txt\n"
@@ -415,7 +415,7 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
         assert restored.path.text() == "/manual"
         restored.monitoring_control_widgets["follow-terminal-folder"].setChecked(True)
         assert restored.path.text() == "/inactive"
-        assert restored.sftp_refresh_plan.batch_input() == "ls -la /inactive\n"
+        assert restored.sftp_refresh_plan.batch_input() == "ls -lan /inactive\n"
     pane.remote_directory = "/offline"
     assert not restored.follow_reported_terminal_directory()
     pane.reset_process_output_pipeline()

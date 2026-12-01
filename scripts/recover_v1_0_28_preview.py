@@ -32,6 +32,11 @@ ASSET_NAMES = {"release-source-python"} | {
     f"release-{system}-native-{arch}" for system, arch in (target.split("-", 1) for target in NATIVE_TARGETS)
 }
 LICENSE_NAMES = {f"preview-license-{target}" for target in NATIVE_TARGETS}
+DIAGNOSTIC_NAMES = {
+    f"release-{system}-gui-smoke-{arch}"
+    for system in ("windows", "macos")
+    for arch in ("x64", "arm64")
+}
 
 
 def require(condition: bool, message: str) -> None:
@@ -97,10 +102,11 @@ def verified_build_archives() -> list[dict]:
             "One or more tagged build jobs did not pass")
     payload = api(f"actions/runs/{BUILD_RUN}/artifacts?per_page=100")
     records = payload["artifacts"]
-    require(payload["total_count"] == len(records) == len(ASSET_NAMES | LICENSE_NAMES)
-            and {row["name"] for row in records} == ASSET_NAMES | LICENSE_NAMES,
-            "Unexpected tagged release archive inventory")
-    return records
+    names = {row["name"] for row in records}
+    expected = ASSET_NAMES | LICENSE_NAMES
+    require(payload["total_count"] == len(records) == len(names), "Incomplete or duplicate build archive list")
+    require(names - DIAGNOSTIC_NAMES == expected, "Unexpected tagged release or license archive inventory")
+    return [row for row in records if row["name"] in expected]
 
 
 def stage_archive(root: Path, work: Path, record: dict) -> dict:

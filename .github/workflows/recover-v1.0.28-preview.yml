@@ -123,6 +123,8 @@ jobs:
         run: python automation/scripts/recover_v1_0_28_preview.py publish recovery
       - name: Verify the public prerelease notes
         working-directory: tagged
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: >-
           python scripts/check_published_release_notes.py --repository "$GITHUB_REPOSITORY"
           --tag "$RELEASE_TAG" --channel unsigned-preview

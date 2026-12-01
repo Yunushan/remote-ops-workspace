@@ -1234,9 +1234,27 @@ def test_monitoring_timeout_bounds_output_and_allows_another_refresh(connected_w
     assert "timed out" in dock.monitoring_status_label.text()
     assert not dock.monitoring_timeout_timer.isActive()
 
+    dock.handle_remote_monitoring_timeout()
+    assert process.kill_calls == 1
     dock.request_remote_monitoring_refresh()
     assert process.start_calls == 2
     assert not dock.monitoring_output_buffer
+
+    process.process_state = QProcess.ProcessState.NotRunning
+    dock.handle_remote_monitoring_timeout()
+    assert process.kill_calls == 1
+    assert dock.monitoring_status_label.property("state") == "error"
+
+    dock.set_remote_monitoring_status("Live telemetry", state="live")
+    dock.request_remote_monitoring_refresh()
+    assert process.start_calls == 3
+    assert dock.monitoring_status_label.property("state") == "live"
+
+    process.process_state = QProcess.ProcessState.NotRunning
+    dock.handle_remote_monitoring_error(QProcess.ProcessError.FailedToStart)
+    assert process.kill_calls == 1
+    assert dock.property("mobaRemoteMonitoringLastError") == "FailedToStart"
+    assert not dock.monitoring_timeout_timer.isActive()
 
 
 def test_footer_refresh_uses_explicit_auth_for_current_terminal_only(connected_workspace, monkeypatch) -> None:
@@ -1252,15 +1270,23 @@ def test_footer_refresh_uses_explicit_auth_for_current_terminal_only(connected_w
     assert requests == [True]
     assert not control.isChecked()
 
+    monkeypatch.setattr(dock, "ensure_background_authentication_for_request", lambda **_kwargs: True)
+    refresh.click()
+    assert control.isChecked()
+
     monkeypatch.setattr(dock, "request_remote_monitoring_refresh",
                         lambda **kwargs: requests.append(kwargs["allow_prompt"]))
-    _set_checked(control, True)
     refresh.click()
     assert requests == [True, True]
 
     dock.state = replace(dock.state, ssh_connection_key="other-session")
     refresh.click()
     assert requests == [True, True]
+
+    panel.state = replace(panel.state, state_source="preview-sample")
+    preview_bar = panel.build_telemetry_bar()
+    assert preview_bar.findChild(QToolButton, "mobaTelemetryRefresh") is None
+    preview_bar.deleteLater()
 
 
 def test_manual_monitoring_refresh_recovers_paused_footer_without_toggle(

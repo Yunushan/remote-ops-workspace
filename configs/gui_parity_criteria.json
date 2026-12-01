@@ -2507,11 +2507,13 @@
               "moba_connected_window_title"
             ],
             "src/remote_ops_workspace/gui_connected.py": [
-              "mobaTelemetryKey",
-              "mobaTelemetryCell"
+              "telemetry_cell_frames",
+              "mobaTelemetryLive"
             ],
             "src/remote_ops_workspace/gui_connected_terminal.py": [
-              "mobaTelemetryIcon"
+              "mobaTelemetryIcon",
+              "mobaTelemetryKey",
+              "mobaTelemetryCell"
             ]
           }
         },

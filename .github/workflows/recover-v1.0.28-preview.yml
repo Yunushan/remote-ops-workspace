@@ -1,0 +1,128 @@
+name: Recover v1.0.28 unsigned preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: versioned-unsigned-release-${{ github.repository }}-v1.0.28
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.repository == 'Yunushan/remote-ops-workspace' && github.ref == 'refs/heads/main' && github.actor == 'Yunushan' && github.run_attempt == 1 }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      artifact-metadata: write
+      attestations: write
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      RELEASE_TAG: v1.0.28
+      RELEASE_SHA: 3d33c21af25b7a20675031fc727c8dbe8b0218fc
+      RECOVERY_PREDICATE: https://github.com/Yunushan/remote-ops-workspace/attestations/unsigned-preview-recovery/v1
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: automation
+          persist-credentials: false
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: refs/tags/v1.0.28
+          path: tagged
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14.10"
+      - name: Verify the protected tag and its exact main CI
+        working-directory: tagged
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
+          python scripts/check_release_version.py --release-tag "$RELEASE_TAG"
+          python scripts/check_release_maturity.py --release-tag "$RELEASE_TAG"
+          python scripts/check_repository_cleanup.py --require-clean
+          python scripts/check_python315_ci_evidence.py --repository "$GITHUB_REPOSITORY" --branch main --sha "$RELEASE_SHA"
+      - name: Verify and stage the exact tagged build archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python automation/scripts/recover_v1_0_28_preview.py stage recovery
+      - name: Install Ubuntu 26.04 native archive readers
+        run: |
+          bash tagged/scripts/install_ci_ubuntu_packages.sh 7zip squashfs-tools rpm2cpio cpio msitools \
+            build-essential cmake libboost-iostreams-dev libboost-filesystem-dev \
+            libboost-date-time-dev libboost-program-options-dev liblzma-dev
+          inspector="$RUNNER_TEMP/innoextract.tar.gz"
+          source="$RUNNER_TEMP/innoextract-source"
+          curl --fail --location --retry 3 \
+            https://codeload.github.com/dscho/innoextract/legacy.tar.gz/376a13e7c41cc5528b6088d0dd16ec1b323a8d37 \
+            --output "$inspector"
+          echo "16d7dd7bb68d6e4f8e3574d76ebdd9d153b83aa7941b4887615007349c8d0ede  $inspector" | sha256sum --check --strict
+          mkdir "$source"
+          tar -xf "$inspector" -C "$source" --strip-components=1
+          # Ubuntu 26.04 ships Boost.System as headers without the legacy CMake component.
+          sed -i '/^[[:space:]]*system$/d' "$source/CMakeLists.txt"
+          cmake -S "$source" -B "$source/build" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DUSE_LTO=OFF
+          cmake --build "$source/build" --parallel 2
+          printf '%s\n' "$source/build" >> "$GITHUB_PATH"
+      - name: Audit all 48 release files and their redistribution materials
+        working-directory: tagged
+        run: |
+          python scripts/check_release_publish_assets.py --assets-dir ../recovery/assets \
+            --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --native-release-channel unsigned-preview
+          python scripts/check_preview_redistribution.py --assets-dir ../recovery/assets \
+            --evidence-dir redistribution-evidence --inventory-dir ../recovery/licenses \
+            --tag "$RELEASE_TAG" --sha "$RELEASE_SHA" --repository "$GITHUB_REPOSITORY" \
+            --report ../recovery/redistribution.json
+          python scripts/write_release_notes.py --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" \
+            --channel unsigned-preview --root . --out ../recovery/release-notes.md
+      - name: Archive the exact build binding and redistribution audit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: v1.0.28-preview-recovery-audit
+          path: |
+            recovery/predicate.json
+            recovery/redistribution.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Attest each asset against the tagged build receipt
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            recovery/assets/*
+            recovery/redistribution.json
+          predicate-type: ${{ env.RECOVERY_PREDICATE }}
+          predicate-path: recovery/predicate.json
+      - name: Verify each recovery attestation before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for asset in recovery/assets/* recovery/redistribution.json; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/recover-v1.0.28-preview.yml" \
+              --source-ref refs/heads/main --source-digest "$GITHUB_SHA" \
+              --predicate-type "$RECOVERY_PREDICATE" --deny-self-hosted-runners --format json >/dev/null
+          done
+      - name: Publish the verified immutable unsigned prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python automation/scripts/recover_v1_0_28_preview.py publish recovery
+      - name: Verify the public prerelease notes
+        working-directory: tagged
+        run: >-
+          python scripts/check_published_release_notes.py --repository "$GITHUB_REPOSITORY"
+          --tag "$RELEASE_TAG" --channel unsigned-preview

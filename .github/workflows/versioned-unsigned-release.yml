@@ -176,7 +176,7 @@ jobs:
           )
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-source-python
+          name: release-downloads-source-python
           path: dist/*
           if-no-files-found: error
           retention-days: 90
@@ -345,7 +345,7 @@ jobs:
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-windows-native-${{ matrix.arch }}
+          name: release-downloads-windows-${{ matrix.arch }}
           path: native-dist/windows/*
           if-no-files-found: error
           retention-days: 90
@@ -422,7 +422,7 @@ jobs:
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-macos-native-${{ matrix.arch }}
+          name: release-downloads-macos-${{ matrix.arch }}
           path: native-dist/macos/*
           if-no-files-found: error
           retention-days: 90
@@ -496,7 +496,7 @@ jobs:
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-linux-native-${{ matrix.arch }}
+          name: release-downloads-linux-${{ matrix.arch }}
           path: native-dist/linux/*
           if-no-files-found: error
           retention-days: 90
@@ -509,7 +509,8 @@ jobs:
       - windows-native
       - macos-native
       - linux-native
-    runs-on: ubuntu-24.04
+    # The pinned RPM reader on 26.04 handles the native RPM payload format.
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
       actions: read
@@ -543,7 +544,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4
         with:
           path: release-assets
-          pattern: release-*
+          pattern: release-downloads-*
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v4
         with:
@@ -593,6 +594,7 @@ jobs:
           - Source tag: \`$RELEASE_TAG\`
           - Source commit: \`$RELEASE_SHA\`
           - Build run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT
+          - [Release changelog](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/CHANGELOG.md)
           - Windows installers have no Authenticode signature; macOS packages have no Developer ID signature or notarization. The macOS app uses only an ad-hoc signature.
           - This is an unsigned preview for evaluation, not a production-signed or independently approved release.
           EOF

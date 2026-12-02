@@ -14,6 +14,30 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.29]
+
+### Added
+
+- Open one terminal or a 2 × 2 terminal grid from the MobaXterm-style Split
+  menu. The Native terminal grid supports nested splits, active-pane
+  highlighting, and live terminal dimensions.
+- Remmina-style profile creation and search controls, a tabbed profile editor,
+  and validation that opens the relevant tab.
+- Persistent connection search and grouped configuration fields in the
+  mRemoteNG-style view, with help for the selected property.
+- Keyboard-driven session search in the SecureCRT-style view and an SFTP
+  shortcut tied to the current SSH host in the Termius-style view.
+
+### Fixed
+
+- SSH resource monitoring shows the available readings even when an individual
+  Linux filesystem probe stalls.
+- Terminal rendering stays responsive during bursts of colored output.
+- The SSH file browser preserves names returned by different SFTP servers and
+  follows the terminal folder while the browser is hidden.
+
+## [1.0.28]
+
 ### Added
 
 - `docs/PRODUCTION_READINESS_SCORECARD.md` and
@@ -68,5 +92,7 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.27...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.29...HEAD
+[1.0.29]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.29
+[1.0.28]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.28
 [1.0.27]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.27

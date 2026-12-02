@@ -11,7 +11,7 @@ Release integrity rules:
   connections.
 
 - Release tags must match `pyproject.toml` exactly, for example `v1.0.29`.
-- Pushing a `vX.Y.Z` tag starts `release.yml`. With protected Windows and macOS
+- Dispatch `release.yml` from the exact `vX.Y.Z` tag. With protected Windows and macOS
   signing material, that workflow builds and seals the standard native candidate
   inventory. It never publishes a GitHub Release. `release-promotion.yml`
   separately requires independent signed exact-byte evidence before it imports
@@ -620,7 +620,7 @@ again before the final success message. This prevents the local 100/100 claim
 from testing modified or different checkout bytes while remote evidence refers
 to the tag.
 
-The tag-triggered candidate workflow uses GitHub Actions `needs` entries.
+The signed candidate workflow uses GitHub Actions `needs` entries.
 The `release-preflight` job gates `source-and-python`, `windows-native`,
 `macos-native` and `linux-native`. The sealing job waits for all four builds.
 The separately dispatched `release-promotion.yml` job verifies the sealed
@@ -687,9 +687,8 @@ Implementation:
   `row-gui.exe` presence on GUI-capable Windows architectures.
 - Pins and probes the Windows installer toolchain in CI: Inno Setup `6.7.1` and WiX
   `5.0.2`.
-- The signed production path requires Authenticode credentials. Without them,
-  a tag-triggered release is withheld before publication. Manual runs of
-  `release.yml` cannot publish. `versioned-unsigned-release.yml` can publish
+- A signed candidate run fails before building if Authenticode credentials are
+  missing. `versioned-unsigned-release.yml` can publish
   explicitly unsigned Windows test installers under an **UNSIGNED PREVIEW**
   prerelease after native smoke and full asset validation.
 - Treats Windows XP, Vista, Windows 7 and Windows 8.0 as legacy remote targets,

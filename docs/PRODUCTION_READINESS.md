@@ -277,10 +277,9 @@ is still unused before creating the tag on the qualified source commit.
    policy on protected main. Run the
    [pre-tag check](runbooks/RELEASE_PROMOTION.md#prepare-the-policy-before-tagging)
    against the exact qualified source commit. Push the immutable
-   production source tag. The tag push starts `release.yml`,
-   which builds and seals the signed and notarized candidate bytes.
-   If the build fails before sealing, dispatch a fresh run with
-   `gh workflow run release.yml --repo <owner>/<repo> --ref <tag>`.
+   production source tag. To build and seal the signed and notarized candidate
+   bytes, run `gh workflow run release.yml --repo <owner>/<repo> --ref <tag>`.
+   If the build fails before sealing, fix the cause and dispatch a fresh run.
    Use the same immutable tag and submit the new sealed inventory for review.
 3. Dispatch `.github/workflows/extended-platform-evidence.yml` for Linux i386
    and armhf and `.github/workflows/xp-native-evidence.yml` for both XP targets.

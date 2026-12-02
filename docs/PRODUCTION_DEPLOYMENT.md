@@ -118,7 +118,7 @@ these environment secrets before creating a release:
 - `ROW_MACOS_NOTARY_KEY_BASE64`, `ROW_MACOS_NOTARY_KEY_ID`, and
   `ROW_MACOS_NOTARY_ISSUER` for Apple notarization and stapling.
 
-Pushing a `vX.Y.Z` tag starts `release.yml` to stage signed native candidates.
+Dispatch `release.yml` from the exact `vX.Y.Z` tag to stage signed native candidates.
 Production publication requires a separate `release-promotion.yml` manual
 dispatch from that exact tag, using the bound candidate inventory and independent
 signed evidence. For self-service unsigned downloads, manually dispatch

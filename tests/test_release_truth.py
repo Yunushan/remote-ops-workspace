@@ -76,7 +76,7 @@ def test_release_docs_follow_project_version_and_reject_stale_asset_arches(monke
     ]
 
 
-def test_candidate_build_supports_exact_tag_recovery_and_never_publishes() -> None:
+def test_candidate_build_requires_manual_exact_tag_and_never_publishes() -> None:
     checker = load_script("check_release_truth")
     workflow = build_workflow()
     assert "  workflow_dispatch:\n" in workflow
@@ -84,13 +84,13 @@ def test_candidate_build_supports_exact_tag_recovery_and_never_publishes() -> No
     assert "seal-release-candidate:" in workflow
 
     errors = checker.check_release_preflight(
-        workflow.replace('      - "v*"\n', "", 1)
+        workflow.replace("on:\n", 'on:\n  push:\n    tags:\n      - "v*"\n', 1)
     )
-    assert any("v* tag trigger" in error for error in errors)
+    assert any("manual-only exact-tag signed candidate trigger" in error for error in errors)
     errors = checker.check_release_preflight(
         workflow.replace("  workflow_dispatch:\n", "", 1)
     )
-    assert any("manual exact-tag candidate recovery trigger" in error for error in errors)
+    assert any("manual-only exact-tag signed candidate trigger" in error for error in errors)
     errors = checker.check_release_preflight(
         workflow.replace("    if: ${{ github.ref_type == 'tag' }}\n", "", 1)
     )

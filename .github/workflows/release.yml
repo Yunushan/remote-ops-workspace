@@ -1,9 +1,6 @@
 name: release
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -69,7 +66,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
           test "$GITHUB_REF_TYPE" = "tag"
           test "$GITHUB_REF" = "refs/tags/$RELEASE_TAG"
           test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
@@ -119,12 +116,9 @@ jobs:
             echo "candidate_build_ready=$candidate_build_ready"
           } >> "$GITHUB_OUTPUT"
           if [[ "$signed_native_ready" != true ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-              echo "::error::Production tag push requires Windows signing and macOS signing and notarization credentials."
-              exit 1
-            fi
-            echo "::notice::Exact-tag candidate staging is withheld because protected Windows/macOS release signing inputs failed validation."
-            echo "::notice::Use unsigned-preview.yml for a uniquely tagged non-v* prerelease; release.yml never creates or mutates a GitHub Release."
+            echo "::error::Signed candidates require valid Windows signing and macOS signing and notarization credentials."
+            echo "::notice::For an unsigned versioned preview, dispatch versioned-unsigned-release.yml from the exact tag."
+            exit 1
           fi
       - name: Require independently approved production release policy
         run: python scripts/check_release_license_compliance.py --check-policy-only

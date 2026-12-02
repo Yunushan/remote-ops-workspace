@@ -323,8 +323,7 @@ def check_release_preflight(workflow: str | None = None) -> list[str]:
     certification = strip_unquoted_comments(read(".github/workflows/release-certification.yml"))
     errors: list[str] = []
     for snippet, label in {
-        '      - "v*"': "v* tag trigger",
-        "  workflow_dispatch:\n\npermissions:": "manual exact-tag candidate recovery trigger",
+        "\non:\n  workflow_dispatch:\n\npermissions:": "manual-only exact-tag signed candidate trigger",
         "group: release-candidate-${{ github.repository }}-${{ github.ref_name }}": (
             "repository/tag candidate concurrency"
         ),
@@ -351,7 +350,7 @@ def check_release_preflight(workflow: str | None = None) -> list[str]:
             "candidate readiness output"
         ),
         'python-version: "3.14.10"': "exact release Python",
-        '[[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]': (
+        'test "$GITHUB_EVENT_NAME" = "workflow_dispatch"': (
             "candidate event guard"
         ),
         'test "$GITHUB_REF_TYPE" = "tag"': "tag type guard",
@@ -368,7 +367,7 @@ def check_release_preflight(workflow: str | None = None) -> list[str]:
         PYTHON315_CI_EVIDENCE_COMMAND: "source-SHA CI evidence",
         "candidate_build_ready=$signed_native_ready": "signed candidate readiness",
         "python scripts/check_repository_cleanup.py --require-clean": "clean checkout gate",
-        "unsigned-preview.yml": "separate unsigned preview boundary",
+        "versioned-unsigned-release.yml": "separate unsigned preview boundary",
     }.items():
         if snippet not in preflight:
             errors.append(f"release-preflight missing {label}: {snippet}")
@@ -392,7 +391,7 @@ def check_release_preflight(workflow: str | None = None) -> list[str]:
         errors.append("release preflight must check maturity, signing readiness, and the independent policy before repository verification")
     source_name = "Require trusted release source"
     source_step = workflow_step_block(preflight, f"name: {source_name}")
-    allowed_event = '[[ "$GITHUB_EVENT_NAME" == "push" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]'
+    allowed_event = 'test "$GITHUB_EVENT_NAME" = "workflow_dispatch"'
     if (
         executable_step_commands(source_step) != [
             "set -euo pipefail",

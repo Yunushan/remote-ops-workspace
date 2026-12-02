@@ -29,6 +29,67 @@ def test_normal_gui_startup_does_not_seed_sample_profiles(clean_gui_window) -> N
     assert window.store.load(resolve=False) == []
 
 
+def test_remmina_profile_header_opens_tabbed_editor_and_focuses_filter(clean_gui_window):
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QToolButton
+
+    app, window = clean_gui_window
+    window.set_design_preset("remmina")
+    window.activateWindow()
+    app.processEvents()
+    new_profile = window.findChild(QToolButton, "remminaNewProfile")
+    search_profiles = window.findChild(QToolButton, "remminaSearchProfiles")
+    search = window.remmina_profile_filter
+    search_profiles.click()
+    assert search.hasFocus() and search.isClearButtonEnabled()
+    assert new_profile.toolTip() == "Create a connection profile"
+
+    observed = {}
+
+    def fill_new_profile():
+        dialog = app.activeModalWidget()
+        try:
+            tabs = dialog.profile_tabs
+            observed["tabs"] = [tabs.tabText(index) for index in range(tabs.count())]
+            observed["fields"] = [
+                tabs.widget(index).isAncestorOf(dialog.fields[key])
+                for index, key in enumerate(("host", "options", "command", "tunnels", "description"))
+            ]
+            dialog.fields["name"].setText("Test workstation")
+            dialog.fields["host"].setText("workstation.example.invalid")
+            tabs.setCurrentIndex(4)
+            dialog.fields["tunnels"].setPlainText("invalid")
+            dialog.save_button.click()
+            observed["invalid_tunnel_tab"] = tabs.currentIndex()
+            dialog.fields["tunnels"].clear()
+            dialog.fields["name"].clear()
+            dialog.save_button.click()
+            observed["invalid_name_tab"] = tabs.currentIndex()
+            dialog.fields["name"].setText("Test workstation")
+            dialog.fields["description"].setPlainText("Saved from Notes")
+            dialog.save_button.click()
+        finally:
+            if not dialog.result():
+                dialog.reject()
+
+    QTimer.singleShot(0, fill_new_profile)
+    new_profile.click()
+    assert observed == {
+        "tabs": ["Basic", "Advanced", "Behavior", "SSH Tunnel", "Notes"],
+        "fields": [True] * 5,
+        "invalid_tunnel_tab": 3,
+        "invalid_name_tab": 0,
+    }
+    profile = window.store.get("Test workstation")
+    assert profile.host == "workstation.example.invalid"
+    assert profile.description == "Saved from Notes"
+    window.set_design_preset("native")
+    assert not new_profile.isVisible() and not search_profiles.isVisible()
+    dialog = window.create_profile_dialog()
+    assert dialog.profile_tabs is None
+    dialog.deleteLater()
+
+
 @pytest.mark.parametrize(("preset", "sidebar_filter"), [
     ("native", None),
     ("securecrt", "secureCrtSessionFilter"),
@@ -303,7 +364,12 @@ def test_mremoteng_tree_shows_stored_names_and_routes_duplicate_imports(clean_gu
         window.mremoteng_document_filter.setText(protocol)
         assert [key for key, item in rows.items() if key and not item.isHidden()] == [name]
         window.select_profile(name)
-        assert [grid.topLevelItem(i).text(1) for i in range(3)] == [name, protocol, host]
+        properties = {
+            section.child(index).text(0): section.child(index).text(1)
+            for section in (grid.topLevelItem(i) for i in range(grid.topLevelItemCount()))
+            for index in range(section.childCount())
+        }
+        assert [properties[label] for label in ("Name", "Protocol", "Hostname")] == [name, protocol, host]
         window.profile_list.itemActivated.emit(row, 0)
         window.mremoteng_document_filter.clear()
     assert activations == ["Synthetic QA", "Synthetic QA-2"]

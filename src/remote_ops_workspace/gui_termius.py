@@ -27,12 +27,13 @@ from .gui_designs import (
     gui_design_termius_sync_route,
 )
 from .gui_dialogs import _literal_label
-from .gui_values import _required_gui_value, _safe_tooltip_html, _widget_style
+from .gui_values import _safe_tooltip_html, _widget_style
 
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QStatusBar, QStyle
 
     from .gui_terminal import TerminalPane
+    from .models import Profile
 
 
 class TermiusWorkspace:
@@ -41,10 +42,10 @@ class TermiusWorkspace:
     if TYPE_CHECKING:
         def create_profile(self) -> None: ...
         def filter_profile_tree(self, text: str) -> None: ...
+        def open_profile_files(self, profile: Profile | None = None) -> None: ...
         def refresh_profiles(self) -> None: ...
         def standard_icon(self, icon_name: str) -> QStyle.StandardPixmap: ...
         def statusBar(self) -> QStatusBar: ...
-        def toggle_product_terminal_drawer(self, drawer: QWidget, button: QToolButton) -> None: ...
 
     @staticmethod
     def apply_termius_snippet_run_route_properties(
@@ -125,14 +126,10 @@ class TermiusWorkspace:
         self,
         terminal_pane: TerminalPane | None = None,
     ) -> QFrame:
-        """Connected Termius-style dual-pane SFTP workspace.
+        """Display a live session or render the sample file workspace."""
+        if terminal_pane is not None:
+            return self.build_termius_connected_terminal(terminal_pane)
 
-        The widget tree deliberately mirrors the supplied desktop capture:
-        dark navy chrome, host/path headers, two file tables, and a selected
-        transfer row.  It is live Qt content so rows remain selectable and
-        the toolbar routes through the same file-sync handler as the
-        evidence panel below it.
-        """
         route = gui_design_termius_files_browser_route()
         panel = QFrame()
         panel.setObjectName("termiusNativeSftpSurface")
@@ -146,22 +143,17 @@ class TermiusWorkspace:
             "QLabel#termiusNativeSftpChip[selected=true] { background: #2c4668; color: #f4f8ff; }"
             "QFrame#termiusNativeSftpPane { background: #111b2b; border: 0px; }"
             "QTreeWidget#termiusNativeSftpTable { background: #111b2b; color: #c7d8ec; border: 1px solid #2e496b; alternate-background-color: #15243a; }"
+            "QTreeWidget#termiusNativeSftpTable::item:hover:!selected { background: #203951; }"
             "QTreeWidget#termiusNativeSftpTable::item:selected { background: #1d654b; color: #ffffff; border: 1px solid #38c98a; }"
             "QHeaderView::section { background: #16263c; color: #88a6c7; border: 0px; padding: 4px; }"
             "QToolButton#termiusNativeSftpAction { background: #1b2c43; color: #b7cbe2; border: 1px solid #3c5878; padding: 3px 10px; border-radius: 4px; }"
-            "QFrame#termiusNativeTerminalDrawer { background: #0d1624; border: 1px solid #2e496b; }"
-            "QTextEdit#terminalOutput { background: #0d1624; color: #d9e8f8; border: 0px;"
-            "font-family: Consolas, 'Courier New'; font-size: 9pt; }"
-            "QLineEdit#terminalInput { background: #111b2b; color: #f4f8ff; border: 1px solid #3c5878;"
-            "padding: 3px 6px; font-family: Consolas, 'Courier New'; }"
+            "QToolButton#termiusNativeSftpAction:hover, QToolButton#termiusNativeSftpAction:focus {"
+            "background: #314c69; color: #f4f8ff; border-color: #76a6d2; }"
         )
         root = QVBoxLayout(panel)
         root.setContentsMargins(10, 8, 10, 8)
         root.setSpacing(7)
         top = QHBoxLayout()
-        menu = QLabel("☰")
-        menu.setStyleSheet("color: #d6e4f4; font-size: 15pt;")
-        top.addWidget(menu)
         for label_text, active in (("Vaults", False), ("SFTP", True)):
             chip = QLabel(label_text)
             chip.setObjectName("termiusNativeSftpChip")
@@ -169,14 +161,7 @@ class TermiusWorkspace:
             chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
             top.addWidget(chip)
         top.addStretch(1)
-        top.addWidget(_literal_label("edge-prod  ·  SSH"))
-        terminal_toggle: QToolButton | None = None
-        if terminal_pane is not None:
-            terminal_toggle = QToolButton()
-            terminal_toggle.setObjectName("termiusNativeTerminalToggle")
-            terminal_toggle.setText("Terminal")
-            terminal_toggle.setToolTip("Show or hide the connected terminal")
-            top.addWidget(terminal_toggle)
+        top.addWidget(_literal_label("SFTP preview"))
         root.addLayout(top)
 
         panes = QHBoxLayout()
@@ -188,7 +173,7 @@ class TermiusWorkspace:
             pane_layout.setContentsMargins(4, 0, 4, 0)
             pane_layout.setSpacing(5)
             header = QHBoxLayout()
-            identity = _literal_label("Ubuntu\noperator@edge-prod")
+            identity = _literal_label("Local files" if pane_index == 0 else "Remote files")
             identity.setStyleSheet("color: #e5eefb; font-weight: 600;")
             header.addWidget(identity)
             header.addStretch(1)
@@ -197,6 +182,7 @@ class TermiusWorkspace:
                 button.setObjectName("termiusNativeSftpAction")
                 button.setText(action_key.title())
                 button.setToolTip(f"{action_key.title()} SFTP pane")
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.clicked.connect(lambda _checked=False, key=action_key: self.handle_termius_files_sync(key))
                 header.addWidget(button)
             pane_layout.addLayout(header)
@@ -209,6 +195,7 @@ class TermiusWorkspace:
             table.setHeaderLabels(["Name", "Date modified", "Size"])
             table.setRootIsDecorated(False)
             table.setAlternatingRowColors(True)
+            table.setMouseTracking(True)
             table.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
             for index, (name, modified, size) in enumerate(
                 (("..", "—", "—"), ("apps", "Jun 06, 2026", "—"), ("logs", "Jun 06, 2026", "—"), ("README.txt", "Jun 04, 2026", "3 KB"), (".bash_history", "Jun 06, 2026", "2 KB"))
@@ -222,31 +209,34 @@ class TermiusWorkspace:
             pane_layout.addWidget(table, 1)
             panes.addWidget(sftp_pane, 1)
         root.addLayout(panes, 1)
-        if terminal_pane is not None:
-            terminal_drawer = QFrame()
-            terminal_drawer.setObjectName("termiusNativeTerminalDrawer")
-            terminal_drawer.setProperty("productTerminalDrawerPreset", "termius")
-            terminal_drawer.setProperty("productTerminalDrawerState", "closed")
-            drawer_layout = QVBoxLayout(terminal_drawer)
-            drawer_layout.setContentsMargins(4, 4, 4, 4)
-            drawer_layout.addWidget(terminal_pane)
-            terminal_pane.header.setVisible(False)
-            terminal_pane.setProperty("termiusNativeTerminalEmbedded", True)
-            terminal_pane.setMinimumSize(0, 0)
-            terminal_pane.setSizePolicy(
-                QSizePolicy.Policy.Expanding,
-                QSizePolicy.Policy.Expanding,
+        return panel
+
+    def build_termius_connected_terminal(self, pane: TerminalPane) -> QFrame:
+        panel = QFrame()
+        panel.setObjectName("termiusConnectedTerminal")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        profile = pane.profile
+        if (
+            profile is not None
+            and profile.protocol == "ssh"
+            and not pane.plan.source.startswith("sftp:")
+        ):
+            toolbar = QHBoxLayout()
+            toolbar.addStretch(1)
+            files = QToolButton()
+            files.setObjectName("termiusConnectedFiles")
+            files.setText("Files")
+            files.setAccessibleName("Open SFTP for this host")
+            files.setToolTip(
+                _safe_tooltip_html(f"Open an SFTP session for {profile.display_target}")
             )
-            terminal_drawer.setVisible(False)
-            root.addWidget(terminal_drawer)
-            terminal_button = _required_gui_value(
-                terminal_toggle,
-                "Termius terminal toggle",
-            )
-            terminal_button.clicked.connect(
-                lambda _checked=False, drawer=terminal_drawer, button=terminal_button:
-                self.toggle_product_terminal_drawer(drawer, button)
-            )
+            files.setCursor(Qt.CursorShape.PointingHandCursor)
+            files.clicked.connect(lambda: self.open_profile_files(profile))
+            toolbar.addWidget(files)
+            layout.addLayout(toolbar)
+        layout.addWidget(pane, 1)
         return panel
 
     def open_sftp_context_item(self, item: QTreeWidgetItem | None) -> None:
@@ -819,6 +809,8 @@ class TermiusWorkspace:
             button.setProperty("termiusHostsIconKey", action.icon_key)
             button.setProperty("termiusHostsActionLabel", action.label)
             button.setProperty("termiusHostsStaticX", action.static_x)
+            button.setAccessibleName(action.label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(action.tooltip)
             if action.key == sync_route.hosts_action_key:
                 button.setProperty("termiusSyncRouteKey", sync_route.key)
@@ -849,6 +841,8 @@ class TermiusWorkspace:
         self.termius_host_search = QLineEdit()
         self.termius_host_search.setObjectName("termiusHostSearch")
         self.termius_host_search.setPlaceholderText(chrome.filter_placeholder)
+        self.termius_host_search.setAccessibleName(chrome.filter_placeholder)
+        self.termius_host_search.setClearButtonEnabled(True)
         self.termius_host_search.setMinimumHeight(24)
         self.termius_host_search.textChanged.connect(self.filter_profile_tree)
         layout.addWidget(self.termius_host_search)

@@ -11,6 +11,15 @@ from remote_ops_workspace.models import Profile
 from remote_ops_workspace.terminal import TerminalPanePlan
 
 
+def _config_rows(grid):
+    sections = (grid.topLevelItem(index) for index in range(grid.topLevelItemCount()))
+    return {
+        section.child(index).text(0): section.child(index)
+        for section in sections
+        for index in range(section.childCount())
+    }
+
+
 @pytest.fixture
 def workspace(monkeypatch, tmp_path):
     pytest.importorskip("PyQt6")
@@ -95,6 +104,34 @@ def test_duplicate_connection_handles_profile_removed_by_another_writer(workspac
     assert [row.name for row in window.store.load()] == ["Beta"]
 
 
+def test_connections_search_remains_visible_in_a_session_and_clears_on_preset_exit(workspace):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QFrame
+
+    app, window = workspace
+    search = window.mremoteng_document_filter
+    dock = window.mremoteng_left_property_grid_panel
+    window.tabs.setCurrentIndex(window.tabs.addTab(QFrame(), "Session"))
+    app.processEvents()
+    assert search.isVisible() and search.isClearButtonEnabled()
+    assert search.parentWidget() is dock.parentWidget()
+    assert window.profile_list.mapTo(search.parentWidget(), window.profile_list.rect().bottomLeft()).y() < search.y()
+    assert search.geometry().bottom() < dock.y()
+
+    search.setText("beta")
+    visible = [
+        item.data(0, Qt.ItemDataRole.UserRole)
+        for item in window.iter_profile_tree_items()
+        if item.data(0, Qt.ItemDataRole.UserRole) and not item.isHidden()
+    ]
+    assert visible == ["Beta"]
+    window.set_design_preset("native")
+    assert not search.isVisible() and not search.text()
+    window.set_design_preset("mremoteng")
+    assert search.isVisible()
+    assert all(not item.isHidden() for item in window.iter_profile_tree_items())
+
+
 def test_tree_config_edit_preserves_inheritance_and_dock_choice(workspace):
     from PyQt6.QtCore import Qt, QTimer
     from PyQt6.QtTest import QTest
@@ -109,7 +146,7 @@ def test_tree_config_edit_preserves_inheritance_and_dock_choice(workspace):
     def select(name):
         item = next(item for item in window.iter_profile_tree_items() if item.data(0, Qt.ItemDataRole.UserRole) == name)
         QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton, pos=tree.visualItemRect(item).center())
-        return {grid.topLevelItem(i).text(0): grid.topLevelItem(i).text(1) for i in range(grid.topLevelItemCount())}
+        return {label: row.text(1) for label, row in _config_rows(grid).items()}
 
     assert select("Alpha")["Username"] == "inherited"
     assert window.mremoteng_protocol_label.text() == "SSH"
@@ -117,6 +154,30 @@ def test_tree_config_edit_preserves_inheritance_and_dock_choice(workspace):
         "Name": "Beta", "Protocol": "RDP", "Hostname": "beta.example.invalid",
         "Port": "3391", "Username": "inherited", "Group": "Ops",
     }
+    assert [grid.topLevelItem(i).text(0) for i in range(grid.topLevelItemCount())] == [
+        "Display", "Connection", "Protocol",
+    ]
+    help_label = dock.findChild(QLabel, "mRemoteNgConfigPropertyHelp")
+    host_row = _config_rows(grid)["Hostname"]
+    grid.setCurrentItem(host_row, 1)
+    assert help_label.text() == host_row.toolTip(1)
+    assert "remote endpoint" in help_label.text()
+    connection_section = host_row.parent()
+    grid.setCurrentItem(connection_section, 0)
+    grid.setFocus()
+    QTest.keyClick(grid, Qt.Key.Key_Left)
+    assert not connection_section.isExpanded()
+    QTest.keyClick(grid, Qt.Key.Key_Right)
+    assert connection_section.isExpanded()
+    QTest.keyClick(grid, Qt.Key.Key_Return)
+    assert grid.indexWidget(grid.indexFromItem(connection_section, 1)) is None
+    QTest.mouseClick(
+        grid.viewport(), Qt.MouseButton.LeftButton,
+        pos=grid.visualRect(grid.indexFromItem(connection_section, 1)).center(),
+    )
+    assert grid.indexWidget(grid.indexFromItem(connection_section, 1)) is None
+    grid.setCurrentItem(None)
+    assert not help_label.text()
     observed = {}
 
     def edit_host():
@@ -178,7 +239,7 @@ def test_connections_tree_f2_renames_raw_profile_and_updates_config(workspace, m
 
     edit("Cancelled", Qt.Key.Key_Escape)
     assert window.store.get("Beta", resolve=False) == original
-    assert tree.currentItem().text(0) == grid.topLevelItem(0).text(1) == "Beta"
+    assert tree.currentItem().text(0) == _config_rows(grid)["Name"].text(1) == "Beta"
     edit(None)
     assert tree.currentItem().text(0) == "Beta"
     edit("Alpha")
@@ -189,7 +250,7 @@ def test_connections_tree_f2_renames_raw_profile_and_updates_config(workspace, m
     assert "Cannot save name" in window.statusBar().currentMessage()
     assert window.store.get("Beta", resolve=False) == original
     edit("Desk Renamed")
-    assert tree.currentItem().text(0) == grid.topLevelItem(0).text(1) == "Desk Renamed"
+    assert tree.currentItem().text(0) == _config_rows(grid)["Name"].text(1) == "Desk Renamed"
     assert window.selected_profile_name() == "Desk Renamed"
     assert window.store.get("Desk Renamed", resolve=False) == replace(original, name="Desk Renamed")
     assert window.store.get("Desk Renamed").username == "inherited"
@@ -221,9 +282,11 @@ def config_cells(workspace):
     grid = window.mremoteng_left_property_grid_panel.findChild(QTreeWidget, "mRemoteNgConnectionProperties")
 
     def open_cell(label, *, click=False):
-        row = grid.findItems(label, Qt.MatchFlag.MatchExactly)[0]
+        row = _config_rows(grid)[label]
         if click:
             assert grid.currentItem() is not row
+            grid.scrollToItem(row)
+            app.processEvents()
             position = grid.visualRect(grid.indexFromItem(row, 1)).center()
             QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=position)
         else:
@@ -262,10 +325,10 @@ def test_config_inline_commit_cancel_and_inheritance(config_cells):
     window.store.replace_named("Beta", concurrent)
     finish(host, "edited.example.invalid")
     assert window.store.get("Beta", resolve=False) == replace(concurrent, host="edited.example.invalid")
-    assert grid.topLevelItem(2).text(1) == "edited.example.invalid"
+    assert _config_rows(grid)["Hostname"].text(1) == "edited.example.invalid"
     assert grid.currentItem().text(0) == "Hostname"
     QTest.keyClick(grid, Qt.Key.Key_Down)
-    assert grid.currentItem().text(0) == "Port"
+    assert grid.currentItem().text(0) == "Username"
     assert window.store.get("Alpha").host == "alpha.example.invalid"
 
     username = open_cell("Username")
@@ -280,7 +343,7 @@ def test_config_inline_commit_cancel_and_inheritance(config_cells):
     assert window.store.get("Beta", resolve=False).username == "override"
     finish(open_cell("Username"), "")
     assert window.store.get("Beta", resolve=False).username is None
-    assert grid.topLevelItem(4).text(1) == "changed"
+    assert _config_rows(grid)["Username"].text(1) == "changed"
 
 
 def test_config_first_value_click_in_single_activation_style(config_cells):
@@ -298,10 +361,11 @@ def test_config_first_value_click_in_single_activation_style(config_cells):
     style = SingleClickStyle("Fusion")
     style.setParent(grid)
     grid.setStyle(style)
-    name_label = grid.indexFromItem(grid.topLevelItem(0), 0)
+    name_row = _config_rows(grid)["Name"]
+    name_label = grid.indexFromItem(name_row, 0)
     QTest.mouseClick(grid.viewport(), Qt.MouseButton.LeftButton, pos=grid.visualRect(name_label).center())
     assert grid.indexWidget(name_label) is None
-    assert grid.indexWidget(grid.indexFromItem(grid.topLevelItem(0), 1)) is None
+    assert grid.indexWidget(grid.indexFromItem(name_row, 1)) is None
     host = open_cell("Hostname", click=True)
     assert host.text() == "beta.example.invalid"
     finish(host, cancel=True)
@@ -311,7 +375,6 @@ def test_config_first_value_click_in_single_activation_style(config_cells):
     ("Hostname", "two-edits.example.invalid", "Beta"), ("Name", "New name", "New name"),
 ])
 def test_leaving_dirty_cell_preserves_the_next_inline_editor(config_cells, first, new_value, saved_name):
-    from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication
 
@@ -328,7 +391,7 @@ def test_leaving_dirty_cell_preserves_the_next_inline_editor(config_cells, first
     assert grid.indexWidget(grid.currentIndex()) is port
     assert port.text() == "2200" and port.selectedText() == "20"
     assert window.selected_profile_name() == saved_name
-    assert grid.findItems(first, Qt.MatchFlag.MatchExactly)[0].text(1) == new_value
+    assert _config_rows(grid)[first].text(1) == new_value
     finish(port)
     assert window.store.get(saved_name).port == 2200
 
@@ -363,7 +426,7 @@ def test_config_inline_protocol_validation_and_rename(config_cells):
     finish(open_cell("Port"), "65536")
     assert "between 1 and 65535" in window.statusBar().currentMessage()
     assert window.store.get("Beta").port == 3391
-    assert grid.topLevelItem(3).text(1) == "3391"
+    assert _config_rows(grid)["Port"].text(1) == "3391"
 
     protocol = open_cell("Protocol")
     assert isinstance(protocol, QComboBox) and protocol.currentText() == "RDP"
@@ -418,7 +481,7 @@ def test_config_inline_selection_and_store_conflicts(config_cells):
     window.select_profile("Alpha")
     QTest.qWait(20)
     assert window.store.get("Beta", resolve=False) == before
-    assert grid.topLevelItem(2).text(1) == window.store.get("Alpha").host == "alpha.example.invalid"
+    assert _config_rows(grid)["Hostname"].text(1) == window.store.get("Alpha").host == "alpha.example.invalid"
 
     window.select_profile("Beta")
     host = open_cell("Hostname")
@@ -431,7 +494,7 @@ def test_config_inline_selection_and_store_conflicts(config_cells):
     window.store.replace_named("Beta", replace(before, host="external.example.invalid"))
     finish(host, "conflict.example.invalid")
     assert "changed since editing began" in window.statusBar().currentMessage()
-    assert grid.topLevelItem(2).text(1) == window.store.get("Beta").host == "external.example.invalid"
+    assert _config_rows(grid)["Hostname"].text(1) == window.store.get("Beta").host == "external.example.invalid"
     host = open_cell("Hostname")
     window.store.remove("Beta")
     finish(host, "deleted.example.invalid")
@@ -456,7 +519,7 @@ def test_config_edit_key_during_popup_window_focus_restore(config_cells):
         other.activateWindow()
         QApplication.processEvents()
         assert QApplication.activeWindow() is other
-        row = grid.topLevelItem(0)
+        row = _config_rows(grid)["Name"]
         grid.setCurrentItem(row, 1)
         grid.setFocus()
         window.activateWindow()
@@ -476,7 +539,7 @@ def test_config_keypad_edit_preserves_active_input_method(config_cells):
     from PyQt6.QtWidgets import QApplication
 
     window, grid, _open_cell, finish = config_cells
-    row = grid.topLevelItem(4)
+    row = _config_rows(grid)["Username"]
     grid.setCurrentItem(row, 1)
     grid.setFocus()
     index = grid.currentIndex()

@@ -62,6 +62,7 @@ class _ConfigPropertyGrid(QTreeWidget):
             key.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2)
             and key.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
             and self.state() != QAbstractItemView.State.EditingState
+            and self.currentIndex().siblingAtColumn(1).data(Qt.ItemDataRole.UserRole) is not None
         ):
             self.editItem(self.currentItem(), 1)
             key.accept()
@@ -301,18 +302,38 @@ class MRemoteNgWorkspace:
         grid.setObjectName("mRemoteNgConnectionProperties")
         grid.setColumnCount(2)
         grid.setHeaderHidden(True)
-        grid.setRootIsDecorated(False)
+        grid.setAlternatingRowColors(True)
         grid.setUniformRowHeights(True)
+        grid.setMouseTracking(True)
         grid.setAccessibleName("Effective connection properties")
         grid.setToolTip("Click a value or press Enter to edit it. Enter applies the value. Escape cancels.")
-        fields = {
-            "Name": "name", "Protocol": "protocol", "Hostname": "host",
-            "Port": "port", "Username": "username", "Group": "group",
+        sections = {
+            label: QTreeWidgetItem(grid, [label])
+            for label in ("Display", "Connection", "Protocol")
         }
-        rows = [QTreeWidgetItem(grid, [label, ""]) for label in fields]
-        for row in rows:
+        property_help = QLabel()
+        property_help.setObjectName("mRemoteNgConfigPropertyHelp")
+        property_help.setWordWrap(True)
+        property_help.setMinimumHeight(property_help.fontMetrics().lineSpacing() * 2)
+        grid.currentItemChanged.connect(
+            lambda row, _previous: property_help.setText(row.toolTip(0) if row is not None else "")
+        )
+        rows: list[tuple[QTreeWidgetItem, str]] = []
+        for section, label, field, tooltip in (
+            ("Display", "Name", "name", "Name shown in the Connections tree and session tab."),
+            ("Protocol", "Protocol", "protocol", "Protocol used to open the session."),
+            ("Connection", "Hostname", "host", "Host name or IP address of the remote endpoint."),
+            ("Protocol", "Port", "port", "Network port used by the selected protocol."),
+            ("Connection", "Username", "username", "Account requested when opening the connection."),
+            ("Display", "Group", "group", "Folder that contains the saved connection."),
+        ):
+            row = QTreeWidgetItem(sections[section], [label, ""])
             row.setFlags(row.flags() | Qt.ItemFlag.ItemIsEditable)
-        grid.setCurrentItem(rows[0], 1)
+            row.setToolTip(0, tooltip)
+            row.setToolTip(1, tooltip)
+            rows.append((row, field))
+        grid.expandAll()
+        grid.setCurrentItem(rows[0][0], 1)
         grid.resizeColumnToContents(0)
         refresh_timer = QTimer(grid)
         refresh_timer.setSingleShot(True)
@@ -342,9 +363,13 @@ class MRemoteNgWorkspace:
         duplicate.setContext(Qt.ShortcutContext.WidgetShortcut)
         duplicate.activated.connect(self.duplicate_mremoteng_connection)
 
-        grid.itemClicked.connect(lambda row, column: grid.editItem(row, 1) if column == 1 else None)
-        grid.setMaximumHeight(145)
+        grid.itemClicked.connect(
+            lambda row, column: grid.editItem(row, 1)
+            if column == 1 and row.data(1, Qt.ItemDataRole.UserRole) is not None else None
+        )
+        grid.setMaximumHeight(178)
         layout.addWidget(grid)
+        layout.addWidget(property_help)
         empty = QLabel("Select a connection to view its properties.")
         empty.setWordWrap(True)
         layout.addWidget(empty)
@@ -369,8 +394,9 @@ class MRemoteNgWorkspace:
                 self.mremoteng_protocol_label.setText(values[1] if values else "")
             edit.setEnabled(bool(values))
             grid.setVisible(bool(values))
+            property_help.setVisible(bool(values))
             empty.setVisible(not values)
-            for row, field, value in zip(rows, fields.values(), values or [""] * len(rows), strict=True):
+            for (row, field), value in zip(rows, values or [""] * len(rows), strict=True):
                 row.setText(1, value)
                 row.setData(1, Qt.ItemDataRole.UserRole, (values[0], field, value) if values else None)
 
@@ -821,6 +847,8 @@ class MRemoteNgWorkspace:
             layout.addWidget(button)
         layout.addStretch(1)
 
+        if not preview:
+            return panel
         filter_input = QLineEdit()
         filter_input.setObjectName("mRemoteNgDocumentFilter")
         filter_input.setPlaceholderText(chrome.filter_placeholder)

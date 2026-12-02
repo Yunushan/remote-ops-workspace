@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QSplitter, QWidget
 
 from .gui_designs import get_gui_design_preset, gui_design_interaction_state
 from .gui_terminal import TerminalPane
+from .gui_terminal_grid import TerminalGrid
 from .gui_values import _required_gui_value
 from .terminal import default_shell_plan, split_shell_plans
 
@@ -48,6 +49,7 @@ class SessionTabActions:
         def add_workspace_tab(self, widget: QWidget, title: str, *, select: bool = True, role: str = "session") -> int: ...
         def count_closeable_tabs(self, *, except_index: int | None = None) -> int: ...
         def open_local_terminal_tab(self) -> None: ...
+        def next_shell_index(self) -> int: ...
         def moba_connected_state_in_widget(self, widget: QWidget | None) -> MobaConnectedSessionState | None: ...
         def open_moba_connected_session_tab(
             self, profile: Profile, plan: TerminalPanePlan, *, remote_path: str = "/",
@@ -73,6 +75,11 @@ class SessionTabActions:
         current_index = self.tabs.currentIndex()
         current_role = self.tab_role(current_index)
         label = "Split H" if direction == "horizontal" else "Split V"
+
+        if isinstance(current, TerminalGrid):
+            source = _required_gui_value(self.active_terminal_pane(), "active terminal grid pane")
+            self.split_terminal_grid_pane(source, orientation)
+            return
 
         if isinstance(current, self._connected_session_panel_type) and current_role == "terminal":
             source_pane = current.terminal_pane
@@ -184,6 +191,45 @@ class SessionTabActions:
         self.update_session_status()
         for pane in new_panes:
             self.start_terminal_pane_when_active(pane, new_index)
+
+    def open_terminal_grid(self, *, quad: bool = False) -> None:
+        orientation = Qt.Orientation.Vertical if quad else Qt.Orientation.Horizontal
+        grid = TerminalGrid(orientation, self.split_terminal_grid_pane)
+        shell_index = self.next_shell_index()
+        if quad:
+            for row_index in range(2):
+                row = QSplitter(Qt.Orientation.Horizontal)
+                grid.addWidget(row)
+                for column in range(2):
+                    pane = self.new_terminal_grid_shell(grid, shell_index + row_index * 2 + column)
+                    row.addWidget(pane)
+                self.equalize_ad_hoc_splitter(row)
+        else:
+            grid.addWidget(self.new_terminal_grid_shell(grid, shell_index))
+        index = self.add_workspace_tab(grid, "Terminal grid", role="split")
+        self.equalize_ad_hoc_splitter(grid)
+        self.update_session_status()
+        for pane in self.terminal_panes_in(grid):
+            self.start_terminal_pane_when_active(pane, index)
+
+    def new_terminal_grid_shell(self, grid: TerminalGrid, shell_index: int) -> TerminalPane:
+        plan = default_shell_plan(shell_index)
+        pane = self.new_terminal_pane(plan, autostart=False)
+        grid.decorate_pane(pane)
+        self.remember_terminal_plan(plan)
+        return pane
+
+    def split_terminal_grid_pane(self, source: TerminalPane, orientation: Qt.Orientation) -> None:
+        grid = self.tabs.currentWidget()
+        if not isinstance(grid, TerminalGrid) or not grid.isAncestorOf(source):
+            return
+        pane = self.new_terminal_grid_shell(grid, self.next_shell_index())
+        grid.split_pane(source, pane, orientation)
+        pane.show()
+        source.show()
+        pane.output.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.update_session_status()
+        self.start_terminal_pane_when_active(pane, self.tabs.currentIndex())
 
     @staticmethod
     def equalize_ad_hoc_splitter(splitter: QSplitter) -> None:
@@ -304,7 +350,11 @@ class SessionTabActions:
         return True
 
     def clone_terminal_splitter(self, source: QSplitter) -> QSplitter:
-        clone = QSplitter(source.orientation())
+        clone = (
+            TerminalGrid(source.orientation(), self.split_terminal_grid_pane)
+            if isinstance(source, TerminalGrid)
+            else QSplitter(source.orientation())
+        )
         clone.setChildrenCollapsible(False)
         saved_layout_name = source.property("savedLayoutName")
         if isinstance(saved_layout_name, str) and saved_layout_name:
@@ -331,6 +381,9 @@ class SessionTabActions:
             clone.setStretchFactor(index, 1)
         sizes = [max(1, int(size)) for size in source.sizes()]
         clone.setSizes(sizes)
+        if isinstance(clone, TerminalGrid):
+            for pane in self.terminal_panes_in(clone):
+                clone.decorate_pane(pane)
         return clone
 
     def close_current_tab(self) -> None:

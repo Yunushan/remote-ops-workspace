@@ -354,16 +354,20 @@ class ProfileActions:
         self.log.append(f"{prefix}: {pane_plan.printable()}")
 
     def open_files_selected(self) -> None:
-        name = self.selected_profile_name()
-        if not name:
-            self.show_message(
-                QMessageBox.Icon.Information,
-                "Remote Ops Workspace",
-                "Select a profile first.",
-            )
-            return
+        self.open_profile_files()
+
+    def open_profile_files(self, profile: Profile | None = None) -> None:
         try:
-            profile = self.store.get(name)
+            if profile is None:
+                name = self.selected_profile_name()
+                if not name:
+                    self.show_message(
+                        QMessageBox.Icon.Information,
+                        "Remote Ops Workspace",
+                        "Select a profile first.",
+                    )
+                    return
+                profile = self.store.get(name)
             assert_profile_launch_allowed(profile, surface="gui")
             if self.moba_connected_profile_supported(profile):
                 pane_plan = terminal_plan_for_profile(profile)

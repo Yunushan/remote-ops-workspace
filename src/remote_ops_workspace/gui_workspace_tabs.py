@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QMenu, QSizePolicy, QSplitter, QTabBar, QTabWidget, 
 
 from . import gui_preset_properties
 from .gui_designs import (
+    DEFAULT_GUI_DESIGN_ID,
     PRODUCT_REFERENCE_TAB_PRESET_IDS,
     get_gui_design_preset,
     gui_design_home_tab_label,
@@ -49,6 +50,7 @@ class WorkspaceTabs:
         def current_design_id(self) -> str: ...
         def add_welcome_tab(self, *, select: bool | None = None) -> None: ...
         def open_local_terminal_tab(self) -> None: ...
+        def open_terminal_grid(self, *, quad: bool = False) -> None: ...
         def moba_ribbon_icon(self, icon_key: str, fill: str, *, size: int = 32) -> QIcon: ...
         def active_terminal_pane(self) -> TerminalPane | None: ...
         def all_terminal_panes(self) -> list[TerminalPane]: ...
@@ -772,6 +774,8 @@ class WorkspaceTabs:
             context_actions.append(action)
 
         add_context_action("new-local-terminal", self.open_local_terminal_tab)
+        if self.current_design_id() == DEFAULT_GUI_DESIGN_ID:
+            menu.addAction("New terminal grid", self.open_terminal_grid)
         add_context_action("split-horizontal", lambda: self.add_split("horizontal"))
         add_context_action("split-vertical", lambda: self.add_split("vertical"))
         menu.addSeparator()

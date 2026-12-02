@@ -14,7 +14,7 @@ from .gui_terminal import TerminalPane
 from .terminal import default_shell_plan
 
 if TYPE_CHECKING:
-    from PyQt6.QtWidgets import QStatusBar, QTabWidget, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QFrame, QStatusBar, QTabWidget, QTextEdit, QWidget
 
     from .gui_connected import ConnectedSftpDock
     from .gui_lifecycle import ProcessStopPolicy
@@ -45,6 +45,7 @@ class TerminalLifecycle:
         def apply_reference_tab_route_to_terminal_tab(self, pane: QWidget, tab_title: str) -> None: ...
         def apply_terminal_mouse_paste_policy_for_design(self, pane: TerminalPane, preset_id: str) -> None: ...
         def build_product_reference_tab_surface(self, pane: TerminalPane) -> QWidget: ...
+        def build_termius_connected_terminal(self, pane: TerminalPane) -> QFrame: ...
         def confirm_stop_processes(self, title: str, count: int) -> bool: ...
         def current_design_id(self) -> str: ...
         def current_design_is_moba(self) -> bool: ...
@@ -91,16 +92,20 @@ class TerminalLifecycle:
         self.remember_terminal_plan(plan, profile=profile)
         tab_content: QWidget = pane
         reference_label = tab_title or plan.title
+        design_id = self.current_design_id()
         reference_route = (
-            gui_design_preset_reference_tab_route(self.current_design_id())
+            gui_design_preset_reference_tab_route(design_id)
             if cast("QWidget", self).property("guiPreviewSamples")
-            and self.current_design_id() in PRODUCT_REFERENCE_TAB_PRESET_IDS
+            and design_id in PRODUCT_REFERENCE_TAB_PRESET_IDS
             else None
         )
-        if reference_route is not None and reference_label == reference_route.active_tab_label:
+        reference_sample = reference_route is not None and reference_label == reference_route.active_tab_label
+        if reference_sample:
             tab_content = self.build_product_reference_tab_surface(pane)
+        elif design_id == "termius" and profile is not None:
+            tab_content = self.build_termius_connected_terminal(pane)
         index = self.add_workspace_tab(tab_content, reference_label, role="terminal")
-        if tab_content is not pane:
+        if reference_sample:
             # Route metadata is asserted on the tab's root widget as well
             # as on the embedded TerminalPane.  Preserve both surfaces so
             # the connected document wrapper remains fully inspectable.
@@ -117,7 +122,7 @@ class TerminalLifecycle:
                 update_base=False,
             )
         self.update_session_status()
-        if tab_content is not pane:
+        if reference_sample:
             self.apply_reference_status_bar_route_to_terminal_tab(pane, reference_label)
             self.apply_reference_session_action_route_to_terminal_tab(pane, reference_label, index)
         self.start_terminal_pane_when_active(pane, index)

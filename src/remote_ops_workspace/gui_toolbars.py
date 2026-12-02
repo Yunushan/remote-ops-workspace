@@ -72,7 +72,9 @@ class WindowToolbars:
         def import_profiles_with_preview(self) -> None: ...
         def moba_ribbon_icon(self, icon_key: str, fill: str, *, size: int = 32) -> QIcon: ...
         def open_files_selected(self) -> None: ...
+        def open_local_terminal_tab(self) -> None: ...
         def open_selected_layout(self) -> None: ...
+        def open_terminal_grid(self, *, quad: bool = False) -> None: ...
         def open_transfer_queue_selected(self) -> None: ...
         def product_toolbar_icon(self, preset_id: str, icon_key: str, *, size: int = 16) -> QIcon: ...
         def refresh_profiles(self) -> None: ...
@@ -85,11 +87,14 @@ class WindowToolbars:
         def show_moba_multiexec_status(self, *_args) -> None: ...
         def show_moba_packages_dialog(self, *_args) -> None: ...
         def show_moba_servers_status(self, *_args) -> None: ...
+        def show_moba_sessions_rail(self, *_args, active_rail: str = "sessions") -> None: ...
         def show_moba_settings_status(self, *_args) -> None: ...
+        def show_moba_sftp_rail(self, *_args) -> None: ...
         def show_moba_tools_status(self, *_args) -> None: ...
         def show_moba_tunneling_status(self, *_args) -> None: ...
         def show_moba_x_server_status(self, *_args) -> None: ...
         def standard_icon(self, icon_name: str) -> QStyle.StandardPixmap: ...
+        def toggle_moba_session_panel(self, *_args) -> None: ...
 
     def build_toolbars(self) -> None:
         window = cast(QMainWindow, self)
@@ -494,6 +499,25 @@ class WindowToolbars:
         }
         self.moba_ribbon_callbacks = slots
         tooltips = gui_design_moba_ribbon_tooltips()
+        menus: dict[str, tuple[str, list[tuple[str, str, Callable[[], None]]]]] = {
+            "split": (
+                "mobaSplitMenu",
+                [
+                    ("Open one terminal", "Open a single local terminal in a new tab", self.open_local_terminal_tab),
+                    ("Split side by side", "Add a pane and arrange terminals side by side", lambda: self.add_split("horizontal")),
+                    ("Split top and bottom", "Add a pane and stack the terminals", lambda: self.add_split("vertical")),
+                    ("Open a 2 × 2 terminal grid", "Open four independent local shells in a new tab", lambda: self.open_terminal_grid(quad=True)),
+                ],
+            ),
+            "view": (
+                "mobaViewMenu",
+                [
+                    ("Toggle sidebar", "Collapse or restore the left sidebar", self.toggle_moba_session_panel),
+                    ("Saved sessions", "Switch the sidebar to your saved sessions", self.show_moba_sessions_rail),
+                    ("Connected files", "Show the SFTP browser for the active SSH session", self.show_moba_sftp_rail),
+                ],
+            ),
+        }
         buttons: list[QToolButton] = []
         for action in gui_design_moba_ribbon_actions():
             button = self.toolbar_button(action.label, "SP_FileIcon", tooltips[action.icon_key])
@@ -507,12 +531,18 @@ class WindowToolbars:
                     action_key
                 )
             )
-            if action.icon_key == "split":
-                split_menu = QMenu(button)
-                split_menu.setObjectName("mobaSplitMenu")
-                split_menu.addAction("Split horizontally", lambda: self.add_split("horizontal"))
-                split_menu.addAction("Split vertically", lambda: self.add_split("vertical"))
-                button.setMenu(split_menu)
+            if action.icon_key in menus:
+                name, entries = menus[action.icon_key]
+                menu = QMenu(button)
+                menu.setObjectName(name)
+                menu.setToolTipsVisible(True)
+                for label, tooltip, handler in entries:
+                    item = _required_gui_value(menu.addAction(label), "Moba ribbon menu action")
+                    item.setToolTip(tooltip)
+                    item.triggered.connect(
+                        lambda _checked=False, handler=handler: self.run_operator_action(handler)
+                    )
+                button.setMenu(menu)
                 button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
             buttons.append(button)
         return buttons

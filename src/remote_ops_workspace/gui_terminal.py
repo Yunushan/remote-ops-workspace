@@ -308,6 +308,7 @@ class TerminalTextEdit(QTextEdit):
 class TerminalPane(QWidget):
     macroRecordingChanged = pyqtSignal()  # type: ignore[call-arg]
     remoteDirectoryChanged = pyqtSignal()  # type: ignore[call-arg]
+    terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
     OUTPUT_RENDER_TURN_BUDGET_BYTES = 32 * 1024
@@ -813,6 +814,7 @@ class TerminalPane(QWidget):
         resize = getattr(self.process, "setTerminalSize", None)
         if resize is not None:
             resize(*pending)
+        self.terminalGridResized.emit(*pending)
 
     def layout_terminal_actions(self, width: int) -> None:
         compact = width < 620

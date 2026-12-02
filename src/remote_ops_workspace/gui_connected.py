@@ -631,7 +631,8 @@ def create_moba_connected_classes(
             self.apply_connected_smartcard_selection_properties(path)
             self.apply_connected_text_editor_route_properties(path)
             path.setFixedHeight(density.path_height)
-            path.setToolTip(_safe_tooltip_html(self.state.follow_folder_plan.printable_batch()))
+            path.setAccessibleName("Remote folder")
+            path.setToolTip("Enter a remote folder path and press Enter to open it")
             path.returnPressed.connect(self.handle_moba_sftp_path_entered)
             self.path = path
             layout.addSpacing(density.path_gap)
@@ -639,6 +640,7 @@ def create_moba_connected_classes(
 
             self.file_table = QTreeWidget()
             self.file_table.setObjectName("mobaSftpFileTable")
+            self.file_table.setMouseTracking(True)
             self.file_table.setColumnCount(len(chrome.columns))
             self.file_table.setHeaderLabels([column.label for column in chrome.columns])
             self.file_table.setProperty("mobaSftpColumnKeys", [column.key for column in chrome.columns])
@@ -2063,12 +2065,6 @@ def create_moba_connected_classes(
                 widget.setProperty("mobaSftpFollowRouteEnabled", bool(checked))
                 widget.setProperty("mobaSftpTerminalFolderRouteEnabled", bool(checked))
                 widget.setProperty("mobaSftpRoutedRowsEnabled", bool(checked))
-            if hasattr(self, "path"):
-                self.path.setToolTip(
-                    _safe_tooltip_html(
-                        follow_plan if checked else "Follow terminal folder is disabled"
-                    )
-                )
             # Listings for the selected path still need to finish when follow is off.
             if checked and not self.follow_reported_terminal_directory():
                 self.request_sftp_refresh(reason="follow-enabled")

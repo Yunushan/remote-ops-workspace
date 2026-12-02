@@ -357,12 +357,17 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
     monkeypatch.setattr(dock, "activate_initial_monitoring_state", lambda: None)
     with monkeypatch.context() as running:
         running.setattr(pane.process, "state", lambda: QProcess.ProcessState.Running)
+        window.show_moba_sessions_rail()
+        assert window.moba_left_stack.currentWidget() is window.profile_list
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/first\x1b")
         assert process.start_calls == 0
         pane.append_decoded_process_output(b"\\")
         assert dock.path.text() == "/first"
         assert dock.sftp_refresh_plan.batch_input() == "ls -lan /first\n"
         assert process.start_calls == 1
+        window.show_moba_sftp_rail()
+        assert window.moba_left_stack.currentWidget() is dock
+        assert dock.path.toolTip() == "Enter a remote folder path and press Enter to open it"
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/first\a\x1b]7;file://localhost/other\a")
         assert process.start_calls == 1 and dock.sftp_refresh_pending is None
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/intermediate\a\x1b]7;file://127.0.0.1/latest\a")

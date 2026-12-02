@@ -1,4 +1,9 @@
+import os
 import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -469,6 +474,41 @@ def test_remote_monitoring_script_samples_network_throughput_without_fabricating
     assert "net_down_mbps" in REMOTE_MONITORING_SCRIPT
     assert "sleep 0.2" in REMOTE_MONITORING_SCRIPT
     assert "net_up_mbps=; net_down_mbps=;" in REMOTE_MONITORING_SCRIPT
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")
+@pytest.mark.parametrize("root_stalled", [False, True])
+def test_remote_monitoring_survives_a_stalled_mount_scan(tmp_path: Path, root_stalled: bool) -> None:
+    df = tmp_path / "df"
+    stalled_argument_count = 2 if root_stalled else 1
+    df.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$#" = {stalled_argument_count} ]; then exec sleep 15; fi\n'
+        "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n"
+        "/dev/root 2097152 1048576 1048576 50%% /\\n'\n",
+        encoding="utf-8",
+    )
+    df.chmod(0o700)
+    result = subprocess.run(  # nosec B603 B607 - local test exercises the agentless shell probe
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.cpu_percent is not None
+    assert snapshot.memory_total_gb is not None
+    if root_stalled:
+        assert snapshot.disk_used_gb is None
+        assert snapshot.disk_total_gb is None
+        assert snapshot.filesystem_usage == (("/", 50),)
+    else:
+        assert snapshot.disk_used_gb == 1.0
+        assert snapshot.disk_total_gb == 2.0
+        assert snapshot.filesystem_usage == ()
 
 
 def test_terminal_directory_file_uri_accepts_only_same_host_literal_paths() -> None:

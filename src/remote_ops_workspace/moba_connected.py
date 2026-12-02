@@ -17,6 +17,11 @@ from .terminal import ssh_connection_key
 
 REMOTE_MONITORING_SCRIPT = (
     "LC_ALL=C; export LC_ALL; "
+    # Keep a slow filesystem probe from consuming the entire SSH refresh.
+    "monitor_df() { "
+    "if command -v timeout >/dev/null 2>&1; then timeout -k 1 1 df \"$@\"; "
+    "else df \"$@\"; fi; "
+    "}; "
     "cpu_before=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
     "net_before=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
     "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
@@ -29,8 +34,8 @@ REMOTE_MONITORING_SCRIPT = (
     "mem=$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}/MemFree:/{f=$2}/Buffers:/{b=$2}/Cached:/{c=$2}END{if(a==0) a=f+b+c; if(t>0) print int((t-a)/1024)\"/\"int(t/1024); else print \"0/0\"}' "
     "/proc/meminfo 2>/dev/null); "
     "[ -n \"$mem\" ] || mem=0/0; "
-    "disk=$(df -Pk / 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{print int($(NF-3)/1024)\"/\"int($(NF-4)/1024); exit}'); "
-    "[ -n \"$disk\" ] || disk=0/0; "
+    "disk=$(monitor_df -Pk / 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{print int($(NF-3)/1024)\"/\"int($(NF-4)/1024); exit}'); "
+    "[ -n \"$disk\" ] || disk=-; "
     "load=$(awk 'NR==1{print $1}' /proc/loadavg 2>/dev/null); "
     "[ -n \"$load\" ] || load=0; "
     "users=$(who 2>/dev/null | awk 'NF{count++}END{print count+0}'); "
@@ -39,7 +44,9 @@ REMOTE_MONITORING_SCRIPT = (
     "uptime_seconds=$(awk 'NR==1{print int($1)}' /proc/uptime 2>/dev/null); "
     "[ -n \"$uptime_seconds\" ] || uptime_seconds=0; "
     "sessions=$users; "
-    "mounts=$(df -Pk 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{value=$(NF-1); gsub(/%/,\"\",value); printf \"%s:%s%%|\",$NF,value}' | sed 's/|$//'); "
+    # The telemetry bar can display up to eight mount readings.
+    "mounts=$(monitor_df -Pk 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//"
+    "{printf \"%s%s:%s\", seen ? \"|\" : \"\", $NF, $(NF-1); if (++seen == 8) exit}'); "
     "[ -n \"$mounts\" ] || mounts=-; "
     "net_up_mbps=; net_down_mbps=; "
     "if [ -n \"$net_before\" ]; then "

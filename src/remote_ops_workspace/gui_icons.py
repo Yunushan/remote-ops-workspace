@@ -167,13 +167,14 @@ def draw_moba_ribbon_icon(painter: QPainter, icon_key: str, fill: QColor, size: 
         for x, y in [(mid, 7), (8, size - 8), (size - 8, size - 8)]:
             painter.drawEllipse(x - 4, y - 4, 8, 8)
     elif icon_key == "tools":
-        pen(white, 4)
-        painter.drawLine(10, 8, size - 8, size - 10)
-        brush(red)
-        pen(red)
-        painter.drawRect(size - 12, 5, 6, 8)
-        brush(yellow)
-        painter.drawRect(6, size - 12, 9, 5)
+        pen(white, 3)
+        painter.drawLine(8, size - 8, size - 11, 11)
+        painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+        painter.drawArc(size - 16, 5, 10, 10, 40 * 16, 260 * 16)
+        pen(yellow, 3)
+        painter.drawLine(7, 7, mid + 2, mid + 2)
+        pen(yellow, 5)
+        painter.drawLine(mid + 2, mid + 2, size - 8, size - 8)
     elif icon_key == "games":
         brush(white)
         pen(dark)
@@ -199,11 +200,16 @@ def draw_moba_ribbon_icon(painter: QPainter, icon_key: str, fill: QColor, size: 
         painter.drawLine(5, 12, mid - 4, 12)
         painter.drawLine(mid - 4, 12, mid, 4)
     elif icon_key in {"view", "split"}:
-        brush(blue if icon_key == "view" else cyan)
+        painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
         pen(white, 2)
-        painter.drawRect(7, 7, size - 14, size - 14)
-        painter.drawLine(7, mid, size - 7, mid)
-        painter.drawLine(mid, 7, mid, size - 7)
+        if icon_key == "view":
+            painter.drawRoundedRect(6, 7, size - 12, size - 14, 2, 2)
+            painter.drawLine(6, 12, size - 6, 12)
+            painter.drawLine(10, 17, mid + 3, 17)
+            painter.drawLine(10, 21, mid, 21)
+        else:
+            painter.drawRoundedRect(6, 7, mid - 8, size - 14, 2, 2)
+            painter.drawRoundedRect(mid + 2, 7, mid - 8, size - 14, 2, 2)
     elif icon_key == "multiexec":
         pen(white, 3)
         painter.drawLine(mid, 6, mid, size - 8)
@@ -223,13 +229,15 @@ def draw_moba_ribbon_icon(painter: QPainter, icon_key: str, fill: QColor, size: 
         painter.drawRect(6, 10, 6, 6)
         painter.drawRect(size - 12, 10, 6, 6)
     elif icon_key == "packages":
-        brush(white)
-        pen(dark)
-        painter.drawRect(8, 8, size - 16, size - 16)
-        pen(blue, 2)
-        painter.drawLine(8, 14, mid, 8)
-        painter.drawLine(mid, 8, size - 8, 14)
-        painter.drawLine(mid, 8, mid, size - 8)
+        painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+        pen(white, 2)
+        painter.drawPolygon(QPolygon([
+            QPoint(mid, 5), QPoint(size - 6, 11), QPoint(size - 6, size - 11),
+            QPoint(mid, size - 5), QPoint(6, size - 11), QPoint(6, 11),
+        ]))
+        painter.drawLine(6, 11, mid, mid)
+        painter.drawLine(mid, mid, size - 6, 11)
+        painter.drawLine(mid, mid, mid, size - 5)
     elif icon_key == "settings":
         brush(fill)
         pen(white, 3)

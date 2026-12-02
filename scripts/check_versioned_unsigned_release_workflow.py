@@ -10,6 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github" / "workflows" / "versioned-unsigned-release.yml"
 ARCHIVE_INSPECTOR_PATH = ROOT / "scripts" / "install_native_archive_inspector.sh"
 FROZEN_REF = "ref: ${{ needs.release-preflight.outputs.release_sha }}"
+DOWNLOAD_ARCHIVES = {
+    "source-and-python": "release-downloads-source-python",
+    "windows-native": "release-downloads-windows-${{ matrix.arch }}",
+    "macos-native": "release-downloads-macos-${{ matrix.arch }}",
+    "linux-native": "release-downloads-linux-${{ matrix.arch }}",
+}
 
 
 def _active_text(workflow: str) -> str:
@@ -52,7 +58,14 @@ def check_native_archive_inspector(script: str | None = None) -> list[str]:
     active = _active_text(script if script is not None else ARCHIVE_INSPECTOR_PATH.read_text(encoding="utf-8"))
     snippets = (
         "set -euo pipefail",
-        "bash scripts/install_ci_ubuntu_packages.sh p7zip-full squashfs-tools rpm2cpio cpio msitools",
+        "source /etc/os-release",
+        'bash scripts/install_ci_ubuntu_packages.sh "${archive_dependencies[@]}" squashfs-tools rpm2cpio cpio msitools',
+        "archive_dependencies=(p7zip-full libboost-system-dev)",
+        '[[ "${VERSION_ID:-}" == 26.04 ]]',
+        "archive_dependencies=(7zip)",
+        "cmake_options=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)",
+        "sed -i '/^[[:space:]]*system$/d'",
+        '-DUSE_LTO=OFF "${cmake_options[@]}"',
         "https://codeload.github.com/dscho/innoextract/legacy.tar.gz/376a13e7c41cc5528b6088d0dd16ec1b323a8d37",
         "16d7dd7bb68d6e4f8e3574d76ebdd9d153b83aa7941b4887615007349c8d0ede",
         "sha256sum --check --strict",
@@ -188,12 +201,21 @@ def check_versioned_unsigned_release_workflow(workflow: str | None = None) -> li
             "path: native-dist/linux/*",
         ),
     }
+    download_artifact_names = re.findall(r"(?m)^          name: (release-downloads-.+)$", text)
+    if sorted(download_artifact_names) != sorted(DOWNLOAD_ARCHIVES.values()):
+        errors.append("release-downloads artifacts must contain only the four publishable build families")
     for name, required in build_jobs.items():
         block = _job_block(text, name)
         if not block:
             errors.append(f"missing full-download build job: {name}")
             continue
-        for snippet in ("needs: release-preflight", FROZEN_REF, "persist-credentials: false", *required):
+        for snippet in (
+            "needs: release-preflight",
+            FROZEN_REF,
+            "persist-credentials: false",
+            f"name: {DOWNLOAD_ARCHIVES[name]}",
+            *required,
+        ):
             if snippet not in block:
                 errors.append(f"{name} missing {snippet}")
         if "continue-on-error:" in block:
@@ -250,11 +272,14 @@ def check_versioned_unsigned_release_workflow(workflow: str | None = None) -> li
         for name in ("release-preflight", *build_jobs):
             if re.search(rf"(?m)^      - {re.escape(name)}$", publish) is None:
                 errors.append(f"publish-unsigned-preview must depend on {name}")
+        download_patterns = re.findall(r"(?m)^          pattern: (.+)$", publish)
+        if sorted(download_patterns) != ["preview-license-*", "release-downloads-*"]:
+            errors.append("publisher must download only preview-license-* and release-downloads-*")
         for snippet in (
             FROZEN_REF,
             "contents: write",
             "actions/download-artifact@",
-            "pattern: release-*",
+            "pattern: release-downloads-*",
             "pattern: preview-license-*",
             "merge-multiple: true",
             "--native-release-channel unsigned-preview",
@@ -316,8 +341,8 @@ def check_versioned_unsigned_release_workflow(workflow: str | None = None) -> li
             errors, publish, "Install native archive inspector",
             ("run: bash scripts/install_native_archive_inspector.sh",),
         )
-        if "runs-on: ubuntu-24.04" not in publish:
-            errors.append("archive inspector build requires the pinned Ubuntu 24.04 toolchain")
+        if "runs-on: ubuntu-26.04" not in publish:
+            errors.append("archive inspector requires the pinned Ubuntu 26.04 RPM reader")
         redistribution = _step_block(publish, "Require exact-artifact preview redistribution evidence")
         if redistribution:
             for snippet in (

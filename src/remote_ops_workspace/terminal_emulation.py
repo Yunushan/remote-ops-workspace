@@ -10,6 +10,7 @@ retained beside (not inside) the plain-text transcript so copying, searching,
 and selecting output never exposes escape sequences.
 """
 
+import re
 from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
@@ -137,6 +138,9 @@ class _PrimaryRow:
     end: int
 
 
+_ASCII_RUN = re.compile(r"[ -~]+")
+
+
 @dataclass(slots=True)
 class AnsiTerminalTranscript:
     """A bounded line transcript with the cursor controls common in CLI output."""
@@ -198,6 +202,7 @@ class AnsiTerminalTranscript:
     _text_cache: str | None = field(default=None, init=False, repr=False)
     _primary_rows_cache: tuple[_PrimaryRow, ...] | None = field(default=None, init=False, repr=False)
     _primary_view_start: tuple[int, int] = field(default=(0, 0), init=False, repr=False)
+    _discarded_scrollback_rows: int = field(default=0, init=False, repr=False)
     _full_redraw_hint: bool = field(default=False, init=False, repr=False)
     _alternate_margin_written: bool = field(default=False, init=False, repr=False)
 
@@ -216,6 +221,7 @@ class AnsiTerminalTranscript:
         self._column = 0
         self._normal_cursor_row = 0
         self._primary_view_start = (0, 0)
+        self._discarded_scrollback_rows = 0
         self._normal_saved_cursor = None
         self._escape = None
         self._style = ANSI_DEFAULT_STYLE
@@ -387,7 +393,10 @@ class AnsiTerminalTranscript:
         self._full_redraw_hint = False
         if directory_report is None:
             self._observe_escape = False
-        for char in text:
+        index = 0
+        while index < len(text):
+            char = text[index]
+            index += 1
             if self._escape is not None:
                 self._feed_escape(char, directory_report if self._observe_escape else None)
                 continue
@@ -395,8 +404,22 @@ class AnsiTerminalTranscript:
                 self._escape = ""
                 self._observe_escape = directory_report is not None
             elif char == "\r":
-                self._full_redraw_hint = True
-                self._set_cursor_column(0)
+                if (
+                    text.startswith("\n", index)
+                    and not self._alternate_screen
+                    and self._normal_cursor_row == len(self._lines)
+                    and (
+                        not self.primary_reflow or len(self._line) <= self._screen_columns
+                        or self._column >= len(self._line)
+                    )
+                ):
+                    # Committing the final wrapped row resets its column. A CRLF
+                    # here doesn't rewrite an existing cell or its style.
+                    self._newline()
+                    index += 1
+                else:
+                    self._full_redraw_hint = True
+                    self._set_cursor_column(0)
             elif char == "\n":
                 self._newline()
             elif char == "\b":
@@ -406,7 +429,19 @@ class AnsiTerminalTranscript:
                 for _ in range(8 - (self._control_column() % 8)):
                     self._write(" ")
             elif char.isprintable():
-                self._write(char)
+                if (
+                    " " <= char <= "~" and not self._alternate_screen
+                    and self._normal_cursor_row == len(self._lines) and self._column == len(self._line)
+                    and (run := _ASCII_RUN.match(text, index - 1)) is not None
+                ):
+                    value = run.group()
+                    self._line.extend(value)
+                    self._styles.extend([self._style] * len(value))
+                    self._column += len(value)
+                    self._primary_rows_cache = None
+                    index = run.end()
+                else:
+                    self._write(char)
         return self.text()
 
     def feed_literal(self, text: str) -> str:
@@ -503,6 +538,15 @@ class AnsiTerminalTranscript:
             return self.text()
         self._ensure_alternate_screen()
         return "\n".join("".join(line) for line in self._alternate_lines)
+
+    def transcript_start_row(self) -> int | None:
+        """Identify the first logical row when the transcript starts at a row boundary."""
+        if self._alternate_screen:
+            return None
+        if not self.primary_reflow:
+            return self._discarded_scrollback_rows
+        first = self._primary_rows()[0]
+        return None if first.start else self._discarded_scrollback_rows + first.source_row
 
     def styled_alternate_rows(self) -> tuple[TerminalScreenRow, ...]:
         """Snapshot the alternate viewport, including blank rows and per-character styles."""
@@ -1584,7 +1628,7 @@ class AnsiTerminalTranscript:
         )
         if self.primary_reflow:
             cells, _ = self._normal_cursor_line()
-            if len(cells) > self._screen_columns:
+            if self._column < len(cells) and len(cells) > self._screen_columns:
                 span = self._current_primary_span()
                 if span.end < len(cells):
                     self._column = span.end
@@ -1616,6 +1660,7 @@ class AnsiTerminalTranscript:
         if overflow > 0:
             del self._lines[:overflow]
             del self._line_styles[:overflow]
+            self._discarded_scrollback_rows += overflow
             top_row, top_column = self._primary_view_start
             self._primary_view_start = (top_row - overflow, top_column) if top_row >= overflow else (0, 0)
             self._normal_cursor_row -= overflow

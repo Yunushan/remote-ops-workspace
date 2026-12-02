@@ -10,7 +10,7 @@ import platform
 import sys
 import tempfile
 import time
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from pathlib import Path
 
 try:
@@ -335,6 +335,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         from PyQt6.QtWidgets import (
             QApplication,
             QComboBox,
+            QDialog,
             QDialogButtonBox,
             QFrame,
             QLabel,
@@ -476,6 +477,19 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         preview_samples=True,
     )
     app.processEvents()
+
+    def approve_fixture_cleanup(operation: Callable[[], object]) -> None:
+        # These processes belong to the fixture. Use the real asynchronous
+        # stop path without an unattended confirmation during cleanup.
+        original_confirmation = window.confirm_stop_processes
+        window.confirm_stop_processes = lambda _title, _count: True
+        try:
+            operation()
+        finally:
+            window.confirm_stop_processes = original_confirmation
+
+    def close_fixture_tab(index: int) -> None:
+        approve_fixture_cleanup(lambda: window.close_tab(index))
 
     def bounds_in(container, widgets) -> tuple[dict[str, int], list[dict[str, int | str]]]:
         container_origin = container.mapTo(window, QPoint(0, 0))
@@ -1273,11 +1287,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "cycle": split_cycle_details,
         },
     )
-    for pane in window.terminal_panes_in(split_wrapper):
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(window.tabs.indexOf(split_wrapper))
+    close_fixture_tab(window.tabs.indexOf(split_wrapper))
     app.processEvents()
 
     window.set_design_preset("termius")
@@ -2126,18 +2136,10 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "pane_count": len(nested_duplicate_panes),
         },
     )
-    for pane in nested_duplicate_panes:
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(nested_duplicate_index)
+    close_fixture_tab(nested_duplicate_index)
     app.processEvents()
-    for pane in nested_panes:
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
     nested_source_index = window.tabs.indexOf(nested_root)
-    window.close_tab(nested_source_index)
+    close_fixture_tab(nested_source_index)
     app.processEvents()
 
     window.set_design_preset("securecrt")
@@ -2700,18 +2702,9 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
                 "rendered_tooltip": literal_duplicate_rendered_tooltip,
             },
         )
-        for pane in literal_duplicate_panes:
-            if pane.is_running():
-                pane.process.kill()
-                pane.process.waitForFinished(1000)
-        window.close_tab(literal_duplicate_index)
+        close_fixture_tab(literal_duplicate_index)
         app.processEvents()
-        literal_tab_panes = window.terminal_panes_in(literal_tab_widget)
-        for pane in literal_tab_panes:
-            if pane.is_running():
-                pane.process.kill()
-                pane.process.waitForFinished(1000)
-        window.close_tab(literal_tab_index)
+        close_fixture_tab(literal_tab_index)
         app.processEvents()
     else:
         record(
@@ -2923,11 +2916,70 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         retained_literal_profile.to_dict() if retained_literal_profile is not None else "missing",
     )
 
-    def inspect_invalid_layout_dialog() -> None:
-        dialog = QApplication.activeModalWidget()
-        if dialog is None:
-            record("layout-dialog-open", False, "no active modal widget")
-            return
+    def drive_layout_dialog(
+        name: str,
+        operation: Callable[[], None],
+        *actions: Callable[[QDialog], None],
+    ) -> None:
+        # The layout workflow can re-execute the same dialog after Save.
+        # Drive that dialog, including the next Show after validation,
+        # instead of assuming the global active modal changes in 50 ms.
+        original_factory = window.create_layout_dialog
+        dialog: QDialog | None = None
+        accepted = False
+        action_index = 0
+        deadline = time.monotonic() + 10
+        timer = QTimer(window)
+        timer.setInterval(10)
+
+        def note_accepted() -> None:
+            nonlocal accepted
+            accepted = True
+
+        def capture_dialog(*args, **kwargs):
+            nonlocal dialog
+            dialog = original_factory(*args, **kwargs)
+            dialog.accepted.connect(note_accepted)
+            return dialog
+
+        def drive_when_ready() -> None:
+            nonlocal action_index
+            if time.monotonic() >= deadline:
+                timer.stop()
+                record(
+                    f"layout-dialog-driver-{name}",
+                    False,
+                    f"dialog did not complete after {action_index}/{len(actions)} actions",
+                )
+                unexpected = QApplication.activeModalWidget()
+                if isinstance(unexpected, QDialog) and unexpected is not dialog:
+                    unexpected.reject()
+                if dialog is not None:
+                    dialog.reject()
+                return
+            if dialog is None or not dialog.isVisible() or action_index == len(actions):
+                return
+            if action_index:
+                error = dialog.findChild(QLabel, "layoutValidationError")
+                if not accepted or error is None or not error.isVisible():
+                    return
+            action = actions[action_index]
+            action_index += 1
+            action(dialog)
+
+        window.create_layout_dialog = capture_dialog
+        timer.timeout.connect(drive_when_ready)
+        timer.start()
+        try:
+            operation()
+            if timer.isActive() and action_index < len(actions):
+                record(f"layout-dialog-driver-{name}", False, "dialog closed before the expected interaction")
+        finally:
+            timer.stop()
+            timer.deleteLater()
+            window.create_layout_dialog = original_factory
+
+    def inspect_invalid_layout_dialog(dialog: QDialog) -> None:
         scroll = dialog.findChild(QScrollArea, "layoutFormScroll")
         buttons = dialog.findChild(QDialogButtonBox, "layoutDialogButtons")
         name = dialog.findChild(QLineEdit, "layoutName")
@@ -2969,20 +3021,15 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         capture("layout-dialog-invalid.png", dialog)
         dialog.reject()
 
-    QTimer.singleShot(50, inspect_invalid_layout_dialog)
-    window.create_layout()
+    drive_layout_dialog("invalid", window.create_layout, inspect_invalid_layout_dialog)
 
-    def save_valid_layout() -> None:
-        dialog = QApplication.activeModalWidget()
-        if dialog is None:
-            return
+    def save_valid_layout(dialog: QDialog) -> None:
         dialog.findChild(QLineEdit, "layoutName").setText("gui-valid-layout")
         dialog.findChild(QPlainTextEdit, "layoutPanes").setPlainText("command:python -V | Version")
         buttons = dialog.findChild(QDialogButtonBox, "layoutDialogButtons")
         buttons.button(QDialogButtonBox.StandardButton.Save).click()
 
-    QTimer.singleShot(50, save_valid_layout)
-    window.create_layout()
+    drive_layout_dialog("valid", window.create_layout, save_valid_layout)
     try:
         valid_layout = window.layout_store.get("gui-valid-layout")
     except KeyError:
@@ -2995,11 +3042,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
 
     duplicate_layout_state: dict[str, object] = {}
 
-    def inspect_duplicate_layout_reopen() -> None:
-        dialog = QApplication.activeModalWidget()
-        if dialog is None:
-            duplicate_layout_state["error"] = "dialog did not reopen"
-            return
+    def inspect_duplicate_layout_reopen(dialog: QDialog) -> None:
         error = dialog.findChild(QLabel, "layoutValidationError")
         name = dialog.findChild(QLineEdit, "layoutName")
         duplicate_layout_state.update(
@@ -3010,19 +3053,9 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         )
         dialog.reject()
 
-    def submit_duplicate_layout() -> None:
-        dialog = QApplication.activeModalWidget()
-        if dialog is None:
-            duplicate_layout_state["error"] = "no first duplicate dialog"
-            return
-        dialog.findChild(QLineEdit, "layoutName").setText("gui-valid-layout")
-        dialog.findChild(QPlainTextEdit, "layoutPanes").setPlainText("command:python -V | Version")
-        QTimer.singleShot(50, inspect_duplicate_layout_reopen)
-        buttons = dialog.findChild(QDialogButtonBox, "layoutDialogButtons")
-        buttons.button(QDialogButtonBox.StandardButton.Save).click()
-
-    QTimer.singleShot(50, submit_duplicate_layout)
-    window.create_layout()
+    drive_layout_dialog(
+        "duplicate", window.create_layout, save_valid_layout, inspect_duplicate_layout_reopen
+    )
     record(
         "layout-duplicate-reopens",
         duplicate_layout_state.get("visible") is True
@@ -3046,16 +3079,12 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     window.refresh_layouts()
     window.layout_select.setCurrentText(sized_layout.name)
 
-    def edit_sized_layout() -> None:
-        dialog = QApplication.activeModalWidget()
-        if dialog is None:
-            return
+    def edit_sized_layout(dialog: QDialog) -> None:
         dialog.findChild(QPlainTextEdit, "layoutDescription").setPlainText("After edit")
         buttons = dialog.findChild(QDialogButtonBox, "layoutDialogButtons")
         buttons.button(QDialogButtonBox.StandardButton.Save).click()
 
-    QTimer.singleShot(50, edit_sized_layout)
-    window.edit_selected_layout()
+    drive_layout_dialog("edit", window.edit_selected_layout, edit_sized_layout)
     retained_layout = window.layout_store.get(sized_layout.name)
     record(
         "layout-edit-retains-compatible-splitter-sizes",
@@ -3277,11 +3306,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "resize_persisted": duplicate_resize_persisted,
         },
     )
-    for pane in window.terminal_panes_in(duplicate_layout_widget):
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(duplicate_layout_index)
+    close_fixture_tab(duplicate_layout_index)
     app.processEvents()
 
     recovery_profile_plan = terminal_plan_for_profile(dispatch_profile)
@@ -3425,13 +3450,10 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
                 "moba_dock_present": window.moba_connected_dock is not None,
             },
         )
-        for _index, widget, pane in recovered_entries:
-            if pane.is_running():
-                pane.process.kill()
-                pane.process.waitForFinished(1000)
+        for _index, widget, _pane in recovered_entries:
             live_index = window.tabs.indexOf(widget)
             if live_index >= 0:
-                window.close_tab(live_index)
+                close_fixture_tab(live_index)
                 app.processEvents()
 
     activated: list[bool] = []
@@ -3635,11 +3657,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "size_proportions_match": duplicate_size_proportions_match,
         },
     )
-    for pane in duplicate_moba_panes:
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(duplicate_tab_index)
+    close_fixture_tab(duplicate_tab_index)
     app.processEvents()
     window.tabs.setCurrentIndex(window.tabs.indexOf(original_moba_panel))
     app.processEvents()
@@ -3744,11 +3762,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             ),
         },
     )
-    for pane in native_duplicate_panes:
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(native_duplicate_index)
+    close_fixture_tab(native_duplicate_index)
     app.processEvents()
     window.tabs.setCurrentIndex(window.tabs.indexOf(original_moba_panel))
     window.set_design_preset("mobaxterm")
@@ -3811,11 +3825,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "pane_commands": [pane.plan.printable() for pane in recovered_moba_panes],
         },
     )
-    for pane in recovered_moba_panes:
-        if pane.is_running():
-            pane.process.kill()
-            pane.process.waitForFinished(1000)
-    window.close_tab(recovered_tab_index)
+    close_fixture_tab(recovered_tab_index)
     app.processEvents()
     window.tabs.setCurrentIndex(window.tabs.indexOf(original_moba_panel))
     app.processEvents()
@@ -4091,7 +4101,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
         if pane.is_running():
             pane.process.kill()
             pane.process.waitForFinished(1000)
-    window.close()
+    approve_fixture_cleanup(window.close)
     app.processEvents()
     return checks, errors
 

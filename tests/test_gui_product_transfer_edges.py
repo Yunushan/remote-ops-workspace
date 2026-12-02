@@ -200,3 +200,89 @@ def test_product_host_action_dispatch_and_generated_icon_edges(
             size=16,
         )
         assert not icon.pixmap(QSize(16, 16)).isNull()
+
+
+def test_termius_connected_terminal_opens_sftp_for_its_own_profile(gui_window, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QToolButton, QTreeWidget
+
+    from remote_ops_workspace.models import Profile
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.set_design_preset("termius")
+    host = Profile("term-host", "ssh", "files.example.invalid")
+    other = Profile("other-host", "ssh", "other.example.invalid")
+    window.store.add(other)
+    window.refresh_profiles()
+    window.select_profile(other.name)
+    window.open_terminal_tab(TerminalPanePlan(host.name, [], "test"), profile=host)
+    app.processEvents()
+
+    connected = window.tabs.currentWidget()
+    assert connected.objectName() == "termiusConnectedTerminal"
+    assert connected.findChild(QTreeWidget, "termiusNativeSftpTable") is None
+    terminal = window.terminal_panes_in(connected)[0]
+    assert terminal.isVisible()
+    assert window.selected_profile_name() == other.name
+    files = connected.findChild(QToolButton, "termiusConnectedFiles")
+    assert files is not None and files.isVisible()
+    assert host.host in files.toolTip()
+    assert files.accessibleName()
+
+    calls = []
+    with monkeypatch.context() as patch:
+        patch.setattr(window, "open_terminal_tab", lambda plan, *, profile: calls.append((plan, profile)))
+        files.click()
+
+    [(plan, supplied_profile)] = calls
+    assert supplied_profile == host
+    assert plan.source == f"sftp:{host.name}"
+    assert any(host.host in arg for arg in plan.command)
+    assert all(other.host not in arg for arg in plan.command)
+
+    window.open_terminal_tab(TerminalPanePlan(plan.title, [], plan.source), profile=host)
+    sftp = window.tabs.currentWidget()
+    assert sftp.findChild(QToolButton, "termiusConnectedFiles") is None
+
+    rdp = Profile("rdp-view", "rdp", "desktop.example.invalid")
+    window.open_terminal_tab(TerminalPanePlan(rdp.name, [], "test"), profile=rdp)
+    assert window.tabs.currentWidget().findChild(QToolButton, "termiusConnectedFiles") is None
+
+    local = window.new_terminal_pane(TerminalPanePlan("Local", [], "shell"), autostart=False)
+    local_panel = window.build_termius_connected_terminal(local)
+    assert local_panel.findChild(QToolButton, "termiusConnectedFiles") is None
+
+
+def test_securecrt_filter_enter_selects_only_a_visible_session(gui_window) -> None:
+    from PyQt6.QtGui import QShortcut
+
+    from remote_ops_workspace.models import Profile
+
+    app, window = gui_window
+    window.store.add(Profile("other", "ssh", "other.example.invalid", group="A/Office"))
+    window.store.add(Profile("target", "ssh", "host.example.invalid", group="B/Cloud"))
+    window.set_design_preset("securecrt")
+    window.refresh_profiles()
+    app.processEvents()
+
+    session_filter = window.securecrt_session_filter
+    assert session_filter.isClearButtonEnabled()
+    assert session_filter.accessibleName()
+    assert "Enter" in session_filter.toolTip()
+    window.select_profile("other")
+    session_filter.setText("target")
+    shortcut = session_filter.findChild(QShortcut, "secureCrtSessionFilterShortcut")
+    assert shortcut is not None and shortcut.key().toString() == "Alt+K"
+    shortcut.activated.emit()
+    assert session_filter.selectedText() == "target"
+    session_filter.returnPressed.emit()
+    assert window.selected_profile_name() == "target"
+    assert window.profile_list.currentItem().parent().isExpanded()
+
+    session_filter.setText("no-matching-session")
+    session_filter.returnPressed.emit()
+    assert window.selected_profile_name() is None
+
+    session_filter.clear()
+    session_filter.returnPressed.emit()
+    assert window.selected_profile_name() == "other"

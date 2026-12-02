@@ -17,11 +17,16 @@ from .terminal import ssh_connection_key
 
 REMOTE_MONITORING_SCRIPT = (
     "LC_ALL=C; export LC_ALL; "
-    "cpu_before=$(awk 'NR==1{print ($2+$3+$4+$5+$6+$7+$8+$9)\"/\"($5+$6)}' /proc/stat 2>/dev/null); "
+    # Keep a slow filesystem probe from consuming the entire SSH refresh.
+    "monitor_df() { "
+    "if command -v timeout >/dev/null 2>&1; then timeout -k 1 1 df \"$@\"; "
+    "else df \"$@\"; fi; "
+    "}; "
+    "cpu_before=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
     "net_before=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
     "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
     "sleep 0.2; "
-    "cpu_after=$(awk 'NR==1{print ($2+$3+$4+$5+$6+$7+$8+$9)\"/\"($5+$6)}' /proc/stat 2>/dev/null); "
+    "cpu_after=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
     "net_after=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
     "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
     "cpu=$(awk -F/ -v before=\"$cpu_before\" -v after=\"$cpu_after\" 'BEGIN{split(before,b,\"/\"); split(after,a,\"/\"); total=a[1]-b[1]; idle=a[2]-b[2]; if(total>0) printf \"%d\", ((total-idle)*100)/total; else print 0}'); "
@@ -29,8 +34,8 @@ REMOTE_MONITORING_SCRIPT = (
     "mem=$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}/MemFree:/{f=$2}/Buffers:/{b=$2}/Cached:/{c=$2}END{if(a==0) a=f+b+c; if(t>0) print int((t-a)/1024)\"/\"int(t/1024); else print \"0/0\"}' "
     "/proc/meminfo 2>/dev/null); "
     "[ -n \"$mem\" ] || mem=0/0; "
-    "disk=$(df -Pk / 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{print int($(NF-3)/1024)\"/\"int($(NF-4)/1024); exit}'); "
-    "[ -n \"$disk\" ] || disk=0/0; "
+    "disk=$(monitor_df -Pk / 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{print int($(NF-3)/1024)\"/\"int($(NF-4)/1024); exit}'); "
+    "[ -n \"$disk\" ] || disk=-; "
     "load=$(awk 'NR==1{print $1}' /proc/loadavg 2>/dev/null); "
     "[ -n \"$load\" ] || load=0; "
     "users=$(who 2>/dev/null | awk 'NF{count++}END{print count+0}'); "
@@ -39,7 +44,9 @@ REMOTE_MONITORING_SCRIPT = (
     "uptime_seconds=$(awk 'NR==1{print int($1)}' /proc/uptime 2>/dev/null); "
     "[ -n \"$uptime_seconds\" ] || uptime_seconds=0; "
     "sessions=$users; "
-    "mounts=$(df -Pk 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{value=$(NF-1); gsub(/%/,\"\",value); printf \"%s:%s%%|\",$NF,value}' | sed 's/|$//'); "
+    # The telemetry bar can display up to eight mount readings.
+    "mounts=$(monitor_df -Pk 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//"
+    "{printf \"%s%s:%s\", seen ? \"|\" : \"\", $NF, $(NF-1); if (++seen == 8) exit}'); "
     "[ -n \"$mounts\" ] || mounts=-; "
     "net_up_mbps=; net_down_mbps=; "
     "if [ -n \"$net_before\" ]; then "
@@ -893,7 +900,7 @@ def build_moba_connected_session_state(
         remote_path=selected_path,
         follow_terminal_folder=follow_terminal_folder,
         file_entries=entries,
-        sftp_list_plan=build_sftp_list_plan(profile, selected_path),
+        sftp_list_plan=build_sftp_list_plan(profile, selected_path, client_format=True),
         follow_folder_plan=build_follow_terminal_folder_plan(profile, selected_path),
         monitoring_plan=build_remote_monitoring_plan(profile),
         monitoring=monitoring,
@@ -1354,7 +1361,7 @@ def moba_telemetry_target_display(state: MobaConnectedSessionState) -> str:
 
 def build_follow_terminal_folder_plan(profile: Profile, terminal_cwd: str) -> SftpBatchPlan:
     _require_ssh_browser_profile(profile)
-    return build_sftp_list_plan(profile, normalise_remote_path(terminal_cwd))
+    return build_sftp_list_plan(profile, normalise_remote_path(terminal_cwd), client_format=True)
 
 
 def build_same_parameters_sftp_plan(profile: Profile) -> LaunchPlan:
@@ -1364,11 +1371,18 @@ def build_same_parameters_sftp_plan(profile: Profile) -> LaunchPlan:
 
 def build_remote_monitoring_plan(profile: Profile) -> RemoteMonitoringPlan:
     _require_ssh_browser_profile(profile)
-    ssh_profile = replace_dataclass(profile, protocol="ssh")
+    ssh_profile = replace_dataclass(
+        profile, protocol="ssh", tunnels=[],
+        options={**profile.options, "x11": "false", "agent_forward": "false", "forward_agent": "false"},
+    )
     plan = build_launch_plan(ssh_profile)
+    # OpenSSH joins command arguments with spaces before invoking the login
+    # shell. Quote the script for that shell, not for the local process.
+    remote_command = f"sh -c {shlex.quote(REMOTE_MONITORING_SCRIPT)}"
     return RemoteMonitoringPlan(
         profile_name=profile.name,
-        command=[*plan.command, "sh", "-lc", REMOTE_MONITORING_SCRIPT],
+        command=[*plan.command[:-1], "-T", "-x", "-a", "-o", "ClearAllForwardings=yes",
+                 "-o", "RemoteCommand=none", plan.command[-1], remote_command],
         notes=[
             "Agentless remote monitoring uses the existing SSH transport.",
             "The command reads portable best-effort procfs, df, process, session, uptime, and filesystem data when available.",
@@ -1708,14 +1722,17 @@ def parse_sftp_ls_output(text: str, *, directory: str | None = None) -> list[Rem
     return rows
 
 
+def strip_monitoring_control_sequences(text: str) -> str:
+    return re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))", "", text)
+
+
 def parse_remote_monitoring_output(text: str) -> RemoteMonitoringSnapshot | None:
     # Background SSH output can contain a login banner, an authentication
     # prompt, or a PTY line wrap before the one machine-readable record.  Only
     # accept a record that starts with the monitor's CPU marker and carries at
     # least one additional metric; this prevents stale prompt text from being
     # published as a live bottom-bar snapshot.
-    clean_text = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))", "", text)
-    lines = clean_text.splitlines()
+    lines = strip_monitoring_control_sequences(text).splitlines()
     cpu_line_indexes = [
         index
         for index, line in enumerate(lines)

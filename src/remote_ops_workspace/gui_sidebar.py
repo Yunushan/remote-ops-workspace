@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from PyQt6.QtCore import QPoint, QSize, Qt
+from PyQt6.QtCore import QPoint, QSignalBlocker, QSize, Qt
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMenu,
     QStackedWidget,
     QToolButton,
@@ -70,6 +71,7 @@ class WindowSidebar:
         def clear_deleted_tab_object_names(widget: QWidget) -> None: ...
         def create_profile(self) -> None: ...
         def current_design_id(self) -> str: ...
+        def filter_profile_tree(self, text: str) -> None: ...
         def filter_profile_tree_names(self, allowed_names: set[str] | None) -> None: ...
         @staticmethod
         def moba_connected_state_in_widget(widget: QWidget | None) -> MobaConnectedSessionState | None: ...
@@ -297,6 +299,18 @@ class WindowSidebar:
         self.moba_left_stack.addWidget(self.profile_list)
         body_layout.addWidget(self.moba_left_stack, 1)
         layout.addWidget(body, 1)
+        self.mremoteng_sidebar_filter: QLineEdit | None = None
+        if not cast(QWidget, self).property("guiPreviewSamples"):
+            search = QLineEdit()
+            search.setObjectName("mRemoteNgDocumentFilter")
+            search.setPlaceholderText("Search connections")
+            search.setToolTip("Search saved connections by name, server, group, or protocol")
+            search.setClearButtonEnabled(True)
+            search.hide()
+            search.textChanged.connect(self.filter_profile_tree)
+            self.mremoteng_sidebar_filter = search
+            self.mremoteng_document_filter = search
+            layout.addWidget(search)
         self.mremoteng_left_property_grid_panel = self.build_mremoteng_config_dock()
         self.mremoteng_left_property_grid_panel.setProperty(
             "mRemoteNgLeftDockView",
@@ -332,6 +346,13 @@ class WindowSidebar:
         self.left_panel_header.setVisible(not is_moba)
         self.securecrt_session_manager_chrome.setVisible(preset.id == "securecrt")
         self.termius_hosts_chrome.setVisible(preset.id == "termius")
+        search = self.mremoteng_sidebar_filter
+        if search is not None:
+            active = preset.id == "mremoteng"
+            search.setVisible(active)
+            if not active:
+                with QSignalBlocker(search):
+                    search.clear()
 
     def set_moba_rail_active(self, active: str) -> None:
         for button in getattr(self, "moba_rail_buttons", []):

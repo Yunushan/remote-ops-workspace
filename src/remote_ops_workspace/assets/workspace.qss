@@ -226,9 +226,30 @@ QToolButton#mobaRibbonButton {
   font-size: 10px;
   font-weight: 500;
 }
-QToolButton#mobaRibbonButton:hover {
+QToolButton#mobaRibbonButton:enabled:hover,
+QToolButton#mobaRibbonButton:focus {
   background: ${control};
   border-color: ${control_border};
+}
+QToolButton#mobaRibbonButton:enabled:pressed {
+  background: ${sidebar_selected};
+  color: ${sidebar_selected_text};
+  border-color: ${terminal_accent};
+}
+QMenu#mobaSplitMenu, QMenu#mobaViewMenu {
+  background: ${pane};
+  color: ${control_text};
+  border: 1px solid ${control_border};
+  padding: 4px;
+}
+QMenu#mobaSplitMenu::item, QMenu#mobaViewMenu::item {
+  padding: 4px 22px 4px 10px;
+  border: 1px solid transparent;
+}
+QMenu#mobaSplitMenu::item:selected, QMenu#mobaViewMenu::item:selected {
+  background: ${sidebar_selected};
+  color: ${sidebar_selected_text};
+  border-color: ${terminal_accent};
 }
 QToolButton#mobaXServerAction {
   background: transparent;
@@ -647,7 +668,7 @@ QLabel#secureCrtSessionManagerTitle {
 }
 QLineEdit#secureCrtSessionFilter {
   background: ${terminal};
-  border: 1px solid ${primary};
+  border: 1px solid ${control_border};
   color: ${control_text};
   padding: 3px 5px;
 }
@@ -657,7 +678,9 @@ QToolButton#secureCrtSessionManagerAction {
   color: ${control_text};
   padding: 3px 6px;
 }
-QToolButton#secureCrtSessionManagerAction:hover {
+QToolButton#secureCrtSessionManagerAction:enabled:hover,
+QToolButton#secureCrtSessionManagerAction:focus,
+QLineEdit#secureCrtSessionFilter:focus {
   border-color: ${primary};
 }
 QToolButton#secureCrtSessionManagerAction[secureCrtSessionRouteActive="true"] {
@@ -707,6 +730,37 @@ QLineEdit#remminaProfileFilter {
   border: 1px solid ${control_border};
   color: ${control_text};
   padding: 3px 5px;
+}
+QToolButton#remminaNewProfile,
+QToolButton#remminaSearchProfiles,
+QToolButton#termiusConnectedFiles {
+  background: ${control};
+  border: 1px solid ${control_border};
+  border-radius: 4px;
+  color: ${control_text};
+  padding: 3px 7px;
+}
+QToolButton#remminaNewProfile:enabled:hover, QToolButton#remminaNewProfile:focus,
+QToolButton#remminaSearchProfiles:enabled:hover, QToolButton#remminaSearchProfiles:focus,
+QToolButton#termiusConnectedFiles:enabled:hover, QToolButton#termiusConnectedFiles:focus {
+  background: ${pane};
+  border-color: ${primary};
+}
+QLineEdit#remminaProfileFilter:focus {
+  border-color: ${primary};
+}
+QLabel#mRemoteNgConfigPropertyHelp {
+  background: ${pane};
+  border-top: 1px solid ${pane_border};
+  color: ${control_text};
+  padding: 4px 6px;
+}
+QTreeWidget#mRemoteNgConnectionProperties::item:hover:!selected {
+  background: ${control};
+}
+QTabWidget#remminaProfileEditorTabs QTabBar::tab:enabled:hover:!selected {
+  background: ${control};
+  color: ${control_text};
 }
 QLabel#remminaProfileListTitle {
   color: ${control_text};
@@ -897,7 +951,8 @@ QToolButton#mobaSftpAction {
   border-radius: 0;
   padding: 2px;
 }
-QToolButton#mobaSftpAction:hover {
+QToolButton#mobaSftpAction:enabled:hover,
+QToolButton#mobaSftpAction:focus {
   border-color: ${terminal_accent};
   background: ${pane};
 }
@@ -943,6 +998,9 @@ QTreeWidget#mobaSftpFileTable {
 }
 QTreeWidget#mobaSftpFileTable::item {
   padding: 2px 4px;
+}
+QTreeWidget#mobaSftpFileTable::item:hover {
+  background: ${control};
 }
 QTreeWidget#mobaSftpFileTable::item:selected {
   background: ${sidebar_selected};

@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QTabWidget,
     QTextEdit,
     QToolButton,
     QTreeWidget,
@@ -89,7 +90,14 @@ class ScreenBoundedDialog(QDialog):
 
 
 class ProfileDialog(ScreenBoundedDialog):
-    def __init__(self, profile: Profile | None = None, parent: QWidget | None = None, *, services: DialogServices) -> None:
+    def __init__(
+        self,
+        profile: Profile | None = None,
+        parent: QWidget | None = None,
+        *,
+        services: DialogServices,
+        tabbed: bool = False,
+    ) -> None:
         super().__init__(parent, services=services)
         self.setObjectName("workflowDialog")
         self.setWindowTitle("Profile")
@@ -104,6 +112,8 @@ class ProfileDialog(ScreenBoundedDialog):
         data = profile_to_editor_data(profile)
         self.fields: dict[str, QLineEdit | QComboBox | QPlainTextEdit] = {}
         self._validated_profile: Profile | None = None
+        self.profile_tabs: QTabWidget | None = None
+        self.profile_tab_indices: dict[str, int] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -115,6 +125,7 @@ class ProfileDialog(ScreenBoundedDialog):
         )
         subtitle.setObjectName("workflowSubtitle")
         subtitle.setWordWrap(True)
+        subtitle.setVisible(not tabbed)
         root.addWidget(title)
         root.addWidget(subtitle)
 
@@ -130,6 +141,25 @@ class ProfileDialog(ScreenBoundedDialog):
         form.setSpacing(8)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        field_forms: dict[str, QFormLayout] = {}
+        if tabbed:
+            self.profile_tabs = QTabWidget(form_body)
+            self.profile_tabs.setObjectName("remminaProfileEditorTabs")
+            for section, keys in (
+                ("Basic", ("host", "port", "username", "protocol_defaults")),
+                ("Advanced", ("identity_file", "credential_ref", "options")),
+                ("Behavior", ("path", "url", "command")),
+                ("SSH Tunnel", ("tunnels",)),
+                ("Notes", ("description",)),
+            ):
+                page = QWidget()
+                page_form = QFormLayout(page)
+                page_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+                page_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+                index = self.profile_tabs.addTab(page, section)
+                for key in keys:
+                    field_forms[key] = page_form
+                    self.profile_tab_indices[key] = index
 
         for key, label in [
             ("name", "Name"),
@@ -172,7 +202,7 @@ class ProfileDialog(ScreenBoundedDialog):
                 widget = QLineEdit(data[key])
             widget.setObjectName(f"profile{key.title().replace('_', '')}")
             self.fields[key] = widget
-            form.addRow(label, widget)
+            field_forms.get(key, form).addRow(label, widget)
 
         self.preset_button = QPushButton("Apply protocol defaults")
         self.preset_button.setObjectName("profileProtocolDefaults")
@@ -190,28 +220,31 @@ class ProfileDialog(ScreenBoundedDialog):
         preset_layout.setSpacing(10)
         preset_layout.addWidget(self.preset_button)
         preset_layout.addWidget(self.preset_note, 1)
-        form.addRow(preset_row)
+        field_forms.get("protocol_defaults", form).addRow(preset_row)
 
         description = QPlainTextEdit()
         description.setPlainText(data["description"])
         description.setMaximumBlockCount(200)
         self.configure_multiline_editor(description, "profileDescription")
         self.fields["description"] = description
-        form.addRow("Description", description)
+        field_forms.get("description", form).addRow("Description", description)
 
         options = QPlainTextEdit()
         options.setPlainText(data["options"])
         options.setPlaceholderText("key=value")
         self.configure_multiline_editor(options, "profileOptions")
         self.fields["options"] = options
-        form.addRow("Options", options)
+        field_forms.get("options", form).addRow("Options", options)
 
         tunnels = QPlainTextEdit()
         tunnels.setPlainText(data["tunnels"])
         tunnels.setPlaceholderText("dynamic:1080\nlocal:15432:127.0.0.1:5432")
         self.configure_multiline_editor(tunnels, "profileTunnels")
         self.fields["tunnels"] = tunnels
-        form.addRow("Tunnels", tunnels)
+        field_forms.get("tunnels", form).addRow("Tunnels", tunnels)
+
+        if self.profile_tabs is not None:
+            form.addRow(self.profile_tabs)
 
         self.form_scroll.setWidget(form_body)
         root.addWidget(self.form_scroll, 1)
@@ -281,6 +314,8 @@ class ProfileDialog(ScreenBoundedDialog):
         )
         widget = self.fields.get(field_key)
         if isinstance(widget, QWidget):
+            if self.profile_tabs is not None:
+                self.profile_tabs.setCurrentIndex(self.profile_tab_indices.get(field_key, 0))
             self.form_scroll.ensureWidgetVisible(widget)
             widget.setFocus()
 

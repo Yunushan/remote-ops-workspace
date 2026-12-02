@@ -60,6 +60,7 @@ class WindowInteractionStates:
 
         focus_widgets = self.focus_interaction_widgets()
         focus_widget_ids: set[int] = set()
+        preview = bool(cast(QWidget, self).property("guiPreviewSamples"))
         for key, widget in focus_widgets.items():
             widget_id = id(widget)
             if widget_id in focus_widget_ids:
@@ -71,7 +72,7 @@ class WindowInteractionStates:
                 widget.setProperty("interactionBaseTooltip", base_tooltip)
             widget.setToolTip(base_tooltip)
             self.set_interaction_state(widget, "focused" if key == state.focused_control else "normal")
-            if key == state.focused_control:
+            if preview and key == state.focused_control:
                 widget.setToolTip(_safe_tooltip_html(f"{preset.label}: {state.status_note}"))
         self.set_interaction_state(
             self.moba_quick_connect_chrome,

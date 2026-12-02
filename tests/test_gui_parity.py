@@ -1830,7 +1830,8 @@ def test_mobaxterm_connected_chrome_uses_shared_target_and_telemetry_state() -> 
     assert "telemetry_icon_pixmap" in terminal_panel_source
     assert "mobaTelemetryIconRender" in terminal_panel_source
     assert "mobaTelemetryCellWidth" in connected_source
-    assert "mobaTelemetryKey" in connected_source
+    assert "panel.telemetry_cell_frames.get(cell.key)" in connected_source
+    assert "mobaTelemetryKey" in terminal_panel_source
     assert "EXPECTED_MOBA_TELEMETRY_CELL_KEYS" in live_checker_source
     assert "EXPECTED_MOBA_TELEMETRY_CELL_GEOMETRY" in live_checker_source
     assert "expected_moba_telemetry_cells" in live_checker_source

@@ -47,7 +47,7 @@ def test_main_window_retains_the_process_qapplication(gui_window) -> None:
 
 def test_product_reference_surfaces_keep_live_terminal_and_sftp_routes(gui_window) -> None:
     """Exercise the product-document wrappers used by the live render gate."""
-    from PyQt6.QtWidgets import QTreeWidget, QWidget
+    from PyQt6.QtWidgets import QToolButton, QTreeWidget, QWidget
 
     from remote_ops_workspace.gui_designs import gui_design_preset_reference_tab_route
     from remote_ops_workspace.terminal import TerminalPanePlan
@@ -75,8 +75,14 @@ def test_product_reference_surfaces_keep_live_terminal_and_sftp_routes(gui_windo
         pane = surface.findChild(QWidget, "terminalPane")
         assert pane is not None
         assert pane.property("productReferenceTerminalChrome") == "connected-document"
+        if preset_id == "securecrt":
+            assert "Session Manager focus" in window.securecrt_session_filter.toolTip()
         if preset_id == "termius":
-            table = surface.findChild(QTreeWidget, "termiusNativeSftpTable")
+            assert not pane.isHidden()
+            assert surface.findChild(QTreeWidget, "termiusNativeSftpTable") is None
+            assert surface.findChild(QToolButton, "termiusConnectedFiles") is not None
+            preview = window.build_termius_native_sftp_surface()
+            table = preview.findChild(QTreeWidget, "termiusNativeSftpTable")
             assert table is not None
             item = table.topLevelItem(1)
             assert item is not None
@@ -2181,7 +2187,7 @@ def test_moba_monitoring_forces_trusted_noninteractive_ssh_without_mutating_plan
         b"Permission denied (publickey,keyboard-interactive,password).\r\n"
     )
     dock.handle_remote_monitoring_finished(255, QProcess.ExitStatus.NormalExit)
-    assert "password-only SSH cannot run background monitoring" in dock.property(
+    assert "Check the background password" in dock.property(
         "mobaRemoteMonitoringRuntimeMessage"
     )
 

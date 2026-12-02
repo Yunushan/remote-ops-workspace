@@ -631,7 +631,8 @@ def create_moba_connected_classes(
             self.apply_connected_smartcard_selection_properties(path)
             self.apply_connected_text_editor_route_properties(path)
             path.setFixedHeight(density.path_height)
-            path.setToolTip(_safe_tooltip_html(self.state.follow_folder_plan.printable_batch()))
+            path.setAccessibleName("Remote folder")
+            path.setToolTip("Enter a remote folder path and press Enter to open it")
             path.returnPressed.connect(self.handle_moba_sftp_path_entered)
             self.path = path
             layout.addSpacing(density.path_gap)
@@ -639,6 +640,7 @@ def create_moba_connected_classes(
 
             self.file_table = QTreeWidget()
             self.file_table.setObjectName("mobaSftpFileTable")
+            self.file_table.setMouseTracking(True)
             self.file_table.setColumnCount(len(chrome.columns))
             self.file_table.setHeaderLabels([column.label for column in chrome.columns])
             self.file_table.setProperty("mobaSftpColumnKeys", [column.key for column in chrome.columns])
@@ -1732,35 +1734,37 @@ def create_moba_connected_classes(
             label = getattr(self, "monitoring_status_label", None)
             if label is not None:
                 label.setText(message)
-                label.setProperty("state", state)
                 label.setToolTip(_safe_tooltip_html(message))
-                label_style = _widget_style(label)
-                label_style.unpolish(label)
-                label_style.polish(label)
-                label.update()
+                if label.property("state") != state:
+                    label.setProperty("state", state)
+                    label_style = _widget_style(label)
+                    label_style.unpolish(label)
+                    label_style.polish(label)
+                    label.update()
             control = self.monitoring_control_widgets.get("remote-monitoring")
             if control is not None:
-                control.setProperty("state", state)
                 control.setProperty("mobaMonitoringStatusBadgeState", state)
                 control.setProperty("mobaMonitoringStatusBadgeMessage", message)
                 control.setToolTip(self._background_ssh_tooltip(message))
                 control.setAccessibleDescription(message)
-                status_icon = {
-                    "starting": QStyle.StandardPixmap.SP_BrowserReload,
-                    "refreshing": QStyle.StandardPixmap.SP_BrowserReload,
-                    "live": QStyle.StandardPixmap.SP_DialogApplyButton,
-                    "error": QStyle.StandardPixmap.SP_MessageBoxWarning,
-                    "auth-required": QStyle.StandardPixmap.SP_MessageBoxWarning,
-                }.get(state)
-                control.setIcon(
-                    _widget_style(self).standardIcon(status_icon)
-                    if status_icon is not None
-                    else self.monitoring_control_icon("monitor")
-                )
-                control_style = _widget_style(control)
-                control_style.unpolish(control)
-                control_style.polish(control)
-                control.update()
+                if control.property("state") != state:
+                    control.setProperty("state", state)
+                    status_icon = {
+                        "starting": QStyle.StandardPixmap.SP_BrowserReload,
+                        "refreshing": QStyle.StandardPixmap.SP_BrowserReload,
+                        "live": QStyle.StandardPixmap.SP_DialogApplyButton,
+                        "error": QStyle.StandardPixmap.SP_MessageBoxWarning,
+                        "auth-required": QStyle.StandardPixmap.SP_MessageBoxWarning,
+                    }.get(state)
+                    control.setIcon(
+                        _widget_style(self).standardIcon(status_icon)
+                        if status_icon is not None
+                        else self.monitoring_control_icon("monitor")
+                    )
+                    control_style = _widget_style(control)
+                    control_style.unpolish(control)
+                    control_style.polish(control)
+                    control.update()
             panel = getattr(self, "remote_monitoring_panel", None)
             for widget in (self, panel):
                 if widget is not None:
@@ -1867,34 +1871,13 @@ def create_moba_connected_classes(
             telemetry_bar.setProperty("mobaTelemetryDataSource", "live-ssh")
             telemetry_bar.setProperty("mobaTelemetryLive", True)
             for cell in cells:
-                frame = next(
-                    (
-                        candidate
-                        for candidate in telemetry_bar.findChildren(
-                            QFrame,
-                            "mobaTelemetryCell",
-                        )
-                        if candidate.property("mobaTelemetryKey") == cell.key
-                    ),
-                    None,
-                )
-                if frame is None:
+                frame = panel.telemetry_cell_frames.get(cell.key)
+                if frame is None or frame.property("mobaTelemetryDisplayText") == cell.display_text:
                     continue
                 frame.setProperty("mobaTelemetryDisplayText", cell.display_text)
-                frame.setToolTip(
-                    _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
-                )
-                label = next(
-                    (
-                        candidate
-                        for candidate in frame.findChildren(
-                            QLabel,
-                            "mobaTelemetryItem",
-                        )
-                        if candidate.property("mobaTelemetryKey") == cell.key
-                    ),
-                    None,
-                )
+                tooltip = _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
+                frame.setToolTip(tooltip)
+                label = frame.findChild(QLabel, "mobaTelemetryItem")
                 if label is not None:
                     rendered_text = MobaConnectedSessionPanel.telemetry_label_text(
                         label,
@@ -1911,12 +1894,7 @@ def create_moba_connected_classes(
                         "mobaTelemetryRenderedText",
                         rendered_text,
                     )
-                    label.setToolTip(
-                        _safe_tooltip_html(f"{cell.label}: {cell.display_text}")
-                    )
-                    label.updateGeometry()
-                frame.updateGeometry()
-            telemetry_bar.updateGeometry()
+                    label.setToolTip(tooltip)
 
         def apply_live_remote_monitoring_snapshot(self, snapshot) -> bool:
             if not self.monitoring_surface_is_current():
@@ -2087,12 +2065,6 @@ def create_moba_connected_classes(
                 widget.setProperty("mobaSftpFollowRouteEnabled", bool(checked))
                 widget.setProperty("mobaSftpTerminalFolderRouteEnabled", bool(checked))
                 widget.setProperty("mobaSftpRoutedRowsEnabled", bool(checked))
-            if hasattr(self, "path"):
-                self.path.setToolTip(
-                    _safe_tooltip_html(
-                        follow_plan if checked else "Follow terminal folder is disabled"
-                    )
-                )
             # Listings for the selected path still need to finish when follow is off.
             if checked and not self.follow_reported_terminal_directory():
                 self.request_sftp_refresh(reason="follow-enabled")
@@ -2142,7 +2114,7 @@ def create_moba_connected_classes(
                 )
                 return
             try:
-                plan = build_sftp_list_plan(profile, request_path)
+                plan = build_sftp_list_plan(profile, request_path, client_format=True)
             except (LauncherError, ValueError) as exc:
                 self.set_sftp_runtime_status(
                     f"SFTP refresh unavailable: {exc}",
@@ -2510,7 +2482,7 @@ def create_moba_connected_classes(
                 if normalized != self.active_remote_path:
                     profile = self.profile_for_sftp_action()
                     if profile is not None:
-                        plan = build_sftp_list_plan(profile, normalized)
+                        plan = build_sftp_list_plan(profile, normalized, client_format=True)
                         self.remember_sftp_location(normalized, (), plan)
             except (LauncherError, ValueError) as exc:
                 self.path.setText(self.active_remote_path)

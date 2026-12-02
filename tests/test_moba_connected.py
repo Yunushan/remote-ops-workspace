@@ -1,3 +1,10 @@
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from remote_ops_workspace.moba_connected import (
@@ -59,8 +66,8 @@ def test_connected_session_state_tracks_browser_follow_monitoring_and_banner() -
     assert state.remote_path == "/var/log"
     assert state.follow_terminal_folder is True
     assert [entry.name for entry in state.file_entries] == ["app.log", "nginx"]
-    assert state.sftp_list_plan.batch_commands == ["ls -la /var/log"]
-    assert state.follow_folder_plan.batch_commands == ["ls -la /var/log"]
+    assert state.sftp_list_plan.batch_commands == ["ls -lan /var/log"]
+    assert state.follow_folder_plan.batch_commands == ["ls -lan /var/log"]
     assert state.monitoring.cpu_percent == 12
     assert state.monitoring.connection_count == 2
     assert state.monitoring.process_count == 158
@@ -315,7 +322,7 @@ def test_sftp_terminal_folder_route_ties_terminal_checkbox_path_and_rows() -> No
     assert route.parent_row_label == ".."
     assert route.selected_row_kind == "parent-dir"
     assert route.remote_path == "/var/log"
-    assert route.list_command == "ls -la /var/log"
+    assert route.list_command == "ls -lan /var/log"
     assert route.follow_enabled is True
     assert route.path_property == "mobaSftpTerminalFolderRoutePath"
     assert route.plan_property == "mobaSftpTerminalFolderRoutePlan"
@@ -441,7 +448,7 @@ def test_terminal_transcript_uses_generic_connected_state_without_user_samples()
 
 
 def test_remote_monitoring_plan_uses_existing_ssh_transport_even_for_sftp_profiles() -> None:
-    profile = ssh_profile(protocol="sftp", port=2222)
+    profile = ssh_profile(protocol="sftp", port=2222, options={"x11": "true", "forward_agent": "true"})
 
     plan = build_remote_monitoring_plan(profile)
 
@@ -449,9 +456,15 @@ def test_remote_monitoring_plan_uses_existing_ssh_transport_even_for_sftp_profil
     assert "ssh" in plan.command[0].lower()
     assert "-p" in plan.command
     assert "2222" in plan.command
-    assert "sh" in plan.command
-    assert "-lc" in plan.command
-    assert REMOTE_MONITORING_SCRIPT in plan.command
+    assert plan.command[-2] == "operator@example.internal"
+    assert shlex.split(plan.command[-1]) == ["sh", "-c", REMOTE_MONITORING_SCRIPT]
+    assert "-T" in plan.command
+    assert "-x" in plan.command
+    assert "-a" in plan.command
+    assert "ClearAllForwardings=yes" in plan.command
+    assert "RemoteCommand=none" in plan.command
+    assert "-X" not in plan.command
+    assert "-A" not in plan.command
     assert any("existing SSH transport" in note for note in plan.notes)
 
 
@@ -461,6 +474,41 @@ def test_remote_monitoring_script_samples_network_throughput_without_fabricating
     assert "net_down_mbps" in REMOTE_MONITORING_SCRIPT
     assert "sleep 0.2" in REMOTE_MONITORING_SCRIPT
     assert "net_up_mbps=; net_down_mbps=;" in REMOTE_MONITORING_SCRIPT
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")
+@pytest.mark.parametrize("root_stalled", [False, True])
+def test_remote_monitoring_survives_a_stalled_mount_scan(tmp_path: Path, root_stalled: bool) -> None:
+    df = tmp_path / "df"
+    stalled_argument_count = 2 if root_stalled else 1
+    df.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$#" = {stalled_argument_count} ]; then exec sleep 15; fi\n'
+        "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n"
+        "/dev/root 2097152 1048576 1048576 50%% /\\n'\n",
+        encoding="utf-8",
+    )
+    df.chmod(0o700)
+    result = subprocess.run(  # nosec B603 B607 - local test exercises the agentless shell probe
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.cpu_percent is not None
+    assert snapshot.memory_total_gb is not None
+    if root_stalled:
+        assert snapshot.disk_used_gb is None
+        assert snapshot.disk_total_gb is None
+        assert snapshot.filesystem_usage == (("/", 50),)
+    else:
+        assert snapshot.disk_used_gb == 1.0
+        assert snapshot.disk_total_gb == 2.0
+        assert snapshot.filesystem_usage == ()
 
 
 def test_terminal_directory_file_uri_accepts_only_same_host_literal_paths() -> None:
@@ -483,7 +531,7 @@ def test_terminal_directory_file_uri_accepts_only_same_host_literal_paths() -> N
 def test_follow_terminal_folder_plan_normalises_remote_paths() -> None:
     plan = build_follow_terminal_folder_plan(ssh_profile(), "var/www")
 
-    assert plan.batch_commands == ["ls -la /var/www"]
+    assert plan.batch_commands == ["ls -lan /var/www"]
     assert normalise_remote_path("var/www") == "/var/www"
 
 

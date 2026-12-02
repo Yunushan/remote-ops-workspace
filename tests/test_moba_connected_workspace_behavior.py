@@ -56,6 +56,38 @@ def _open_connected_panel(gui_window):
     return app, window, panel, dock
 
 
+def test_moba_ribbon_dropdowns_expose_terminal_and_sidebar_actions(gui_window, monkeypatch):
+    from PyQt6.QtWidgets import QToolButton
+
+    _app, window = gui_window
+    calls = []
+    monkeypatch.setattr(window, "open_local_terminal_tab", lambda: calls.append("single"))
+    monkeypatch.setattr(window, "add_split", lambda direction: calls.append(direction))
+    monkeypatch.setattr(window, "open_terminal_grid", lambda *, quad: calls.append(("grid", quad)))
+    monkeypatch.setattr(window, "toggle_moba_session_panel", lambda: calls.append("toggle"))
+    monkeypatch.setattr(window, "show_moba_sessions_rail", lambda: calls.append("sessions"))
+    monkeypatch.setattr(window, "show_moba_sftp_rail", lambda: calls.append("files"))
+    buttons = window.build_moba_ribbon_buttons()
+    by_key = {button.property("mobaIconKey"): button for button in buttons}
+    try:
+        for key, labels in (
+            ("split", ["Open one terminal", "Split side by side", "Split top and bottom", "Open a 2 × 2 terminal grid"]),
+            ("view", ["Toggle sidebar", "Saved sessions", "Connected files"]),
+        ):
+            button = by_key[key]
+            assert button.popupMode() == QToolButton.ToolButtonPopupMode.MenuButtonPopup
+            menu = button.menu()
+            assert menu is not None and menu.toolTipsVisible()
+            assert [item.text() for item in menu.actions()] == labels
+            for item in menu.actions():
+                assert item.toolTip() != item.text()
+                item.trigger()
+        assert calls == ["single", "horizontal", "vertical", ("grid", True), "toggle", "sessions", "files"]
+    finally:
+        for button in buttons:
+            button.deleteLater()
+
+
 def test_moba_connected_terminal_uses_truthful_scrollable_preamble_and_pty_input(
     gui_window,
 ) -> None:

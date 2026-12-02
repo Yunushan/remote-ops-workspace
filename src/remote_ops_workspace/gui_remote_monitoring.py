@@ -13,12 +13,16 @@ from .moba_connected import (
     MobaConnectedSessionState,
     RemoteMonitoringSnapshot,
     parse_remote_monitoring_output,
+    strip_monitoring_control_sequences,
 )
 from .terminal import (
     openssh_command_with_overrides,
     openssh_command_without_windows_connection_sharing,
     ssh_command_with_control_path,
 )
+
+MONITORING_TIMEOUT_MS = 10_000
+MONITORING_OUTPUT_LIMIT = 64 * 1024
 
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QFrame as _MonitoringHost
@@ -63,6 +67,10 @@ class RemoteMonitoringRuntime(_MonitoringHost):
         self.monitoring_refresh_timer.timeout.connect(
             self.request_remote_monitoring_refresh
         )
+        self.monitoring_timeout_timer = QTimer(self)
+        self.monitoring_timeout_timer.setSingleShot(True)
+        self.monitoring_timeout_timer.setInterval(MONITORING_TIMEOUT_MS)
+        self.monitoring_timeout_timer.timeout.connect(self.handle_remote_monitoring_timeout)
         # Monitoring is periodic and must never open a visible interactive
         # prompt. Reusing the active SSH control path or configured key/
         # agent remains non-interactive; a session-only password may use
@@ -112,6 +120,7 @@ class RemoteMonitoringRuntime(_MonitoringHost):
         )
 
     def _invalidate_monitoring_request(self) -> None:
+        self.monitoring_timeout_timer.stop()
         self.monitoring_generation += 1
         self.monitoring_active_generation = 0
         self._monitoring_manual_request = False
@@ -211,7 +220,6 @@ class RemoteMonitoringRuntime(_MonitoringHost):
             finally:
                 self.setProperty("mobaBackgroundSshApplyingAuthGate", False)
             return
-        self._monitoring_manual_request = manual_request and not control.isChecked()
         count = int(
             self.property("mobaRemoteMonitoringRefreshRequestCount") or 0
         ) + 1
@@ -239,29 +247,43 @@ class RemoteMonitoringRuntime(_MonitoringHost):
             )
             return
         self.monitoring_output_buffer.clear()
+        self._monitoring_manual_request = manual_request and not control.isChecked()
         self.monitoring_generation += 1
         self.monitoring_active_generation = self.monitoring_generation
         self._background_auth_prompt_buffers["monitoring"].clear()
         self._background_auth_prompt_complete["monitoring"] = False
-        self.set_remote_monitoring_status(
-            "Refreshing live telemetry…",
-            state="refreshing",
-        )
+        if manual_request or self.property("mobaRemoteMonitoringRuntimeState") != "live":
+            self.set_remote_monitoring_status("Refreshing live telemetry…", state="refreshing")
         self.monitoring_process.setProgram(command[0])
         self.monitoring_process.setArguments(command[1:])
+        self.monitoring_timeout_timer.start()
         self.monitoring_process.start()
 
     def read_remote_monitoring_output(self) -> None:
         payload = bytes(self.monitoring_process.readAllStandardOutput())
-        self._submit_background_password_if_prompt("monitoring", payload)
-        self.monitoring_output_buffer.extend(payload)
+        self._submit_background_password_if_prompt("monitoring", payload[-1024:])
+        self.monitoring_output_buffer.extend(payload[-MONITORING_OUTPUT_LIMIT:])
+        del self.monitoring_output_buffer[:-MONITORING_OUTPUT_LIMIT]
+
+    def handle_remote_monitoring_timeout(self) -> None:
+        if not self.remote_monitoring_request_is_current():
+            return
+        self._invalidate_monitoring_request()
+        if self.monitoring_process.state() != QProcess.ProcessState.NotRunning:
+            self.monitoring_process.kill()
+        message = "Monitoring timed out while waiting for remote data"
+        self.setProperty("mobaRemoteMonitoringLastError", message)
+        self.set_remote_monitoring_status(message, state="error")
 
     def handle_remote_monitoring_error(self, error) -> None:
+        self.monitoring_timeout_timer.stop()
         request_is_current = self.remote_monitoring_request_is_current()
         self.monitoring_active_generation = 0
         self._monitoring_manual_request = False
         if not request_is_current:
             return
+        if self.monitoring_process.state() != QProcess.ProcessState.NotRunning:
+            self.monitoring_process.kill()
         self.set_remote_monitoring_status(
             f"Monitoring error: {error.name}",
             state="error",
@@ -274,6 +296,7 @@ class RemoteMonitoringRuntime(_MonitoringHost):
         exit_code: int,
         _exit_status: QProcess.ExitStatus,
     ) -> None:
+        self.monitoring_timeout_timer.stop()
         request_is_current = self.remote_monitoring_request_is_current()
         self.read_remote_monitoring_output()
         output = self.monitoring_output_buffer.decode(errors="replace")
@@ -283,14 +306,15 @@ class RemoteMonitoringRuntime(_MonitoringHost):
             return
         snapshot = parse_remote_monitoring_output(output) if exit_code == 0 else None
         if snapshot is None:
+            clean_output = strip_monitoring_control_sequences(output)
             detail = next(
-                (line.strip() for line in reversed(output.splitlines()) if line.strip()),
+                (line.strip() for line in reversed(clean_output.splitlines()) if line.strip()),
                 f"exit {exit_code}",
             )
             if "permission denied" in detail.lower() and "password" in detail.lower():
                 detail = (
-                    "password-only SSH cannot run background monitoring; "
-                    "configure key or agent authentication"
+                    "SSH authentication failed. Check the background password "
+                    "or use a configured key or agent."
                 )
             elif "host key verification failed" in detail.lower():
                 detail = (

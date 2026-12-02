@@ -481,6 +481,16 @@ def create_connected_terminal_class(services: ConnectedGuiServices) -> type[Conn
                 return None
             return dock
 
+        def refresh_live_telemetry(self) -> None:
+            dock = self.active_moba_sftp_dock()
+            if dock is None or dock.state.ssh_connection_key != self.state.ssh_connection_key:
+                return
+            control = dock.monitoring_control_widgets.get("remote-monitoring")
+            if control is None or control.isChecked():
+                dock.request_remote_monitoring_refresh(allow_prompt=True)
+            elif dock.ensure_background_authentication_for_request(allow_prompt=True):
+                control.setChecked(True)
+
         def dispatch_moba_workspace_action(self, handler_name: str) -> None:
             handler = getattr(self.window(), handler_name, None)
             if callable(handler):
@@ -1040,6 +1050,14 @@ def create_connected_terminal_class(services: ConnectedGuiServices) -> type[Conn
                 cell_layout.addWidget(label, 1)
                 layout.addWidget(cell_frame, geometry.width)
             layout.addStretch(1)
+            if self.state.state_source != "preview-sample":
+                refresh = QToolButton(bar)
+                refresh.setObjectName("mobaTelemetryRefresh")
+                refresh.setText("Refresh metrics")
+                refresh.setAutoRaise(True)
+                refresh.setToolTip("Enable or refresh SSH metrics. A separate login may be needed.")
+                refresh.clicked.connect(self.refresh_live_telemetry)
+                layout.addWidget(refresh)
             bar.setProperty(
                 "mobaTelemetryVisibleCellKeys",
                 list(self.telemetry_cell_frames),

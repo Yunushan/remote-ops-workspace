@@ -69,6 +69,7 @@ class RemminaWorkspace:
         profile_list: QTreeWidget
         tabs: QTabWidget
 
+        def create_profile(self) -> None: ...
         def current_design_id(self) -> str: ...
         def filter_remmina_profile_rows(self, text: str) -> None: ...
         def filter_profile_tree(self, text: str) -> None: ...
@@ -841,6 +842,25 @@ class RemminaWorkspace:
         layout.addLayout(title_row)
 
         if not cast(QWidget, self).property("guiPreviewSamples"):
+            title.hide()
+            actions = QHBoxLayout()
+            new_profile = QToolButton()
+            new_profile.setText("New")
+            new_profile.setObjectName("remminaNewProfile")
+            new_profile.setToolTip("Create a connection profile")
+            new_profile.setAccessibleName("New connection profile")
+            new_profile.clicked.connect(self.create_profile)
+            actions.addWidget(new_profile)
+            search_profiles = QToolButton()
+            search_profiles.setText("Search")
+            search_profiles.setObjectName("remminaSearchProfiles")
+            search_profiles.setToolTip("Focus the saved profile search")
+            search_profiles.clicked.connect(lambda: filter_input.setFocus(Qt.FocusReason.ShortcutFocusReason))
+            actions.addWidget(search_profiles)
+            actions.addStretch()
+            layout.insertLayout(0, actions)
+            filter_input.setClearButtonEnabled(True)
+            filter_input.setToolTip("Search by name, server, group, tags, or protocol")
             filter_input.textChanged.connect(self.filter_profile_tree)
             self._remmina_open_keys = _RemminaProfileOpenKeys(self.profile_list, self.current_design_id)
             self.profile_list.installEventFilter(self._remmina_open_keys)

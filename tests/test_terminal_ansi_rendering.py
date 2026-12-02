@@ -163,6 +163,20 @@ def test_stream_update_preserves_unchanged_multiline_selection(terminal_pane) ->
     assert pane.output.property("terminalSelectionPreservedOnOutput") is True
 
 
+def test_colored_crlf_output_keeps_existing_blocks_when_scrollback_rolls(terminal_pane) -> None:
+    _app, pane = terminal_pane
+    pane.terminal_emulator.max_scrollback_lines = 3
+    pane.set_terminal_transcript("oldest\r\ncarry\r\n\x1b[31mkeep\x1b[0m\r\n")
+    document = pane.output.document()
+    document.findBlockByNumber(2).setUserState(91)
+
+    pane.append_text("new\r\n")
+
+    assert pane.output.toPlainText() == "carry\nkeep\nnew\n"
+    assert document.findBlockByNumber(1).userState() == 91
+    assert _character_format(pane, len("carry\n")).foreground().color().name() == "#cd3131"
+
+
 def _arm_initial_pty_clear_recovery(pane) -> None:
     pane._pty_initial_clear_pending = True
     pane._pty_startup_probe = ""

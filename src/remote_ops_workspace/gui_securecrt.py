@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QSize, Qt
-from PyQt6.QtGui import QColor, QIcon, QTextCharFormat, QTextCursor
+from PyQt6.QtGui import QColor, QIcon, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -31,16 +31,17 @@ from .gui_icons import draw_securecrt_session_manager_action_icon
 from .gui_values import _safe_tooltip_html
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from PyQt6.QtGui import QPainter
-    from PyQt6.QtWidgets import QStatusBar
+    from PyQt6.QtWidgets import QStatusBar, QTreeWidget, QTreeWidgetItem
 
 
 class SecureCrtWorkspace:
     """Build the SecureCRT terminal, session manager and command controls."""
 
     if TYPE_CHECKING:
+        profile_list: QTreeWidget
         securecrt_host_input: QLineEdit
         securecrt_keyword_input: QLineEdit
 
@@ -51,6 +52,10 @@ class SecureCrtWorkspace:
         def generated_icon(
             self, size: int, draw: Callable[[QPainter, int], None], *, antialias: bool = True,
         ) -> QIcon: ...
+        def iter_profile_tree_items(self) -> Iterator[QTreeWidgetItem]: ...
+        @staticmethod
+        def profile_tree_item_is_visible(item: QTreeWidgetItem) -> bool: ...
+        def select_profile(self, name: str) -> None: ...
         def statusBar(self) -> QStatusBar: ...
 
     def build_securecrt_runtime_terminal_surface(self) -> QFrame:
@@ -246,7 +251,9 @@ class SecureCrtWorkspace:
                 "secureCrtSessionRouteActive",
                 "true" if action.key == route.session_manager_action_key else "false",
             )
+            button.setAccessibleName(action.label)
             button.setToolTip(action.tooltip)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setIcon(self.securecrt_session_manager_action_icon(action.icon_key, size=action.live_icon_size))
             button.setIconSize(QSize(action.live_icon_size, action.live_icon_size))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
@@ -260,14 +267,35 @@ class SecureCrtWorkspace:
         self.securecrt_session_filter = QLineEdit()
         self.securecrt_session_filter.setObjectName("secureCrtSessionFilter")
         self.securecrt_session_filter.setPlaceholderText(chrome.filter_placeholder)
+        self.securecrt_session_filter.setAccessibleName(chrome.filter_placeholder)
+        self.securecrt_session_filter.setToolTip(
+            "Filter saved sessions (Alt+K). Press Enter to select the first match."
+        )
+        self.securecrt_session_filter.setClearButtonEnabled(True)
         self.securecrt_session_filter.setProperty("secureCrtSessionManagerLiveFilterHeight", chrome.live_filter_height)
         for property_name, property_value in filter_route_properties.items():
             self.securecrt_session_filter.setProperty(property_name, property_value)
         self.securecrt_session_filter.setFixedHeight(chrome.live_filter_height)
         self.securecrt_session_filter.textChanged.connect(self.filter_profile_tree)
+        self.securecrt_session_filter.returnPressed.connect(self.focus_first_filtered_securecrt_session)
+        filter_shortcut = QShortcut(QKeySequence("Alt+K"), self.securecrt_session_filter)
+        filter_shortcut.setObjectName("secureCrtSessionFilterShortcut")
+        filter_shortcut.activated.connect(self.focus_securecrt_session_filter)
         layout.addWidget(self.securecrt_session_filter)
         panel.setVisible(False)
         return panel
+
+    def focus_first_filtered_securecrt_session(self) -> None:
+        for item in self.iter_profile_tree_items():
+            name = item.data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(name, str) and self.profile_tree_item_is_visible(item):
+                self.select_profile(name)
+                self.profile_list.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                return
+
+    def focus_securecrt_session_filter(self) -> None:
+        self.securecrt_session_filter.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.securecrt_session_filter.selectAll()
 
     def securecrt_session_manager_action_icon(self, icon_key: str, *, size: int) -> QIcon:
         return self.generated_icon(

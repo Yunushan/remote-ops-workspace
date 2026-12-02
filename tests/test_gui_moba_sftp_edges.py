@@ -357,12 +357,17 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
     monkeypatch.setattr(dock, "activate_initial_monitoring_state", lambda: None)
     with monkeypatch.context() as running:
         running.setattr(pane.process, "state", lambda: QProcess.ProcessState.Running)
+        window.show_moba_sessions_rail()
+        assert window.moba_left_stack.currentWidget() is window.profile_list
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/first\x1b")
         assert process.start_calls == 0
         pane.append_decoded_process_output(b"\\")
         assert dock.path.text() == "/first"
-        assert dock.sftp_refresh_plan.batch_input() == "ls -la /first\n"
+        assert dock.sftp_refresh_plan.batch_input() == "ls -lan /first\n"
         assert process.start_calls == 1
+        window.show_moba_sftp_rail()
+        assert window.moba_left_stack.currentWidget() is dock
+        assert dock.path.toolTip() == "Enter a remote folder path and press Enter to open it"
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/first\a\x1b]7;file://localhost/other\a")
         assert process.start_calls == 1 and dock.sftp_refresh_pending is None
         pane.append_decoded_process_output(b"\x1b]7;file://127.0.0.1/intermediate\a\x1b]7;file://127.0.0.1/latest\a")
@@ -379,7 +384,7 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
         process.process_state = QProcess.ProcessState.NotRunning
         dock.handle_sftp_refresh_finished(0, QProcess.ExitStatus.NormalExit)
         app.processEvents()
-        assert dock.sftp_refresh_plan.batch_input() == "ls -la /latest\n"
+        assert dock.sftp_refresh_plan.batch_input() == "ls -lan /latest\n"
         # Deferred auth setup can run after the queued folder listing has started.
         dock.activate_initial_background_state()
         process.output = b"-rw-r--r-- 1 row row 4 Nov 23 08:00 retained.txt\n"
@@ -415,7 +420,7 @@ def test_ssh_directory_reports_follow_only_their_own_tab(connected_workspace, mo
         assert restored.path.text() == "/manual"
         restored.monitoring_control_widgets["follow-terminal-folder"].setChecked(True)
         assert restored.path.text() == "/inactive"
-        assert restored.sftp_refresh_plan.batch_input() == "ls -la /inactive\n"
+        assert restored.sftp_refresh_plan.batch_input() == "ls -lan /inactive\n"
     pane.remote_directory = "/offline"
     assert not restored.follow_reported_terminal_directory()
     pane.reset_process_output_pipeline()
@@ -1164,13 +1169,13 @@ def test_monitoring_refresh_generation_and_snapshot_edges(
     dock.schedule_background_auth_retry = lambda: retries.append("retry")
     monkeypatch.setattr(gui_remote_monitoring, "parse_remote_monitoring_output", lambda _output: None)
     dock.shared_ssh_control_path = lambda: ""
-    process.output = b"Permission denied (password).\n"
+    process.output = b"Permission denied (password).\r\n\x1b[?9001l\x1b[?1004l"
     dock.monitoring_output_buffer.clear()
     dock.handle_remote_monitoring_finished(1, QProcess.ExitStatus.CrashExit)
-    assert "password-only SSH" in dock.property("mobaRemoteMonitoringLastError")
+    assert "Check the background password" in dock.property("mobaRemoteMonitoringLastError")
 
     dock.shared_ssh_control_path = lambda: "control-path"
-    process.output = b"Host key verification failed\n"
+    process.output = b"Host key verification failed\r\n\x1b[?1004l"
     dock.monitoring_output_buffer.clear()
     dock.handle_remote_monitoring_finished(1, QProcess.ExitStatus.CrashExit)
     assert "host key not trusted" in dock.property("mobaRemoteMonitoringLastError")
@@ -1208,6 +1213,85 @@ def test_monitoring_refresh_generation_and_snapshot_edges(
     assert "Authenticate background tools" in labels
     assert "Copy monitoring command" in labels
     menu.deleteLater()
+
+
+def test_monitoring_timeout_bounds_output_and_allows_another_refresh(connected_workspace) -> None:
+    from PyQt6.QtCore import QProcess
+
+    from remote_ops_workspace.gui_remote_monitoring import MONITORING_OUTPUT_LIMIT
+
+    _app, _window, _panel, dock, _profile = connected_workspace
+    control = dock.monitoring_control_widgets["remote-monitoring"]
+    _set_checked(control, True)
+    process = _FakeProcess(output=b"x" * MONITORING_OUTPUT_LIMIT + b"\nlate")
+    dock.monitoring_process = process
+    dock.ensure_background_authentication_for_request = lambda: True
+    dock.request_remote_monitoring_refresh()
+    dock.read_remote_monitoring_output()
+    assert len(dock.monitoring_output_buffer) == MONITORING_OUTPUT_LIMIT
+    assert dock.monitoring_output_buffer.endswith(b"\nlate")
+    assert dock.monitoring_timeout_timer.isActive()
+
+    dock.handle_remote_monitoring_timeout()
+    dock.handle_remote_monitoring_finished(-1, QProcess.ExitStatus.CrashExit)
+    assert process.kill_calls == 1
+    assert dock.monitoring_status_label.property("state") == "error"
+    assert "timed out" in dock.monitoring_status_label.text()
+    assert not dock.monitoring_timeout_timer.isActive()
+
+    dock.handle_remote_monitoring_timeout()
+    assert process.kill_calls == 1
+    dock.request_remote_monitoring_refresh()
+    assert process.start_calls == 2
+    assert not dock.monitoring_output_buffer
+
+    process.process_state = QProcess.ProcessState.NotRunning
+    dock.handle_remote_monitoring_timeout()
+    assert process.kill_calls == 1
+    assert dock.monitoring_status_label.property("state") == "error"
+
+    dock.set_remote_monitoring_status("Live telemetry", state="live")
+    dock.request_remote_monitoring_refresh()
+    assert process.start_calls == 3
+    assert dock.monitoring_status_label.property("state") == "live"
+
+    process.process_state = QProcess.ProcessState.NotRunning
+    dock.handle_remote_monitoring_error(QProcess.ProcessError.FailedToStart)
+    assert process.kill_calls == 1
+    assert dock.property("mobaRemoteMonitoringLastError") == "FailedToStart"
+    assert not dock.monitoring_timeout_timer.isActive()
+
+
+def test_footer_refresh_uses_explicit_auth_for_current_terminal_only(connected_workspace, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QToolButton
+
+    _app, _window, panel, dock, _profile = connected_workspace
+    refresh = panel.telemetry_bar.findChild(QToolButton, "mobaTelemetryRefresh")
+    control = dock.monitoring_control_widgets["remote-monitoring"]
+    requests: list[bool] = []
+    monkeypatch.setattr(dock, "ensure_background_authentication_for_request",
+                        lambda **kwargs: requests.append(kwargs["allow_prompt"]) or False)
+    refresh.click()
+    assert requests == [True]
+    assert not control.isChecked()
+
+    monkeypatch.setattr(dock, "ensure_background_authentication_for_request", lambda **_kwargs: True)
+    refresh.click()
+    assert control.isChecked()
+
+    monkeypatch.setattr(dock, "request_remote_monitoring_refresh",
+                        lambda **kwargs: requests.append(kwargs["allow_prompt"]))
+    refresh.click()
+    assert requests == [True, True]
+
+    dock.state = replace(dock.state, ssh_connection_key="other-session")
+    refresh.click()
+    assert requests == [True, True]
+
+    panel.state = replace(panel.state, state_source="preview-sample")
+    preview_bar = panel.build_telemetry_bar()
+    assert preview_bar.findChild(QToolButton, "mobaTelemetryRefresh") is None
+    preview_bar.deleteLater()
 
 
 def test_manual_monitoring_refresh_recovers_paused_footer_without_toggle(
@@ -2736,11 +2820,14 @@ def test_connected_optional_surface_and_stale_runtime_branch_outcomes(
     dock.remote_monitoring_panel = original_monitoring_panel
     _set_checked(control, False)
 
-    telemetry_frame = next(iter(panel.telemetry_cell_frames.values()))
+    telemetry_frame = panel.telemetry_cell_frames["cpu"]
     telemetry_label = telemetry_frame.findChild(QLabel, "mobaTelemetryItem")
     assert telemetry_label is not None
+    assert telemetry_frame.property("mobaTelemetryDisplayText") != "73%"
     telemetry_label.setParent(None)
-    assert dock.apply_live_remote_monitoring_snapshot(dock.state.monitoring) is True
+    snapshot = replace(dock.state.monitoring, cpu_percent=73)
+    assert dock.apply_live_remote_monitoring_snapshot(snapshot) is True
+    assert telemetry_frame.property("mobaTelemetryDisplayText") == "73%"
     telemetry_label.deleteLater()
 
     path = dock.path

@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "src/remote_ops_workspace/__init__.py",
-      "sha256": "cbe2113519c2487900cb872e8d6dd24c590b96e068ab44a8dcfaa819edcf5115",
+      "sha256": "0c355c5c4165d5d4168be65807e3df3d8c334f8a8f7c9b76b9a70976e25cf0f3",
       "size": 78
     },
     {
@@ -18,8 +18,8 @@
     },
     {
       "path": "src/remote_ops_workspace/assets/workspace.qss",
-      "sha256": "0025818731776e80a5ac824d4381acc8fc4972b698dcca4c77405b5a3ab0db6b",
-      "size": 30512
+      "sha256": "b0ae5a0746c02fd135fb4838adc6afd4d22b17756ec34950f6edf753d06e6a37",
+      "size": 32369
     },
     {
       "path": "src/remote_ops_workspace/audit.py",
@@ -108,8 +108,8 @@
     },
     {
       "path": "src/remote_ops_workspace/file_transfer.py",
-      "sha256": "281cc1f37cc343a3267a54a14564d6c2c201423e90f25c4e1de0f33d03a3929d",
-      "size": 23887
+      "sha256": "c3c237529f09384153fa0c6f73e4c3b7b3dc1aa061d191068c3e495141185d74",
+      "size": 24138
     },
     {
       "path": "src/remote_ops_workspace/first_run.py",
@@ -118,18 +118,18 @@
     },
     {
       "path": "src/remote_ops_workspace/gui.py",
-      "sha256": "12022d1ea429ca4c2d4e002ef664010aa465acbe712bda216726cccdaacdac39",
-      "size": 50909
+      "sha256": "7a7e8c075465462734ba70b12242c364070f389ff4eedf4758cfc3844de54ad8",
+      "size": 51034
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",
-      "sha256": "8c93d772bf9ef2e0a2bf19999665b512a31e562e462ace2d445c19c9795ed553",
-      "size": 159010
+      "sha256": "89c1586724f79f587d0781e4c774dadaea62ae48f8631b2fb059c945346f48da",
+      "size": 158256
     },
     {
       "path": "src/remote_ops_workspace/gui_connected_terminal.py",
-      "sha256": "b354fb6c2b1e59b3cb33d5e1089af08ae958e2d6e9c620b8517a1c4806e2e075",
-      "size": 58272
+      "sha256": "efeea03a3b6e2babb78555f39a08df73fdc8a1c071aac3d7aff372168ce07bae",
+      "size": 59296
     },
     {
       "path": "src/remote_ops_workspace/gui_design_activation.py",
@@ -143,8 +143,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_dialogs.py",
-      "sha256": "6e5086f6f74a3324d34d29d128810fb0faf0b6d16fd8a032c678544bbf95117f",
-      "size": 36127
+      "sha256": "cc436b95902b8d630de0c87b682a71b1508d613889ea7c4bf202557c7b9a17e0",
+      "size": 37755
     },
     {
       "path": "src/remote_ops_workspace/gui_editors.py",
@@ -158,13 +158,13 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_icons.py",
-      "sha256": "0af400af346a3c16f1fa55b761fca352fe8ab6811457e9592028f2dae7d9bef7",
-      "size": 16746
+      "sha256": "0603198ee2a3362a1df78dcc8ab2277f26522cc33caf7c8638b54c1058353de1",
+      "size": 17308
     },
     {
       "path": "src/remote_ops_workspace/gui_interaction_states.py",
-      "sha256": "dda116203f7f1d75a1e15f6786a330e5ab1fdc813ec4fd2624eeadddb8e55fe3",
-      "size": 9781
+      "sha256": "5cfdcf9bd474c9900e62281a11ba82a7979441270f0b0d4b762c350a06768099",
+      "size": 9867
     },
     {
       "path": "src/remote_ops_workspace/gui_layouts.py",
@@ -193,8 +193,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_mremoteng.py",
-      "sha256": "6dd89305599afb7cbed25ff8f338e1499ad1a3d89860c577f7fb51d9ae7cb118",
-      "size": 53135
+      "sha256": "adbef95b08a499f4d961874c3f2d578a57a76c199cb1c37c19e31f90c6300ed3",
+      "size": 54624
     },
     {
       "path": "src/remote_ops_workspace/gui_operator_workflows.py",
@@ -203,8 +203,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_preset_mobaxterm.py",
-      "sha256": "cf3c36921a315f07a0a93bc6a5195b22b4ef114b20ac19310c08014eef8ecb88",
-      "size": 72614
+      "sha256": "4e4e7ce66fda5670cacf5da596d13d6268f398b9a9e94e6430630664aad87471",
+      "size": 72669
     },
     {
       "path": "src/remote_ops_workspace/gui_preset_mremoteng.py",
@@ -243,8 +243,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_actions.py",
-      "sha256": "cdea1930324c061d576e1d6f35084a5d62c996900e929f206bb61d92cd27755d",
-      "size": 17062
+      "sha256": "c2b0cc66438afc4b5f22c6013555843d57932aff8006c5ac8949384b37cf15e6",
+      "size": 17271
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_tree.py",
@@ -263,18 +263,18 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_remmina.py",
-      "sha256": "6e3098e8abf64a156d6c821b9ca3ef7a1b369de7b5d4ae80da1032058dea37e2",
-      "size": 56979
+      "sha256": "a7c76867f8c009feef66498c6c4e2d83b0115d70eb1d123eb545a376d54714da",
+      "size": 58068
     },
     {
       "path": "src/remote_ops_workspace/gui_remote_monitoring.py",
-      "sha256": "35782921541b3164c442be7066adb8973e13be2436622432c166ca3e5a7629e5",
-      "size": 13599
+      "sha256": "13a6ecd018c770a182ad9d8a2dfe4f08e8a6f0b59bf485cc12c122d341dc9727",
+      "size": 15037
     },
     {
       "path": "src/remote_ops_workspace/gui_securecrt.py",
-      "sha256": "8e8ebe1b5ae2000558916bb8d3ac63a3c7cc6f303c82fe8103060843f3f472ea",
-      "size": 44433
+      "sha256": "27768d1138709408abef1fc43ab0162435952abccbe44ea0c44102c30f8fb0d8",
+      "size": 46105
     },
     {
       "path": "src/remote_ops_workspace/gui_server_controls.py",
@@ -288,8 +288,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_session_tabs.py",
-      "sha256": "9e2600fcac2e4438227ce64700a297f51843dd12af63a886bded1548a1177826",
-      "size": 18248
+      "sha256": "267af5328e44c093641b2acbfde570039c470b1f702534703b2f32e0249a0450",
+      "size": 20754
     },
     {
       "path": "src/remote_ops_workspace/gui_sftp_editor.py",
@@ -298,8 +298,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_sidebar.py",
-      "sha256": "135d14b68ce11b7cede816bef391555c86f4f0c604861156e6759601d96589f2",
-      "size": 19918
+      "sha256": "62858243f7dbbd0f0291bf8b3a47c6064ab8a6d2e889e6dd29fc1c3aa08126ef",
+      "size": 20934
     },
     {
       "path": "src/remote_ops_workspace/gui_smartcards.py",
@@ -318,23 +318,28 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal.py",
-      "sha256": "66f5b749a380e57375614ee03ff7ae0d345052e7adabe1fa5be474c8b52cd1d9",
-      "size": 140435
+      "sha256": "774f26d447865b65066c0c27e8ae54a0e310f8fec384df95cca2965d97977939",
+      "size": 141873
+    },
+    {
+      "path": "src/remote_ops_workspace/gui_terminal_grid.py",
+      "sha256": "7b588c77c1ee2bded353575774fa0aa109b9d61f7b3d2652417b02f0760c3dd6",
+      "size": 5820
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal_lifecycle.py",
-      "sha256": "1af0d9b49cb8514dc259bdf20129e1b84eb2610801df579c6d5e4221c1ec118b",
-      "size": 18492
+      "sha256": "21c196d56cbe78d755889b24f7f5837a709341e9a88b7bf5ca555137b1c5a53b",
+      "size": 18762
     },
     {
       "path": "src/remote_ops_workspace/gui_termius.py",
-      "sha256": "94b43b6d605ddd2e1c8b4a380e76172e27dd9e0e3992fa131bd146bc702ea2ff",
-      "size": 52051
+      "sha256": "b4c7a9b14f668934196a08709f8c4065db46e22bcec33de1cfcf4ccb3e7bd941",
+      "size": 51421
     },
     {
       "path": "src/remote_ops_workspace/gui_toolbars.py",
-      "sha256": "5e46b77c53df02f961408df22d3798cbfc7c14554755b0311e79ca8511e5e96c",
-      "size": 56965
+      "sha256": "3a51efae8a0efd261c3e011ce1bbe230e892be525a3c9eb987e61d34a23392d9",
+      "size": 58724
     },
     {
       "path": "src/remote_ops_workspace/gui_values.py",
@@ -353,8 +358,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_workspace_tabs.py",
-      "sha256": "4d78fbb56f2f48985f442fbbcef6de64bbf21afa3aa80ae649425e496d2a5095",
-      "size": 35214
+      "sha256": "27656643e011689ed0ce9d7336261fe8ce4a08ea129b147fc68fed167d700345",
+      "size": 35449
     },
     {
       "path": "src/remote_ops_workspace/keys.py",
@@ -383,8 +388,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_connected.py",
-      "sha256": "e55b1c74bd38632da927b433650211e7f4e20727b3236a38083c2bac18db8407",
-      "size": 71408
+      "sha256": "8402ebe26390dc9eb2ed8c6e3df304c16684ed82ec0ae2a2951e0757bbfb2235",
+      "size": 72287
     },
     {
       "path": "src/remote_ops_workspace/moba_customizer.py",
@@ -538,8 +543,8 @@
     },
     {
       "path": "src/remote_ops_workspace/terminal_emulation.py",
-      "sha256": "dc97621196dac0ea3ee36d9fe6172406397b322f1ce70ad0c3ae2a226084dedc",
-      "size": 72244
+      "sha256": "904f835a7916c269350f7e4d2c866f94ea4925950fad98fb5d59e8e4889e9583",
+      "size": 74265
     },
     {
       "path": "src/remote_ops_workspace/terminal_highlighting.py",

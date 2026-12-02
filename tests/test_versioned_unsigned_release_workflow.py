@@ -41,6 +41,7 @@ def test_unsigned_publication_rejects_automatic_release_deletion() -> None:
         ('--native-release-channel unsigned-preview', '--source-assets-only', "native"),
         ('--evidence-dir redistribution-evidence', '--evidence-dir nonexistent', "redistribution"),
         ("prerelease: true", "prerelease: false", "prerelease"),
+        ("pattern: release-downloads-*", "pattern: release-*", "pattern: release-downloads-*"),
     ],
 )
 def test_release_boundary_rejects_removed_guards(old: str, new: str, expected: str) -> None:
@@ -83,6 +84,12 @@ def test_release_boundary_rejects_missing_native_build_dependency() -> None:
     publish = publish.replace("      - macos-native\n", "", 1)
     errors = checker().check_versioned_unsigned_release_workflow(before + publish)
     assert any("must depend on macos-native" in error for error in errors)
+
+
+def test_release_boundary_excludes_gui_diagnostics_from_publishable_downloads() -> None:
+    source = workflow().replace("name: release-windows-gui-smoke-", "name: release-downloads-windows-gui-smoke-", 1)
+    errors = checker().check_versioned_unsigned_release_workflow(source)
+    assert any("only the four publishable build families" in error for error in errors)
 
 
 def test_release_boundary_rejects_production_signing_claim() -> None:
@@ -143,7 +150,7 @@ def test_release_boundary_rejects_late_redistribution_gate() -> None:
         ("$InnoVersionLines.Count -ne 1", "$false", "installer toolchains"),
         ('& $InnoCompiler /O- "/O$InnoProbeDirectory" $InnoProbe', "& $InnoCompiler /?", "installer toolchains"),
         ("bash scripts/install_native_archive_inspector.sh", "echo omitted", "archive inspector"),
-        ("runs-on: ubuntu-24.04\n    timeout-minutes: 90", "runs-on: ubuntu-latest\n    timeout-minutes: 90", "pinned Ubuntu"),
+        ("runs-on: ubuntu-26.04\n    timeout-minutes: 90", "runs-on: ubuntu-24.04\n    timeout-minutes: 90", "pinned Ubuntu"),
     ],
 )
 def test_installer_audit_requires_compatible_pinned_tools(old: str, new: str, expected: str) -> None:
@@ -157,6 +164,8 @@ def test_installer_audit_requires_compatible_pinned_tools(old: str, new: str, ex
     "snippet",
     [
         "cpio msitools",
+        "archive_dependencies=(7zip)",
+        "cmake_options=(-DCMAKE_POLICY_VERSION_MINIMUM=3.5)",
         "sha256sum --check --strict",
         "16d7dd7bb68d6e4f8e3574d76ebdd9d153b83aa7941b4887615007349c8d0ede",
     ],

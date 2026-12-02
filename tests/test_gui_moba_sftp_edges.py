@@ -2815,11 +2815,14 @@ def test_connected_optional_surface_and_stale_runtime_branch_outcomes(
     dock.remote_monitoring_panel = original_monitoring_panel
     _set_checked(control, False)
 
-    telemetry_frame = next(iter(panel.telemetry_cell_frames.values()))
+    telemetry_frame = panel.telemetry_cell_frames["cpu"]
     telemetry_label = telemetry_frame.findChild(QLabel, "mobaTelemetryItem")
     assert telemetry_label is not None
+    assert telemetry_frame.property("mobaTelemetryDisplayText") != "73%"
     telemetry_label.setParent(None)
-    assert dock.apply_live_remote_monitoring_snapshot(dock.state.monitoring) is True
+    snapshot = replace(dock.state.monitoring, cpu_percent=73)
+    assert dock.apply_live_remote_monitoring_snapshot(snapshot) is True
+    assert telemetry_frame.property("mobaTelemetryDisplayText") == "73%"
     telemetry_label.deleteLater()
 
     path = dock.path

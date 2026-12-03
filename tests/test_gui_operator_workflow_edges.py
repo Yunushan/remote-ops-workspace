@@ -37,6 +37,29 @@ def gui_window(monkeypatch, tmp_path):
     app.processEvents()
 
 
+@pytest.mark.parametrize("preset", ["native", "mobaxterm"])
+def test_ssh_quick_connect_opens_terminal_under_ssh_only_policy(gui_window, monkeypatch, tmp_path, preset):
+    from remote_ops_workspace import enterprise_policy
+
+    _app, window = gui_window
+    monkeypatch.setattr(enterprise_policy, "machine_enterprise_policy_path", lambda: tmp_path / "machine.json")
+    window.store.policy_path.write_text(
+        '{"schema_version": 1, "locked_settings": [{"key": "protocol", "value": "ssh"}]}',
+        encoding="utf-8",
+    )
+    window.set_design_preset(preset)
+    launches = []
+    messages = []
+    monkeypatch.setattr(window, "open_terminal_tab", lambda plan, **kwargs: launches.append(kwargs["profile"]))
+    monkeypatch.setattr(window, "show_message", lambda *args: messages.append(args))
+    window.quick_connect.setText("ssh://127.0.0.1:1")
+
+    window.run_quick_connect()
+
+    assert [profile.protocol for profile in launches] == ["ssh"]
+    assert not messages
+
+
 @pytest.mark.parametrize("preset", ["mremoteng", "remmina"])
 def test_profile_refresh_inserts_the_saved_tree_as_one_batch(gui_window, preset):
     app, window = gui_window

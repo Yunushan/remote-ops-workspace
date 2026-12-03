@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
-from .enterprise_policy import assert_profile_launch_allowed
+from .enterprise_policy import assert_profile_launch_allowed, review_profile_launch
 from .gui_designs import gui_design_interaction_state
 from .gui_values import _required_gui_value
 from .launcher import LauncherError, build_launch_plan
@@ -336,8 +337,14 @@ class ProfileActions:
         pane_plan = terminal_plan_for_profile(profile)
         tab_title = self.profile_tab_label(profile)
         tab_status = self.profile_tab_status()
-        if self.moba_connected_profile_supported(profile) or (
-            self.current_design_id() == "native" and profile.protocol.lower() == "ssh"
+        is_ssh = profile.protocol.lower() == "ssh"
+        use_connected_session = self.moba_connected_profile_supported(profile) or (
+            self.current_design_id() == "native" and is_ssh
+        )
+        # The connected panel prepares SFTP plans even when its browser is hidden.
+        # Keep an allowed SSH shell available under a policy that prohibits SFTP.
+        if use_connected_session and (
+            not is_ssh or review_profile_launch(replace(profile, protocol="sftp")).allowed
         ):
             self.open_moba_connected_session_tab(
                 profile,

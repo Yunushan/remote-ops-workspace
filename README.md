@@ -578,8 +578,8 @@ python scripts/make_release.py
 
 Version `1.0.29` is the release candidate. Published previews and their
 release notes are listed on [GitHub Releases](https://github.com/Yunushan/remote-ops-workspace/releases).
-A trusted default-branch commit tagged `v1.0.29` starts
-`.github/workflows/release.yml`, which builds and seals candidate assets.
+To build and seal signed candidate assets, dispatch `.github/workflows/release.yml`
+from the exact release tag on a trusted default-branch commit.
 The separately dispatched `.github/workflows/release-promotion.yml` verifies
 independently signed evidence and publishes only after all promotion gates pass.
 

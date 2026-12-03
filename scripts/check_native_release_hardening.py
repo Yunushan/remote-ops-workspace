@@ -387,10 +387,7 @@ def check_signing_readiness_gate(workflow: str) -> list[str]:
         'echo "macos_ready=$macos_ready"': "macOS signing readiness output",
         'echo "signed_native_ready=$signed_native_ready"': "combined signing readiness output",
         'echo "candidate_build_ready=$candidate_build_ready"': "candidate readiness output",
-        "release.yml never creates or mutates a GitHub Release": (
-            "build-only release boundary notice"
-        ),
-        "unsigned-preview.yml": "separate unsigned-preview guidance",
+        "versioned-unsigned-release.yml": "separate unsigned-preview guidance",
     }.items():
         if snippet not in preflight:
             errors.append(f"release-preflight missing {label}: {snippet}")
@@ -404,12 +401,15 @@ def check_signing_readiness_gate(workflow: str) -> list[str]:
         )
         if expected not in signing:
             errors.append(f"release-preflight must validate {target} signing inputs before marking them ready")
-    if (
-        'if [[ "$signed_native_ready" != true ]]; then' not in signing
-        or 'if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then' not in signing
-        or '              exit 1\n            fi' not in signing
-    ):
-        errors.append("release-preflight must fail a production tag push when signing is unavailable")
+    refusal = (
+        '          if [[ "$signed_native_ready" != true ]]; then\n'
+        '            echo "::error::Signed candidates require valid Windows signing and macOS signing and notarization credentials."\n'
+        '            echo "::notice::For an unsigned versioned preview, dispatch versioned-unsigned-release.yml from the exact tag."\n'
+        "            exit 1\n"
+        "          fi"
+    )
+    if refusal not in signing:
+        errors.append("release-preflight must fail a signed candidate dispatch when signing is unavailable")
     if "allow_unsigned_preview:" in workflow:
         errors.append("production candidate workflow must not expose an unsigned-preview input")
     if "softprops/action-gh-release" in workflow or "UNSIGNED PREVIEW" in workflow:

@@ -29,7 +29,7 @@ workflow was added cannot be promoted retroactively under the same-tag and
 same-source-SHA policy; create a new release tag from a commit containing the
 workflows instead of dispatching from `main` or weakening source provenance.
 
-Pushing the production tag starts `release.yml`, which builds and seals the
+Dispatch `release.yml` from the production tag to build and seal the
 signed candidate inventory. After all four target workflows produce
 finalized accepted records for that tag, include the reviewed registry in the
 signed compliance bundle. Place the bundle on the `release-compliance-evidence`

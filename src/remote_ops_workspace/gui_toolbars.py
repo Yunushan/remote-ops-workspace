@@ -795,6 +795,12 @@ class WindowToolbars:
         is_product_reference = preset.id in PRODUCT_REFERENCE_TAB_PRESET_IDS
         self.main_toolbar.setProperty("productChromePreset", preset.id)
         self.layout_toolbar.setProperty("productChromePreset", preset.id)
+        self.layout_toolbar.setMinimumHeight(0)
+        self.layout_toolbar.setMaximumHeight(16777215)
+        for widget in (self.layout_label, self.layout_select, self.design_select, self.search_input):
+            self.set_toolbar_widget_visible(widget, True)
+            widget.setMinimumHeight(0)
+            widget.setMaximumHeight(16777215)
         self.main_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         for button in self.main_toolbar_buttons + self.layout_toolbar_buttons:
             button.setProperty("productChromePreset", preset.id)
@@ -946,9 +952,6 @@ class WindowToolbars:
                 }.get(preset.id, "Search") if cast(QWidget, self).property("guiPreviewSamples")
                 else "Search active terminal or log"
             )
-            layout_toolbar_style = _widget_style(self.layout_toolbar)
-            layout_toolbar_style.unpolish(self.layout_toolbar)
-            layout_toolbar_style.polish(self.layout_toolbar)
         if preset.id == "termius":
             # Termius presents its connected navigation (hamburger,
             # Vaults and SFTP) inside the document surface rather than a
@@ -1069,7 +1072,9 @@ class WindowToolbars:
             margins = toolbar_layout.contentsMargins()
             toolbar_margins = (margins.left(), margins.right())
             toolbar_spacing = max(0, toolbar_layout.spacing())
-            toolbar_width = max(0, self.main_toolbar.width())
+            # The toolbar's geometry may still belong to the preceding
+            # layout while the window is being shown or resized.
+            toolbar_width = window.contentsRect().width()
             available_toolbar_width = max(
                 0,
                 toolbar_width - toolbar_margins[0] - toolbar_margins[1],

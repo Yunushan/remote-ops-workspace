@@ -217,6 +217,8 @@ class WindowDesign:
         reference_routes = gui_preset_properties.ReferencePresetRoutes.for_preset(preset.id)
         is_moba = preset.id == "mobaxterm"
         self.synchronize_terminal_mouse_paste_policy_for_design(preset.id)
+        self.main_toolbar.setProperty("productChromePreset", preset.id)
+        self.layout_toolbar.setProperty("productChromePreset", preset.id)
         window.setStyleSheet(preset.stylesheet)
         for catalog_widget in (window, self.design_select, self.main_toolbar):
             gui_preset_properties.apply_preset_catalog_route_properties(catalog_widget, catalog_route)

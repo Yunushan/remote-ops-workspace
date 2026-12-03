@@ -831,9 +831,11 @@ def test_native_windows_ssh_auth_input_output_over_qt_conpty(tmp_path: Path) -> 
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows SSH/ConPTY gate")
+@pytest.mark.parametrize("preset", ["native", "mobaxterm"])
 def test_moba_monitoring_authenticates_saved_password_only_profile(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    preset: str,
 ) -> None:
     """An explicit footer refresh authenticates and displays the real SSH response."""
     paramiko_module = _optional_paramiko()
@@ -875,15 +877,20 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
 
     try:
         server.start()
-        window.set_design_preset("mobaxterm")
+        window.set_design_preset(preset)
         window.store.add(profile)
-        panel = window.open_moba_connected_session_tab(
-            profile, TerminalPanePlan(title=profile.name, command=[], source="test"),
+        profile_actions = importlib.import_module("remote_ops_workspace.gui_profile_actions")
+        monkeypatch.setattr(
+            profile_actions, "terminal_plan_for_profile",
+            lambda _profile: TerminalPanePlan(title=profile.name, command=[], source="test"),
         )
+        window.launch_profile(profile, dry_run=False, prefix="loopback test")
+        panel = window.tabs.currentWidget()
         dock = window.moba_connected_dock
         assert dock is not None and dock.background_auth_transport_is_pty()
         assert dock.profile_for_sftp_action() == profile
         app.processEvents()
+        assert window.current_moba_connected_dock_is_active() is (preset == "mobaxterm")
         assert not dock.monitoring_control_widgets["remote-monitoring"].isChecked()
         assert not panel.telemetry_bar.property("mobaTelemetryLive")
         # This fixture only implements SSH exec. SFTP has an independent listener
@@ -892,6 +899,7 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
         monkeypatch.setattr(qt_widgets.QInputDialog, "getText", enter_password)
         refresh = panel.telemetry_bar.findChild(qt_widgets.QToolButton, "mobaTelemetryRefresh")
         assert refresh is not None
+        assert panel.telemetry_bar.layout().indexOf(refresh) == 0
         refresh.click()
         try:
             _process_events_until(app, lambda: panel.telemetry_bar.property("mobaTelemetryLive"))
@@ -912,6 +920,12 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
         assert (snapshot.net_up_mbps, snapshot.net_down_mbps, snapshot.process_count) == (1.25, 2.5, 42)
         assert snapshot.uptime_seconds == 600
         assert _PASSWORD.encode() not in dock.monitoring_output_buffer
+        window.set_design_preset("native" if preset == "mobaxterm" else "mobaxterm")
+        app.processEvents()
+        assert window.moba_connected_dock is dock
+        assert dock.monitoring_refresh_timer.isActive()
+        assert panel.telemetry_bar.property("mobaTelemetryLive")
+        assert len(prompts) == 1
     finally:
         window.close()
         app.processEvents()

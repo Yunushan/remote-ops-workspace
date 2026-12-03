@@ -69,48 +69,56 @@ class MobaConnectedSessions:
     def show_moba_connected_dock(self, state: MobaConnectedSessionState) -> None:
         if not hasattr(self, "moba_left_stack"):
             return
+        window = cast(QWidget, self)
+        show_sidebar = self.current_design_is_moba()
         widget = self.tabs.currentWidget()
         owner = widget if isinstance(widget, self._connected_session_panel_type) else None
         if owner is None and widget is not None:
             owner = widget.findChild(self._connected_session_panel_type)
-        if (
-            self.moba_connected_dock is not None
-            and hasattr(self.moba_connected_dock, "can_reuse_for_state")
-            and self.moba_connected_dock.session_panel is owner
-            and self.moba_connected_dock.can_reuse_for_state(state)
-        ):
-            self.moba_left_stack.setCurrentWidget(self.moba_connected_dock)
-            self.set_moba_quick_connect_connected_idle()
-            self.set_moba_rail_active("sftp")
-            title = moba_connected_window_title(state)
-            self.setWindowTitle(title)
-            self.apply_moba_titlebar_chrome(title)
-            self.apply_moba_connected_identity_route_properties(state, cast(QWidget, self))
-            self.apply_moba_connected_identity_route_properties(state, self.tabs)
+        dock = self.moba_connected_dock
+        needs_dock = not (
+            dock is not None
+            and hasattr(dock, "can_reuse_for_state")
+            and dock.session_panel is owner
+            and dock.can_reuse_for_state(state)
+        )
+        if needs_dock:
+            if dock is not None:
+                self.show_moba_profile_tree()
+            dock = self._connected_sftp_dock_type(state)
+            self.moba_connected_dock = dock
+            dock.session_panel = owner
+            dock.setParent(window)
+            dock.hide()
+            if owner is not None:
+                owner.terminal_pane.remoteDirectoryChanged.connect(
+                    dock.follow_reported_terminal_directory,
+                )
+
+        assert dock is not None
+        was_in_sidebar = self.moba_left_stack.indexOf(dock) >= 0
+        dock.setProperty("mobaSftpSidebarActive", show_sidebar)
+        if not show_sidebar:
+            if was_in_sidebar:
+                self.moba_left_stack.removeWidget(dock)
+                dock.hide()
+                dock.setParent(window)
+            if needs_dock:
+                dock.initialize_background_state()
+            self.show_moba_profile_tree(preserve_connected_dock=True)
             return
-        if self.moba_connected_dock is not None:
-            if hasattr(self.moba_connected_dock, "shutdown_runtime"):
-                self.moba_connected_dock.shutdown_runtime()
-            self.moba_left_stack.removeWidget(self.moba_connected_dock)
-            self.moba_connected_dock.setMinimumSize(0, 0)
-            self.clear_deleted_tab_object_names(self.moba_connected_dock)
-            self.moba_connected_dock.deleteLater()
-        self.moba_connected_dock = self._connected_sftp_dock_type(state)
-        self.moba_connected_dock.session_panel = owner
-        self.moba_left_stack.addWidget(self.moba_connected_dock)
-        self.moba_left_stack.setCurrentWidget(self.moba_connected_dock)
-        self.moba_connected_dock.initialize_background_state()
-        if owner is not None:
-            owner.terminal_pane.remoteDirectoryChanged.connect(
-                self.moba_connected_dock.follow_reported_terminal_directory
-            )
-            self.moba_connected_dock.follow_reported_terminal_directory()
+        if not was_in_sidebar:
+            self.moba_left_stack.addWidget(dock)
+            dock.initialize_background_state()
+            if owner is not None:
+                dock.follow_reported_terminal_directory()
+        self.moba_left_stack.setCurrentWidget(dock)
         self.set_moba_quick_connect_connected_idle()
         self.set_moba_rail_active("sftp")
         title = moba_connected_window_title(state)
         self.setWindowTitle(title)
         self.apply_moba_titlebar_chrome(title)
-        self.apply_moba_connected_identity_route_properties(state, cast(QWidget, self))
+        self.apply_moba_connected_identity_route_properties(state, window)
         self.apply_moba_connected_identity_route_properties(state, self.tabs)
 
     def apply_moba_connected_identity_route_properties(
@@ -142,12 +150,14 @@ class MobaConnectedSessions:
         )
 
     def refresh_moba_left_dock_for_current_tab(self) -> None:
-        if not self.current_design_is_moba() or not hasattr(self, "moba_left_stack"):
+        if not hasattr(self, "moba_left_stack"):
             self.show_moba_profile_tree()
             return
         widget = self.tabs.currentWidget()
         state = self.moba_connected_state_in_widget(widget)
-        if isinstance(state, MobaConnectedSessionState):
+        if isinstance(state, MobaConnectedSessionState) and (
+            self.current_design_is_moba() or state.state_source != "preview-sample"
+        ):
             self.show_moba_connected_dock(state)
         else:
             self.show_moba_profile_tree()
@@ -269,10 +279,7 @@ class MobaConnectedSessions:
                 f"{title}: {tab_status}",
                 update_base=False,
             )
-        if self.current_design_is_moba():
-            self.show_moba_connected_dock(state)
-        else:
-            self.refresh_moba_left_dock_for_current_tab()
+        self.refresh_moba_left_dock_for_current_tab()
         self.update_session_status()
         self.start_terminal_pane_when_active(panel.terminal_pane, index)
         QTimer.singleShot(

@@ -214,11 +214,16 @@ class RemoteMonitoringRuntime(_MonitoringHost):
                     state="auth-required",
                 )
                 return
+            self.setProperty("mobaBackgroundSshAuthGateForcedMonitoringOff", True)
             self.setProperty("mobaBackgroundSshApplyingAuthGate", True)
             try:
                 control.setChecked(False)
             finally:
                 self.setProperty("mobaBackgroundSshApplyingAuthGate", False)
+            self.set_remote_monitoring_status(
+                "Select SSH metrics below the terminal to sign in for monitoring.",
+                state="auth-required",
+            )
             return
         count = int(
             self.property("mobaRemoteMonitoringRefreshRequestCount") or 0

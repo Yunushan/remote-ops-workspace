@@ -847,8 +847,11 @@ class TerminalPane(QWidget):
     def _on_terminal_scroll_value_changed(self, value: int) -> None:
         """Remember whether the user has intentionally left the live tail."""
 
-        if self._terminal_scroll_programmatic or bool(
-            self.output.property("terminalAlternateScreenRedraw")
+        if (
+            self._terminal_scroll_programmatic
+            or self.output.property("terminalAlternateScreenRedraw")
+            or self.output.property("terminalAlternateScreenScrollbarsHidden")
+            or self.terminal_emulator.alternate_screen_active
         ):
             return
         scroll_bar = _required_gui_value(
@@ -1346,22 +1349,20 @@ class TerminalPane(QWidget):
         # following the live tail.  Scrolling here unconditionally makes
         # cursor-addressed programs (notably htop) jump to the bottom on
         # every keypress and steals a deliberate scrollback position.
-        self.output.setProperty("terminalInputPreservedScrollPosition", True)
+        interrupted = payload == b"\x03"
         submitted_line = b"\r" in payload or b"\n" in payload
-        follow_live_tail = (
-            submitted_line
-            and not self.terminal_emulator.alternate_screen_active
-            and int(accepted) > 0
+        alternate = self.terminal_emulator.alternate_screen_active
+        follow_live_tail = accepted > 0 and (
+            interrupted or (submitted_line and not alternate)
         )
+        self.output.setProperty("terminalInputPreservedScrollPosition", alternate or not follow_live_tail)
         if follow_live_tail:
-            # A submitted shell line starts a new prompt/output cycle.
-            # Mark this before the asynchronous response arrives so a
-            # delayed document/layout event cannot restore old scrollback.
-            self._terminal_follow_output = True
+            # A shell submission or interrupt brings the next prompt into
+            # view. Defer this while a full-screen program owns the grid.
             self._terminal_force_follow_output = True
-            self.output.setProperty("terminalFollowOutput", True)
             self.output.setProperty("terminalInputRequestedLiveTail", True)
-            self.scroll_terminal_to_end()
+            if not alternate:
+                self.scroll_terminal_to_end()
         else:
             self.output.setProperty("terminalInputRequestedLiveTail", False)
         if int(accepted) < len(payload):
@@ -2691,6 +2692,9 @@ class TerminalPane(QWidget):
             # text. Avoid rebuilding the document in that case; this is a
             # common path for htop's cursor and status queries.
             self._rendered_terminal_revision = terminal_revision
+            if not alternate_screen_active and self._terminal_force_follow_output:
+                self._terminal_force_follow_output = False
+                self.scroll_terminal_to_end()
             self.update_remote_cursor_overlay(transcript)
             self.refresh_terminal_input_security(transcript)
             return
@@ -2725,7 +2729,6 @@ class TerminalPane(QWidget):
             # large scrollbar value.
             self._set_terminal_scroll_value(0)
             self._terminal_follow_output = False
-            self._terminal_force_follow_output = False
             self.output.setProperty("terminalFollowOutput", False)
         elif self._terminal_force_follow_output:
             self._terminal_force_follow_output = False
@@ -2909,13 +2912,8 @@ class TerminalPane(QWidget):
             # QTextEdit cursor to document end fights Vim's cursor
             # addressing and produces a visible flash on every redraw.
             self._terminal_scroll_generation += 1
-            scroll_bar = _required_gui_value(
-                self.output.verticalScrollBar(),
-                "terminal vertical scroll bar",
-            )
             self._set_terminal_scroll_value(0)
             self._terminal_follow_output = False
-            self._terminal_force_follow_output = False
             self.output.setProperty("terminalFollowOutput", False)
             return
 

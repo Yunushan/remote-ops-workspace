@@ -1040,6 +1040,38 @@ def test_terminal_submitted_line_restores_live_tail_but_alt_screen_keeps_its_vie
     assert pane.output.property("terminalInputRequestedLiveTail") is False
 
 
+@pytest.mark.parametrize("alternate", [False, True])
+def test_control_c_returns_to_live_prompt(gui_window, monkeypatch, alternate) -> None:
+    from PyQt6.QtCore import QProcess, Qt
+    from PyQt6.QtTest import QTest
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.tabs.addTab(pane, "Interrupt")
+    window.tabs.setCurrentWidget(pane)
+    app.processEvents()
+    pane.append_process_text("output\r\n" * 300)
+    bar = pane.output.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(0)
+    if alternate:
+        pane.append_process_text("\x1b[?1049hfull-screen process")
+    process = _Process(QProcess.ProcessState.Running, accepted=None)
+    with monkeypatch.context() as patch:
+        patch.setattr(pane, "process", process)
+        QTest.keyClick(pane.output, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        assert process.writes == [b"\x03"]
+        if alternate:
+            pane.append_process_text("\rstill running")
+            assert bar.value() == 0
+            pane.append_process_text("\x1b[?1049l")
+        pane.append_process_text("^C\r\n$ ")
+        app.processEvents()
+        assert pane.output.toPlainText().endswith("$ ")
+        assert bar.value() == bar.maximum()
+        assert pane.output.property("terminalFollowOutput") is True
+
+
 def test_terminal_output_flush_latency_and_atomic_frame_edges(gui_window) -> None:
     _app, window = gui_window
     pane = _new_pane(window)

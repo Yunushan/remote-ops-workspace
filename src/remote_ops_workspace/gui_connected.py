@@ -1220,14 +1220,13 @@ def create_moba_connected_classes(
                 control = self.monitoring_control_widgets.get("remote-monitoring")
                 if (
                     auth_gate_forced_monitoring_off
-                    and self.shared_ssh_control_path()
                     and control is not None
                     and not control.isChecked()
                 ):
                     restored_monitoring = True
                     self.setProperty("mobaBackgroundSshAuthGateForcedMonitoringOff", False)
                     control.setChecked(True)
-                if not listing_requested:
+                if not listing_requested and self.property("mobaSftpSidebarActive") is not False:
                     self.request_sftp_refresh(reason="initial-key-agent-auth")
                 if not restored_monitoring:
                     self.activate_initial_monitoring_state()
@@ -2015,7 +2014,12 @@ def create_moba_connected_classes(
 
         def follow_reported_terminal_directory(self) -> bool:
             panel = self.session_panel
-            if self.runtime_shutting_down or not self.state.follow_terminal_folder or panel is None:
+            if (
+                self.runtime_shutting_down
+                or not self.state.follow_terminal_folder
+                or panel is None
+                or self.property("mobaSftpSidebarActive") is False
+            ):
                 return False
             pane = panel.terminal_pane
             path = pane.remote_directory

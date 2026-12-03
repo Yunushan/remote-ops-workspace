@@ -231,7 +231,7 @@ def test_alternate_screen_keeps_viewport_and_invalidates_pending_settle():
     assert pane._terminal_scroll_generation == 2
     assert pane._terminal_scroll_settle_generation == 1
     assert pane._terminal_follow_output is False
-    assert pane._terminal_force_follow_output is False
+    assert pane._terminal_force_follow_output is True
     assert pane.output.properties["terminalFollowOutput"] is False
     pane.output.deleted = True
     pane._terminal_scroll_timer.fire()

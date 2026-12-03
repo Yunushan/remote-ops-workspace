@@ -1956,6 +1956,13 @@ def test_remaining_optional_design_surface_branches(
     window.show_moba_profile_tree()
     assert window.moba_connected_dock is None
 
+    left_stack = window.moba_left_stack
+    del window.moba_left_stack
+    try:
+        window.refresh_moba_left_dock_for_current_tab()
+    finally:
+        window.moba_left_stack = left_stack
+
     profile = Profile(
         name="optional-dock-edge",
         protocol="ssh",

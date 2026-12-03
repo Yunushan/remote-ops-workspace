@@ -3670,6 +3670,7 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     app.processEvents()
     native_duplicate_index = window.tabs.currentIndex()
     native_duplicate_panel = window.tabs.currentWidget()
+    native_duplicate_dock = window.moba_connected_dock
     native_duplicate_state = window.moba_connected_state_in_widget(
         native_duplicate_panel
     )
@@ -3734,7 +3735,10 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             == native_duplicate_state.remote_path
             for pane in native_duplicate_panes
         )
-        and window.moba_connected_dock is None
+        and native_duplicate_dock is not None
+        and native_duplicate_dock.session_panel is native_duplicate_panel
+        and native_duplicate_dock.state.ssh_connection_key == native_duplicate_state.ssh_connection_key
+        and window.moba_left_stack.indexOf(native_duplicate_dock) == -1
         and window.moba_left_stack.currentWidget() is window.profile_list
     )
     record(
@@ -3756,7 +3760,11 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
             "duplicate_sizes": native_duplicate_sizes,
             "size_proportions_match": native_duplicate_proportions_match,
             "pane_count": len(native_duplicate_panes),
-            "moba_dock_present": window.moba_connected_dock is not None,
+            "moba_dock_present": native_duplicate_dock is not None,
+            "moba_dock_owns_duplicate": (
+                native_duplicate_dock is not None
+                and native_duplicate_dock.session_panel is native_duplicate_panel
+            ),
             "left_stack_is_profile_tree": (
                 window.moba_left_stack.currentWidget() is window.profile_list
             ),

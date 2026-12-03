@@ -2698,6 +2698,30 @@ def test_compact_native_layout_controls_remain_readable_and_accessible(
     )
 
 
+def test_native_toolbar_geometry_is_restored_after_preset_changes(gui_window) -> None:
+    app, window = gui_window
+    window.set_design_preset("native")
+    window.resize(1213, 892)
+    app.processEvents()
+    controls = (
+        window.layout_select, window.design_select, window.search_input,
+        window.find_button, *window.layout_toolbar_buttons,
+    )
+    initial_toolbar_height = window.layout_toolbar.height()
+    initial_heights = [control.height() for control in controls]
+    for preset in ("mobaxterm", "mremoteng", "termius", "securecrt", "remmina"):
+        window.set_design_preset(preset)
+        app.processEvents()
+        window.set_design_preset("native")
+        app.processEvents()
+        assert window.layout_toolbar.height() == initial_toolbar_height
+        assert [control.height() for control in controls] == initial_heights
+        assert window.layout_label.isVisibleTo(window)
+        for control in controls:
+            assert control.isVisibleTo(window)
+            assert window.layout_toolbar.rect().contains(control.geometry())
+
+
 def test_sidebar_mouse_resize_survives_chrome_and_preset_refresh(gui_window) -> None:
     app, window = gui_window
     window.set_design_preset("native")

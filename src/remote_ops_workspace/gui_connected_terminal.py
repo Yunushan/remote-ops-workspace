@@ -963,6 +963,14 @@ def create_connected_terminal_class(services: ConnectedGuiServices) -> type[Conn
             layout = QHBoxLayout(bar)
             layout.setContentsMargins(geometry_items[0].static_x, 0, 7, 0)
             layout.setSpacing(0)
+            if self.state.state_source != "preview-sample":
+                refresh = QToolButton(bar)
+                refresh.setObjectName("mobaTelemetryRefresh")
+                refresh.setText("SSH metrics")
+                refresh.setAutoRaise(True)
+                refresh.setToolTip("Enable or refresh metrics. For password-only SSH, sign in for this workspace session.")
+                refresh.clicked.connect(self.refresh_live_telemetry)
+                layout.addWidget(refresh)
             for cell in cells:
                 geometry = moba_telemetry_cell_geometry_for(cell.key)
                 cell_frame = QFrame()
@@ -1050,14 +1058,6 @@ def create_connected_terminal_class(services: ConnectedGuiServices) -> type[Conn
                 cell_layout.addWidget(label, 1)
                 layout.addWidget(cell_frame, geometry.width)
             layout.addStretch(1)
-            if self.state.state_source != "preview-sample":
-                refresh = QToolButton(bar)
-                refresh.setObjectName("mobaTelemetryRefresh")
-                refresh.setText("Refresh metrics")
-                refresh.setAutoRaise(True)
-                refresh.setToolTip("Enable or refresh SSH metrics. A separate login may be needed.")
-                refresh.clicked.connect(self.refresh_live_telemetry)
-                layout.addWidget(refresh)
             bar.setProperty(
                 "mobaTelemetryVisibleCellKeys",
                 list(self.telemetry_cell_frames),

@@ -336,7 +336,9 @@ class ProfileActions:
         pane_plan = terminal_plan_for_profile(profile)
         tab_title = self.profile_tab_label(profile)
         tab_status = self.profile_tab_status()
-        if self.moba_connected_profile_supported(profile):
+        if self.moba_connected_profile_supported(profile) or (
+            self.current_design_id() == "native" and profile.protocol.lower() == "ssh"
+        ):
             self.open_moba_connected_session_tab(
                 profile,
                 pane_plan,

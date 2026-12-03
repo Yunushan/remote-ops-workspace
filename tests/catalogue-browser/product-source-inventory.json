@@ -188,8 +188,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_moba_sessions.py",
-      "sha256": "c27e0e7bcb9ea9c2f6e981c096ada21d44ca815bbec063b25252c9342fc8f455",
-      "size": 14019
+      "sha256": "e934f06f74504eb120f7b6fb8f1d1728708d1dc0432c167584502db476ca5dc9",
+      "size": 13977
     },
     {
       "path": "src/remote_ops_workspace/gui_mremoteng.py",
@@ -318,8 +318,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal.py",
-      "sha256": "dc0a5c5fb7a3128e0d538a3f921751053a52f95b04455cb363fcfd70cadf26aa",
-      "size": 141883
+      "sha256": "210354495b0b85c016e3700b10e8ff07def1c9c92b706520e3b7a83d368bd37f",
+      "size": 141695
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal_grid.py",

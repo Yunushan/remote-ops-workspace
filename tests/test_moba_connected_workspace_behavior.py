@@ -316,14 +316,15 @@ def test_background_sftp_is_auth_gated_and_compact_status_is_visible(
     )
     monkeypatch.setattr(
         dock,
-        "activate_initial_monitoring_state",
-        lambda: monitoring_starts.append(True),
+        "set_remote_monitoring_runtime",
+        lambda enabled, *, immediate: monitoring_starts.append((enabled, immediate)),
     )
 
     dock.activate_initial_background_state()
 
     assert refresh_reasons == ["initial-key-agent-auth"]
-    assert monitoring_starts == [True]
+    assert monitoring_starts == [(True, True)]
+    assert dock.monitoring_control_widgets["remote-monitoring"].isChecked()
     assert dock.property("mobaBackgroundSshAuthAvailable") is True
     assert dock.property("mobaSftpRuntimeState") == "pending"
 

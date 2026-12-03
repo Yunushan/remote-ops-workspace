@@ -1125,6 +1125,8 @@ def test_terminal_render_preserves_manual_scrollback_and_ignores_stale_ansi_rang
     transcript = pane.terminal_emulator.feed("tail\n")
     pane.render_terminal_transcript(transcript)
     assert scroll_bar.value() == 0
+    scroll_bar.setValue(scroll_bar.maximum())
+    assert pane.output.property("terminalFollowOutput") is True
 
     stale_fragment = AnsiTerminalFragment(
         start=len(transcript) + 10,

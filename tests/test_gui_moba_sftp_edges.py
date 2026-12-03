@@ -1297,7 +1297,7 @@ def test_footer_refresh_uses_explicit_auth_for_current_terminal_only(connected_w
 def test_native_view_keeps_monitor_for_the_active_ssh_session(connected_workspace) -> None:
     from PyQt6.QtWidgets import QToolButton
 
-    app, window, panel, dock, _profile = connected_workspace
+    app, window, panel, dock, profile = connected_workspace
     assert window.moba_left_stack.currentWidget() is dock
 
     window.set_design_preset("native")
@@ -1321,6 +1321,16 @@ def test_native_view_keeps_monitor_for_the_active_ssh_session(connected_workspac
     app.processEvents()
     assert dock.runtime_shutting_down
     assert window.moba_connected_dock is None
+
+    window.set_design_preset("native")
+    reopened = window.open_moba_connected_session_tab(
+        profile, TerminalPanePlan(title=profile.name, command=[], source="test"),
+    )
+    app.processEvents()
+    assert reopened.active_moba_sftp_dock() is window.moba_connected_dock
+    assert window.moba_connected_dock is not None
+    assert window.moba_connected_dock.session_panel is reopened
+    assert window.moba_left_stack.currentWidget() is window.profile_list
 
 
 def test_manual_monitoring_refresh_recovers_paused_footer_without_toggle(

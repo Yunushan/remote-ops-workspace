@@ -2692,9 +2692,6 @@ class TerminalPane(QWidget):
             # text. Avoid rebuilding the document in that case; this is a
             # common path for htop's cursor and status queries.
             self._rendered_terminal_revision = terminal_revision
-            if not alternate_screen_active and self._terminal_force_follow_output:
-                self._terminal_force_follow_output = False
-                self.scroll_terminal_to_end()
             self.update_remote_cursor_overlay(transcript)
             self.refresh_terminal_input_security(transcript)
             return

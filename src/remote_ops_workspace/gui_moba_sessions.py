@@ -151,7 +151,6 @@ class MobaConnectedSessions:
 
     def refresh_moba_left_dock_for_current_tab(self) -> None:
         if not hasattr(self, "moba_left_stack"):
-            self.show_moba_profile_tree()
             return
         widget = self.tabs.currentWidget()
         state = self.moba_connected_state_in_widget(widget)

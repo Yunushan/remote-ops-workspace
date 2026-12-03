@@ -14,6 +14,18 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.30]
+
+### Fixed
+
+- Authenticate password-only SSH connections for background monitoring from
+  SSH metrics. Switching between Native and MobaXterm-style views keeps
+  monitoring attached to the active session.
+- Ctrl+C returns to the live terminal prompt after scrolling. Full-screen
+  programs preserve their terminal grid until the shell returns.
+- Native toolbar buttons, text fields, and layout restore consistently
+  after switching presets.
+
 ## [1.0.29]
 
 ### Added
@@ -93,6 +105,7 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
 [Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.29...HEAD
+[1.0.30]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.30
 [1.0.29]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.29
 [1.0.28]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.28
 [1.0.27]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.27

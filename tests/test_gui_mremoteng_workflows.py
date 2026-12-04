@@ -44,6 +44,47 @@ def workspace(monkeypatch, tmp_path):
     app.processEvents()
 
 
+def test_reference_context_menu_targets_and_labels(workspace, monkeypatch):
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QToolButton
+
+    app, window = workspace
+    tree = window.profile_list
+    window.select_profile("Alpha")
+    item = tree.currentItem()
+    edit = window.findChild(QToolButton, "mRemoteNgEditConnection")
+    assert edit.isEnabled() and edit.toolTip()
+    calls = []
+    monkeypatch.setattr(tree, "editItem", lambda row, column: calls.append((row, column)))
+    menu = window.build_profile_context_menu(item)
+    actions = {action.text(): action for action in menu.actions()}
+    assert menu.toolTipsVisible()
+    assert actions["Connection properties"].isEnabled()
+    assert "Ctrl+D" in actions["Duplicate connection"].toolTip()
+    actions["Rename"].trigger()
+    assert calls == [(item, 0)]
+    menu.popup(tree.mapToGlobal(QPoint(8, 8)))
+    app.processEvents()
+    QTest.keyClick(menu, Qt.Key.Key_Escape)
+    assert not menu.isVisible()
+
+    folder_menu = window.build_profile_context_menu(item.parent())
+    folder_actions = {action.text(): action for action in folder_menu.actions()}
+    assert folder_actions["New connection"].isEnabled()
+    assert not folder_actions["Connection properties"].isEnabled()
+    assert not edit.isEnabled()
+
+    window.set_design_preset("mobaxterm")
+    window.select_profile("Alpha")
+    menu = window.build_profile_context_menu()
+    actions = {action.text(): action for action in menu.actions()}
+    assert menu.toolTipsVisible()
+    assert actions["New session"].isEnabled()
+    assert actions["Edit session"].toolTip()
+    assert actions["Remove session"].isEnabled()
+
+
 def test_duplicate_saved_connection_from_menu_and_tree_shortcut(workspace):
     from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest

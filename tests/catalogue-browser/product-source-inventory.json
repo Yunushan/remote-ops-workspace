@@ -18,8 +18,8 @@
     },
     {
       "path": "src/remote_ops_workspace/assets/workspace.qss",
-      "sha256": "b0ae5a0746c02fd135fb4838adc6afd4d22b17756ec34950f6edf753d06e6a37",
-      "size": 32369
+      "sha256": "e15f78404d973ee60f4ca624f6d55f6d8b113f8d89720fbdd01d735a60119598",
+      "size": 33750
     },
     {
       "path": "src/remote_ops_workspace/audit.py",
@@ -118,8 +118,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui.py",
-      "sha256": "7a7e8c075465462734ba70b12242c364070f389ff4eedf4758cfc3844de54ad8",
-      "size": 51034
+      "sha256": "def3e492b33c3ad51fb1c1c826abe38ab75c440b91bdd8eabec67037b98d3839",
+      "size": 51099
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",
@@ -143,13 +143,13 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_dialogs.py",
-      "sha256": "cc436b95902b8d630de0c87b682a71b1508d613889ea7c4bf202557c7b9a17e0",
-      "size": 37755
+      "sha256": "2b1ee24d37b6711aba5cc4b6364dbe1fe230e552646a601c205ae074f7ae79b6",
+      "size": 40002
     },
     {
       "path": "src/remote_ops_workspace/gui_editors.py",
-      "sha256": "401f2ea8afda1df12af73838c70bacc7953992992add23326bd06dd157ca6828",
-      "size": 10694
+      "sha256": "172760b4cd2038791308fa5aec9ab424264d95092b8c963540b7def87fc66ead",
+      "size": 10754
     },
     {
       "path": "src/remote_ops_workspace/gui_home.py",
@@ -193,8 +193,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_mremoteng.py",
-      "sha256": "adbef95b08a499f4d961874c3f2d578a57a76c199cb1c37c19e31f90c6300ed3",
-      "size": 54624
+      "sha256": "866074ac3e4a16520a4f0427d74d043a15b43b0043f4545292a4a209b64ca024",
+      "size": 54754
     },
     {
       "path": "src/remote_ops_workspace/gui_operator_workflows.py",
@@ -243,8 +243,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_actions.py",
-      "sha256": "e1cc2f9ca4963ff6a36c4b7aefe66c0d63be7b5c9a6167392fde6356f472e9c3",
-      "size": 17778
+      "sha256": "acf958979c24f3c365253d5aa18b23fbbf16ace49a1f6146efcf99d673fbb6ca",
+      "size": 19101
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_tree.py",

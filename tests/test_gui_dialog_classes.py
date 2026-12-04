@@ -24,6 +24,61 @@ def gui_window(monkeypatch, tmp_path):
     app.processEvents()
 
 
+@pytest.mark.parametrize(
+    ("preset", "new_title", "edit_title"),
+    [("mobaxterm", "New session", "Edit session"), ("mremoteng", "New connection", "Connection properties")],
+)
+def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(gui_window, preset, new_title, edit_title):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QGroupBox
+
+    app, window = gui_window
+    window.set_design_preset(preset)
+    original = Profile(name="Fixture", protocol="ssh", host="fixture.example.invalid", group="Operations")
+    window.store.add(original)
+    new_dialog = window.create_profile_dialog()
+    try:
+        assert new_dialog.windowTitle() == new_title
+        assert new_dialog.fields["protocol"].accessibleName() == "Protocol"
+        assert "selected protocol" in new_dialog.preset_button.toolTip()
+        if preset == "mobaxterm":
+            assert list(new_dialog.fields)[:2] == ["protocol", "name"]
+            assert [new_dialog.profile_tabs.tabText(i) for i in range(new_dialog.profile_tabs.count())] == [
+                "Connection", "Advanced", "Tunnels", "Notes",
+            ]
+            new_dialog.show_validation_error("Invalid tunnel")
+            assert new_dialog.profile_tabs.currentWidget() is new_dialog.fields["tunnels"].parentWidget()
+        else:
+            sections = new_dialog.findChildren(QGroupBox, "connectionPropertySection")
+            assert [group.title() for group in sections] == ["Display", "Connection", "Protocol", "Advanced"]
+            assert new_dialog.fields["host"].parentWidget().title() == "Connection"
+        new_dialog.show()
+        app.processEvents()
+        new_dialog.fields["name"].setText("New fixture")
+        new_dialog.fields["host"].setText("new.example.invalid")
+        new_dialog.fields["port"].setText("invalid")
+        new_dialog.submit()
+        assert "Port must be an integer" in new_dialog.validation_error.text()
+        assert new_dialog.focusWidget() is new_dialog.fields["port"]
+        new_dialog.reject()
+    finally:
+        new_dialog.deleteLater()
+
+    edit_dialog = window.create_profile_dialog(original)
+    try:
+        assert edit_dialog.windowTitle() == edit_title
+        assert edit_dialog.profile() == original
+        edit_dialog.show()
+        app.processEvents()
+        edit_dialog.fields["host"].setText("unsaved.example.invalid")
+        QTest.keyClick(edit_dialog, Qt.Key.Key_Escape)
+        assert not edit_dialog.isVisible()
+        assert window.store.get(original.name, resolve=False) == original
+    finally:
+        edit_dialog.deleteLater()
+
+
 @pytest.mark.parametrize("protocol", ["ssh1", "sshv1"])
 def test_legacy_protocol_choices_explain_required_security_opt_ins(gui_window, protocol):
     from PyQt6.QtCore import Qt

@@ -53,6 +53,15 @@ def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(g
             sections = new_dialog.findChildren(QGroupBox, "connectionPropertySection")
             assert [group.title() for group in sections] == ["Display", "Connection", "Protocol", "Advanced"]
             assert new_dialog.fields["host"].parentWidget().title() == "Connection"
+        new_dialog.show()
+        app.processEvents()
+        new_dialog.fields["name"].setText("New fixture")
+        new_dialog.fields["host"].setText("new.example.invalid")
+        new_dialog.fields["port"].setText("invalid")
+        new_dialog.submit()
+        assert "Port must be an integer" in new_dialog.validation_error.text()
+        assert new_dialog.focusWidget() is new_dialog.fields["port"]
+        new_dialog.reject()
     finally:
         new_dialog.deleteLater()
 

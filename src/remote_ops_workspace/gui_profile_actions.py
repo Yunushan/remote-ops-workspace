@@ -124,7 +124,10 @@ class ProfileActions:
         edit_action.setEnabled(has_profile)
         if preset == "mremoteng":
             if selected is not None and has_profile and selected.flags() & Qt.ItemFlag.ItemIsEditable:
-                rename = menu.addAction("Rename", lambda: self.profile_list.editItem(selected, 0))
+                rename = _required_gui_value(
+                    menu.addAction("Rename", lambda: self.profile_list.editItem(selected, 0)),
+                    "connection rename action",
+                )
                 rename.setToolTip("Rename the selected connection inline (F2).")
             duplicate = _required_gui_value(
                 menu.addAction("Duplicate connection", self.duplicate_mremoteng_connection),
@@ -134,9 +137,12 @@ class ProfileActions:
             duplicate.setToolTip("Create a copy in the same folder (Ctrl+D).")
         remove_action.setEnabled(has_profile)
         menu.addSeparator()
-        new_action = menu.addAction(
-            {"mobaxterm": "New session", "mremoteng": "New connection"}.get(preset, "New profile"),
-            self.create_profile,
+        new_action = _required_gui_value(
+            menu.addAction(
+                {"mobaxterm": "New session", "mremoteng": "New connection"}.get(preset, "New profile"),
+                self.create_profile,
+            ),
+            "profile context creation action",
         )
         if preset in {"mobaxterm", "mremoteng"}:
             new_action.setToolTip("Open the profile editor without starting a connection.")

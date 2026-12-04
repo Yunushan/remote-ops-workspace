@@ -148,8 +148,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_editors.py",
-      "sha256": "401f2ea8afda1df12af73838c70bacc7953992992add23326bd06dd157ca6828",
-      "size": 10694
+      "sha256": "172760b4cd2038791308fa5aec9ab424264d95092b8c963540b7def87fc66ead",
+      "size": 10754
     },
     {
       "path": "src/remote_ops_workspace/gui_home.py",
@@ -243,8 +243,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_actions.py",
-      "sha256": "4ee23ea5dd0065195cff0bbfc78c015698db25ca3b35cc8ea98dae4527757f47",
-      "size": 18890
+      "sha256": "acf958979c24f3c365253d5aa18b23fbbf16ace49a1f6146efcf99d673fbb6ca",
+      "size": 19101
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_tree.py",

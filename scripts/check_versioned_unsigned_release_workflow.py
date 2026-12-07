@@ -196,8 +196,9 @@ def check_versioned_unsigned_release_workflow(workflow: str | None = None) -> li
         "linux-native": (
             "scripts/make_linux_native.sh",
             "scripts/smoke_linux_native.sh",
-            "- arch: x86_64",
-            "- arch: aarch64",
+            "- arch: x86_64\n            runner: ubuntu-24.04\n",
+            "- arch: aarch64\n            runner: ubuntu-24.04-arm\n",
+            "runs-on: ${{ matrix.runner }}",
             "path: native-dist/linux/*",
         ),
     }

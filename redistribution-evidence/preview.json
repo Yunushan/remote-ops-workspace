@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "release_tag": "v1.0.30",
+  "release_tag": "v1.0.31",
   "channel": "gpl-lgpl",
   "materials": {
     "third_party_notices": {

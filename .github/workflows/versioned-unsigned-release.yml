@@ -433,8 +433,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Keep the builder's glibc baseline compatible with Debian 13.
           - arch: x86_64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             lock: requirements-locks/linux-x86_64.txt
             bootstrap_lock: requirements-locks/linux-x86_64-bootstrap.txt
             appimagetool_sha256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0

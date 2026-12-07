@@ -128,6 +128,15 @@ def test_release_boundary_rejects_missing_early_evidence_preflight() -> None:
     assert any("before builds" in error for error in errors)
 
 
+def test_linux_downloads_keep_the_pinned_builder_baseline() -> None:
+    source = workflow()
+    pinned = "- arch: x86_64\n            runner: ubuntu-24.04"
+    assert pinned in source
+    changed = source.replace(pinned, "- arch: x86_64\n            runner: ubuntu-latest", 1)
+    errors = checker().check_versioned_unsigned_release_workflow(changed)
+    assert any("linux-native missing" in error and "runner: ubuntu-24.04" in error for error in errors)
+
+
 def test_release_boundary_rejects_late_redistribution_gate() -> None:
     source = workflow()
     marker = "      - name: Require exact-artifact preview redistribution evidence\n"

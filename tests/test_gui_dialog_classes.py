@@ -31,7 +31,7 @@ def gui_window(monkeypatch, tmp_path):
 def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(gui_window, preset, new_title, edit_title):
     from PyQt6.QtCore import Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QGroupBox
+    from PyQt6.QtWidgets import QGroupBox, QToolButton
 
     app, window = gui_window
     window.set_design_preset(preset)
@@ -45,8 +45,19 @@ def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(g
         if preset == "mobaxterm":
             assert list(new_dialog.fields)[:2] == ["protocol", "name"]
             assert [new_dialog.profile_tabs.tabText(i) for i in range(new_dialog.profile_tabs.count())] == [
-                "Connection", "Advanced", "Tunnels", "Notes",
+                "Advanced", "Terminal", "Network", "Bookmark",
             ]
+            rdp = new_dialog.findChild(QToolButton, "mobaSessionProtocol-rdp")
+            basic = new_dialog.findChild(QGroupBox, "mobaSessionBasic")
+            assert new_dialog.findChild(QToolButton, "mobaSessionProtocol-ssh").isChecked()
+            assert basic.isAncestorOf(new_dialog.fields["host"])
+            QTest.keyClick(rdp, Qt.Key.Key_Space)
+            assert rdp.isChecked() and new_dialog.fields["protocol"].currentText() == "rdp"
+            assert basic.title() == "Basic RDP settings"
+            assert new_dialog.fields["port"].placeholderText() == "3389"
+            new_dialog.fields["protocol"].setCurrentText("sftp")
+            assert new_dialog.findChild(QToolButton, "mobaSessionProtocol-sftp").isChecked()
+            assert not rdp.isChecked()
             new_dialog.show_validation_error("Invalid tunnel")
             assert new_dialog.profile_tabs.currentWidget() is new_dialog.fields["tunnels"].parentWidget()
         else:
@@ -61,6 +72,11 @@ def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(g
         new_dialog.submit()
         assert "Port must be an integer" in new_dialog.validation_error.text()
         assert new_dialog.focusWidget() is new_dialog.fields["port"]
+        if preset == "mobaxterm":
+            new_dialog.fields["name"].clear()
+            new_dialog.fields["port"].clear()
+            new_dialog.submit()
+            assert new_dialog.profile().name == "new.example.invalid"
         new_dialog.reject()
     finally:
         new_dialog.deleteLater()
@@ -77,6 +93,24 @@ def test_reference_profile_dialog_groups_controls_and_preserves_saved_settings(g
         assert window.store.get(original.name, resolve=False) == original
     finally:
         edit_dialog.deleteLater()
+
+
+def test_moba_protocol_picker_without_window_icon_provider(gui_window):
+    from PyQt6.QtWidgets import QToolButton
+
+    from remote_ops_workspace.gui_dialogs import ProfileDialog
+
+    _app, window = gui_window
+    services = window.create_profile_dialog().services
+    dialog = ProfileDialog(parent=window, services=services, presentation="mobaxterm")
+    try:
+        shell = dialog.findChild(QToolButton, "mobaSessionProtocol-local-shell")
+        shell.click()
+        assert shell.isChecked() and dialog.fields["port"].placeholderText() == ""
+        dialog.submit()
+        assert "profile name is required" in dialog.validation_error.text()
+    finally:
+        dialog.deleteLater()
 
 
 @pytest.mark.parametrize("protocol", ["ssh1", "sshv1"])

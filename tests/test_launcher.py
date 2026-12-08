@@ -1,3 +1,5 @@
+import pytest
+
 import remote_ops_workspace.launcher as launcher_module
 from remote_ops_workspace.launcher import LauncherError, build_launch_plan
 from remote_ops_workspace.models import Profile, Tunnel
@@ -192,6 +194,15 @@ def test_rdp_command_builder_is_safe_list() -> None:
     plan = build_launch_plan(profile)
     assert isinstance(plan.command, list)
     assert any("192.0.2.20" in part for part in plan.command)
+
+
+def test_rdp_brackets_ipv6_and_rejects_port_in_hostname(monkeypatch) -> None:
+    monkeypatch.setattr(launcher_module, "_is_windows", lambda: True)
+    for host in ("2001:db8::20", "[2001:db8::20]"):
+        profile = Profile(name="win", protocol="rdp", host=host, port=3390)
+        assert build_launch_plan(profile).command == ["mstsc", "/v:[2001:db8::20]:3390"]
+    with pytest.raises(LauncherError, match="set the port separately"):
+        build_launch_plan(Profile(name="win", protocol="rdp", host="win.example.invalid:3390"))
 
 
 def test_rdp_native_security_requires_isolated_legacy_target() -> None:

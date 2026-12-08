@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 from .enterprise_policy import assert_profile_launch_allowed, review_profile_launch
 from .gui_designs import gui_design_interaction_state
 from .gui_values import _required_gui_value
-from .launcher import LauncherError, build_launch_plan
+from .launcher import LauncherError, build_launch_plan, start_launch_plan
 from .profile_importers import import_profiles
 from .terminal import terminal_plan_for_profile, terminal_plan_for_sftp_browser
 
@@ -359,12 +359,17 @@ class ProfileActions:
             for note in plan.notes:
                 self.log.append(f"  note: {note}")
             return
+        design_id = self.current_design_id()
+        if plan.protocol == "rdp" and plan.command[0] == "mstsc" and design_id == "native":
+            start_launch_plan(plan)
+            self.log.append(f"{prefix}: {plan.printable()}")
+            return
         pane_plan = terminal_plan_for_profile(profile)
         tab_title = self.profile_tab_label(profile)
         tab_status = self.profile_tab_status()
         is_ssh = profile.protocol.lower() == "ssh"
         use_connected_session = self.moba_connected_profile_supported(profile) or (
-            self.current_design_id() == "native" and is_ssh
+            design_id == "native" and is_ssh
         )
         # The connected panel prepares SFTP plans even when its browser is hidden.
         # Keep an allowed SSH shell available under a policy that prohibits SFTP.

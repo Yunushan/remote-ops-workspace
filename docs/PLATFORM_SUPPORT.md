@@ -480,7 +480,8 @@ frozen Windows native packages, `row gui` delegates to the sibling
 Recommended external clients:
 
 - OpenSSH Client for SSH/SFTP/SCP.
-- MSTSC for RDP.
+- MSTSC for RDP. Desktop connections open in the Windows Remote Desktop
+  Connection window and use Windows' credential prompt or saved credentials.
 - PuTTY for serial, SSH fallback and Telnet fallback.
 - VcXsrv for X11 display workflows.
 - TigerVNC/RealVNC for VNC.

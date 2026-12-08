@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -97,10 +98,20 @@ class ProfileDialog(ScreenBoundedDialog):
         *,
         services: DialogServices,
         tabbed: bool = False,
+        presentation: str = "",
     ) -> None:
         super().__init__(parent, services=services)
         self.setObjectName("workflowDialog")
-        self.setWindowTitle("Profile")
+        moba = presentation == "mobaxterm"
+        mremote = presentation == "mremoteng"
+        if moba or mremote:
+            self.setProperty("profilePresentation", presentation)
+        title_text = "Profile"
+        if moba:
+            title_text = "Edit session" if profile else "New session"
+        elif mremote:
+            title_text = "Connection properties" if profile else "New connection"
+        self.setWindowTitle(title_text)
         self.services.size_for_screen(
             self,
             parent,
@@ -118,14 +129,14 @@ class ProfileDialog(ScreenBoundedDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(10)
-        title = QLabel("Session profile")
+        title = QLabel(title_text if moba or mremote else "Session profile")
         title.setObjectName("workflowTitle")
         subtitle = QLabel(
             "Create or edit a connection profile, including tunnels and protocol options."
         )
         subtitle.setObjectName("workflowSubtitle")
         subtitle.setWordWrap(True)
-        subtitle.setVisible(not tabbed)
+        subtitle.setVisible(not (tabbed or moba or mremote))
         root.addWidget(title)
         root.addWidget(subtitle)
 
@@ -142,17 +153,24 @@ class ProfileDialog(ScreenBoundedDialog):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         field_forms: dict[str, QFormLayout] = {}
-        if tabbed:
+        if tabbed or moba:
             self.profile_tabs = QTabWidget(form_body)
-            self.profile_tabs.setObjectName("remminaProfileEditorTabs")
-            for section, keys in (
-                ("Basic", ("host", "port", "username", "protocol_defaults")),
-                ("Advanced", ("identity_file", "credential_ref", "options")),
-                ("Behavior", ("path", "url", "command")),
-                ("SSH Tunnel", ("tunnels",)),
-                ("Notes", ("description",)),
-            ):
+            self.profile_tabs.setObjectName("mobaSessionEditorTabs" if moba else "remminaProfileEditorTabs")
+            sections = (
+                (("Connection", ("host", "port", "username", "protocol_defaults")),
+                 ("Advanced", ("identity_file", "credential_ref", "options", "path", "url", "command")),
+                 ("Tunnels", ("tunnels",)),
+                 ("Notes", ("group", "tags", "description")))
+                if moba else
+                (("Basic", ("host", "port", "username", "protocol_defaults")),
+                 ("Advanced", ("identity_file", "credential_ref", "options")),
+                 ("Behavior", ("path", "url", "command")),
+                 ("SSH Tunnel", ("tunnels",)),
+                 ("Notes", ("description",)))
+            )
+            for section, keys in sections:
                 page = QWidget()
+                page.setObjectName("mobaSessionEditorPage" if moba else "remminaProfileEditorPage")
                 page_form = QFormLayout(page)
                 page_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
                 page_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -160,8 +178,22 @@ class ProfileDialog(ScreenBoundedDialog):
                 for key in keys:
                     field_forms[key] = page_form
                     self.profile_tab_indices[key] = index
+        elif mremote:
+            for section, keys in (
+                ("Display", ("name", "group", "tags")),
+                ("Connection", ("host", "username", "identity_file", "credential_ref")),
+                ("Protocol", ("protocol", "port", "protocol_defaults")),
+                ("Advanced", ("path", "url", "command", "options", "tunnels", "description")),
+            ):
+                group = QGroupBox(section, form_body)
+                group.setObjectName("connectionPropertySection")
+                group_form = QFormLayout(group)
+                group_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+                group_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+                form.addRow(group)
+                field_forms.update(dict.fromkeys(keys, group_form))
 
-        for key, label in [
+        fields = [
             ("name", "Name"),
             ("protocol", "Protocol"),
             ("host", "Host"),
@@ -174,7 +206,10 @@ class ProfileDialog(ScreenBoundedDialog):
             ("command", "Command"),
             ("identity_file", "Identity file"),
             ("credential_ref", "Credential ref"),
-        ]:
+        ]
+        if moba:
+            fields[0], fields[1] = fields[1], fields[0]
+        for key, label in fields:
             widget: QLineEdit | QComboBox
             if key == "protocol":
                 widget = QComboBox()
@@ -201,11 +236,15 @@ class ProfileDialog(ScreenBoundedDialog):
             else:
                 widget = QLineEdit(data[key])
             widget.setObjectName(f"profile{key.title().replace('_', '')}")
+            if moba or mremote:
+                widget.setAccessibleName(label)
             self.fields[key] = widget
             field_forms.get(key, form).addRow(label, widget)
 
         self.preset_button = QPushButton("Apply protocol defaults")
         self.preset_button.setObjectName("profileProtocolDefaults")
+        if moba or mremote:
+            self.preset_button.setToolTip("Apply the selected protocol’s port and option defaults.")
         self.preset_note = QLabel(
             "Sets safe port and option defaults; existing identity fields are kept."
         )
@@ -269,6 +308,8 @@ class ProfileDialog(ScreenBoundedDialog):
         self.buttons.accepted.connect(self.submit)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
+        if moba and profile is None:
+            self.fields["protocol"].setFocus()
 
     @staticmethod
     def configure_multiline_editor(editor: QPlainTextEdit, object_name: str) -> None:

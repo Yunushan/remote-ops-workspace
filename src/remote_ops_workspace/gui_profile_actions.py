@@ -78,8 +78,11 @@ class ProfileActions:
             else None
         )
         has_profile = isinstance(profile_name, str) and bool(profile_name)
+        preset = self.current_design_id()
         menu = QMenu(self.profile_list)
         menu.setObjectName("profileTreeContextMenu")
+        menu.setProperty("profilePresentation", preset)
+        menu.setToolTipsVisible(preset in {"mobaxterm", "mremoteng"})
         connect_action = _required_gui_value(
             menu.addAction(
                 "Connect",
@@ -105,23 +108,45 @@ class ProfileActions:
             action.setEnabled(has_profile)
         menu.addSeparator()
         edit_action = _required_gui_value(
-            menu.addAction("Edit profile", self.edit_selected_profile),
+            menu.addAction(
+                {"mobaxterm": "Edit session", "mremoteng": "Connection properties"}.get(preset, "Edit profile"),
+                self.edit_selected_profile,
+            ),
             "profile context edit action",
         )
         remove_action = _required_gui_value(
-            menu.addAction("Remove profile", self.remove_selected_profile),
+            menu.addAction(
+                {"mobaxterm": "Remove session", "mremoteng": "Delete connection"}.get(preset, "Remove profile"),
+                self.remove_selected_profile,
+            ),
             "profile context remove action",
         )
         edit_action.setEnabled(has_profile)
-        if self.current_design_id() == "mremoteng":
+        if preset == "mremoteng":
+            if selected is not None and has_profile and selected.flags() & Qt.ItemFlag.ItemIsEditable:
+                rename = _required_gui_value(
+                    menu.addAction("Rename", lambda: self.profile_list.editItem(selected, 0)),
+                    "connection rename action",
+                )
+                rename.setToolTip("Rename the selected connection inline (F2).")
             duplicate = _required_gui_value(
                 menu.addAction("Duplicate connection", self.duplicate_mremoteng_connection),
                 "duplicate connection action",
             )
             duplicate.setEnabled(has_profile)
+            duplicate.setToolTip("Create a copy in the same folder (Ctrl+D).")
         remove_action.setEnabled(has_profile)
         menu.addSeparator()
-        menu.addAction("New profile", self.create_profile)
+        new_action = _required_gui_value(
+            menu.addAction(
+                {"mobaxterm": "New session", "mremoteng": "New connection"}.get(preset, "New profile"),
+                self.create_profile,
+            ),
+            "profile context creation action",
+        )
+        if preset in {"mobaxterm", "mremoteng"}:
+            new_action.setToolTip("Open the profile editor without starting a connection.")
+            edit_action.setToolTip("Edit the selected profile’s saved settings.")
         menu.addAction("Refresh profiles", self.refresh_profiles)
         return menu
 

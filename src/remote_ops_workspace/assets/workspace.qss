@@ -758,9 +758,42 @@ QLabel#mRemoteNgConfigPropertyHelp {
 QTreeWidget#mRemoteNgConnectionProperties::item:hover:!selected {
   background: ${control};
 }
+QTabWidget#mobaSessionEditorTabs::pane {
+  background: ${pane};
+  border: 1px solid ${pane_border};
+}
+QTabWidget#mobaSessionEditorTabs QWidget#mobaSessionEditorPage {
+  background: ${pane};
+}
+QTabWidget#mobaSessionEditorTabs QTabBar::tab {
+  min-width: 0;
+  padding: 5px 9px;
+}
+QTabWidget#mobaSessionEditorTabs QTabBar::tab:enabled:hover:!selected,
 QTabWidget#remminaProfileEditorTabs QTabBar::tab:enabled:hover:!selected {
   background: ${control};
   color: ${control_text};
+}
+QMenu#profileTreeContextMenu[profilePresentation="mobaxterm"],
+QMenu#profileTreeContextMenu[profilePresentation="mremoteng"] {
+  background: ${pane};
+  color: ${control_text};
+  border: 1px solid ${pane_border};
+}
+QMenu#profileTreeContextMenu[profilePresentation="mobaxterm"]::item:selected:enabled,
+QMenu#profileTreeContextMenu[profilePresentation="mremoteng"]::item:selected:enabled {
+  background: ${sidebar_selected};
+  color: ${sidebar_selected_text};
+}
+QDialog#workflowDialog[profilePresentation="mobaxterm"] QLineEdit:focus,
+QDialog#workflowDialog[profilePresentation="mobaxterm"] QComboBox:focus,
+QDialog#workflowDialog[profilePresentation="mobaxterm"] QPlainTextEdit:focus,
+QDialog#workflowDialog[profilePresentation="mremoteng"] QLineEdit:focus,
+QDialog#workflowDialog[profilePresentation="mremoteng"] QComboBox:focus,
+QDialog#workflowDialog[profilePresentation="mremoteng"] QPlainTextEdit:focus,
+QToolButton#mRemoteNgEditConnection:enabled:hover,
+QToolButton#mRemoteNgEditConnection:focus {
+  border-color: ${primary};
 }
 QLabel#remminaProfileListTitle {
   color: ${control_text};

@@ -891,11 +891,13 @@ def create_main_window(
             self.set_root_sidebar_width(self.preferred_sidebar_width(min(profile_width, 430)))
 
         def create_profile_dialog(self, profile: Profile | None = None) -> ProfileDialog:
+            preset = self.current_design_id()
             return ProfileDialog(
                 profile,
                 self,
                 services=dialog_services,
-                tabbed=self.current_design_id() == "remmina",
+                tabbed=preset == "remmina",
+                presentation=preset,
             )
 
         def create_layout_dialog(self, layout: Layout | None = None) -> LayoutDialog:

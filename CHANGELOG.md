@@ -14,6 +14,16 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.31]
+
+### Fixed
+
+- Keep SSH Quick Connect available in SSH-only mode.
+- Improve profile creation and editing in MobaXterm-style and mRemoteNG-style
+  layouts, including protocol selection, field validation, and keyboard access.
+- Build the unsigned Linux AMD64 packages on Ubuntu 24.04 so the Debian
+  package installs on Debian 13.
+
 ## [1.0.30]
 
 ### Fixed
@@ -104,7 +114,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.29...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.31...HEAD
+[1.0.31]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.31
 [1.0.30]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.30
 [1.0.29]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.29
 [1.0.28]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.28

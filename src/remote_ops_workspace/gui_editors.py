@@ -297,12 +297,15 @@ def _optional_port(value: str | None, protocol: str) -> int | None:
     text = safe.clean_text((value or "").strip(), f"{protocol} port", allow_empty=True)
     if not text:
         return None
-    return safe.port(_int(text, 0), f"{protocol} port")
+    try:
+        number = int(text)
+    except ValueError as exc:
+        raise ValueError("Port must be an integer") from exc
+    return safe.port(number, f"{protocol} port")
 
 
 def _int(value: str, line_number: int) -> int:
     try:
         return int(value)
     except ValueError as exc:
-        label = "value" if line_number == 0 else f"line {line_number} value"
-        raise ValueError(f"{label} must be an integer: {value}") from exc
+        raise ValueError(f"line {line_number} value must be an integer: {value}") from exc

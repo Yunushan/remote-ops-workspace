@@ -585,7 +585,7 @@ def test_source_archive_records_pin_official_urls_versions_and_upstream_digests(
     module = checker()
     upstream_digests = {
         "pyqt6_source": "17bb18b3ae953ab54b23026291ecea2579b028597b56c281a752c8ed66dd1a58",
-        "qt_source": "98ff4f44bac6ec3e1e62ee2a4316ae0e3d15badb015d753cc0268a20db52f165",
+        "qt_source": "cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f",
     }
     with patch.object(module, "fetch_upstream_checksum", side_effect=lambda key, _url, _filename: upstream_digests[key]):
         materials = module.evidence_materials(*committed_preview_evidence)
@@ -599,10 +599,10 @@ def test_source_archive_records_pin_official_urls_versions_and_upstream_digests(
         "sha256": "17bb18b3ae953ab54b23026291ecea2579b028597b56c281a752c8ed66dd1a58",
         "upstream_checksum_page": "https://pypi.org/pypi/PyQt6/6.12.1/json",
     }
-    assert records["qt_source"]["version"] == "6.12.0"
-    assert records["qt_source"]["filename"] == "qt-everywhere-src-6.12.0.tar.xz"
+    assert records["qt_source"]["version"] == "6.12.1"
+    assert records["qt_source"]["filename"] == "qt-everywhere-src-6.12.1.tar.xz"
     assert records["qt_source"]["url"].startswith("https://download.qt.io/official_releases/")
-    assert records["qt_source"]["sha256"] == "98ff4f44bac6ec3e1e62ee2a4316ae0e3d15badb015d753cc0268a20db52f165"
+    assert records["qt_source"]["sha256"] == "cedb7a6dd4aec5d1c9d03df46028a523c9a274869528a6f3041667f47d14966f"
 
 
 def test_official_checksum_parsers_extract_pinned_archive_digests() -> None:
@@ -679,14 +679,14 @@ def test_capture_builder_inventory_uses_installed_distribution_metadata(tmp_path
     tag = "v1.0.27"
     for name in module.target_asset_names(tag, target):
         (assets / name).write_bytes(b"actual asset")
-    versions = {"pyqt6": "6.12.1", "pyqt6-qt6": "6.12.0"}
+    versions = {"pyqt6": "6.12.1", "pyqt6-qt6": "6.12.1"}
     with patch.object(module, "installed_distribution_versions", return_value=versions):
         record = module.capture_builder_inventory(
             assets_dir=assets, tag=tag, sha="a" * 40,
             repository="owner/project", target=target,
         )
     assert record["distribution_inventory_source"] == "importlib.metadata"
-    assert record["distributions"] == {"PyQt6": "6.12.1", "PyQt6-Qt6": "6.12.0"}
+    assert record["distributions"] == {"PyQt6": "6.12.1", "PyQt6-Qt6": "6.12.1"}
     assert set(record["assets_sha256"]) == module.target_asset_names(tag, target)
 
 

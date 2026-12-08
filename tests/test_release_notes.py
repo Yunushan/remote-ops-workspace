@@ -55,8 +55,10 @@ def test_unsigned_preview_notes_report_boundaries(tmp_path: Path, monkeypatch) -
     assert "Strict MobaXterm parity evidence accepted for this source is 0/8" in notes
     assert "must not be treated as trusted production artifacts" in notes
     assert "GUI package licenses and corresponding source" in notes
-    assert "PyQt6 6.12.1 source" in notes
-    assert "Qt 6.12.0 source" in notes
+    toolchain = load_json(Path("."), "configs/release_toolchain.json")
+    pins = {package["name"]: package["version"] for package in toolchain["python_packages"]}
+    assert f"PyQt6 {pins['PyQt6']} source" in notes
+    assert f"Qt {pins['PyQt6-Qt6']} source" in notes
     assert "17bb18b3ae953ab54b23026291ecea2579b028597b56c281a752c8ed66dd1a58" in notes
 
 

@@ -14,6 +14,19 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.32]
+
+### Fixed
+
+- Open Remote Desktop connections directly in the Windows Remote Desktop client from
+  the Native layout. Format IPv6 addresses correctly for RDP clients.
+- Update the MobaXterm-style session editor with a protocol chooser, a compact
+  connection form, and grouped session settings.
+
+### Changed
+
+- Update the bundled Qt runtime to 6.12.1.
+
 ## [1.0.31]
 
 ### Fixed
@@ -114,7 +127,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.31...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.32...HEAD
+[1.0.32]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32
 [1.0.31]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.31
 [1.0.30]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.30
 [1.0.29]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.29

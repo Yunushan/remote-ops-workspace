@@ -2,17 +2,19 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypeVar
+from typing import Protocol, TypeVar, cast
 
-from PyQt6.QtCore import QProcess, Qt, QTimer
-from PyQt6.QtGui import QShowEvent, QTextCharFormat, QTextCursor
+from PyQt6.QtCore import QProcess, QSize, Qt, QTimer
+from PyQt6.QtGui import QIcon, QShowEvent, QTextCharFormat, QTextCursor
 from PyQt6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -48,6 +50,7 @@ from .gui_editors import (
     protocol_preset_editor_data,
 )
 from .gui_processes import _background_process
+from .launcher import DEFAULT_PORTS
 from .layouts import Layout, layout_splitter_size_lengths, validate_layout
 from .models import Profile
 from .process_status import ProcessStatusError
@@ -99,6 +102,7 @@ class ProfileDialog(ScreenBoundedDialog):
         services: DialogServices,
         tabbed: bool = False,
         presentation: str = "",
+        protocol_icon: Callable[[str], QIcon] | None = None,
     ) -> None:
         super().__init__(parent, services=services)
         self.setObjectName("workflowDialog")
@@ -115,7 +119,7 @@ class ProfileDialog(ScreenBoundedDialog):
         self.services.size_for_screen(
             self,
             parent,
-            maximum_width=560,
+            maximum_width=880 if moba else 560,
             maximum_height=720,
             minimum_width=460,
             minimum_height=420,
@@ -123,6 +127,7 @@ class ProfileDialog(ScreenBoundedDialog):
         data = profile_to_editor_data(profile)
         self.fields: dict[str, QLineEdit | QComboBox | QPlainTextEdit] = {}
         self._validated_profile: Profile | None = None
+        self._suggest_session_name = moba and profile is None
         self.profile_tabs: QTabWidget | None = None
         self.profile_tab_indices: dict[str, int] = {}
 
@@ -153,14 +158,25 @@ class ProfileDialog(ScreenBoundedDialog):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         field_forms: dict[str, QFormLayout] = {}
+        if moba:
+            basic = QGroupBox(form_body)
+            basic.setObjectName("mobaSessionBasic")
+            basic_layout = QHBoxLayout(basic)
+            for key, stretch in (("host", 3), ("username", 2), ("port", 1)):
+                column = QWidget(basic)
+                column_form = QFormLayout(column)
+                column_form.setContentsMargins(0, 0, 0, 0)
+                column_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+                field_forms[key] = column_form
+                basic_layout.addWidget(column, stretch)
         if tabbed or moba:
             self.profile_tabs = QTabWidget(form_body)
             self.profile_tabs.setObjectName("mobaSessionEditorTabs" if moba else "remminaProfileEditorTabs")
             sections = (
-                (("Connection", ("host", "port", "username", "protocol_defaults")),
-                 ("Advanced", ("identity_file", "credential_ref", "options", "path", "url", "command")),
-                 ("Tunnels", ("tunnels",)),
-                 ("Notes", ("group", "tags", "description")))
+                (("Advanced", ("identity_file", "credential_ref", "options", "protocol_defaults")),
+                 ("Terminal", ("path", "url", "command")),
+                 ("Network", ("tunnels",)),
+                 ("Bookmark", ("name", "group", "tags", "description")))
                 if moba else
                 (("Basic", ("host", "port", "username", "protocol_defaults")),
                  ("Advanced", ("identity_file", "credential_ref", "options")),
@@ -179,7 +195,7 @@ class ProfileDialog(ScreenBoundedDialog):
                     field_forms[key] = page_form
                     self.profile_tab_indices[key] = index
         elif mremote:
-            for section, keys in (
+            for section, property_keys in (
                 ("Display", ("name", "group", "tags")),
                 ("Connection", ("host", "username", "identity_file", "credential_ref")),
                 ("Protocol", ("protocol", "port", "protocol_defaults")),
@@ -191,7 +207,7 @@ class ProfileDialog(ScreenBoundedDialog):
                 group_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
                 group_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
                 form.addRow(group)
-                field_forms.update(dict.fromkeys(keys, group_form))
+                field_forms.update(dict.fromkeys(property_keys, group_form))
 
         fields = [
             ("name", "Name"),
@@ -239,7 +255,23 @@ class ProfileDialog(ScreenBoundedDialog):
             if moba or mremote:
                 widget.setAccessibleName(label)
             self.fields[key] = widget
+            if moba and isinstance(widget, QComboBox):
+                form.addRow(self.moba_protocol_choices(widget, protocol_icon))
+                label = "All protocols"
             field_forms.get(key, form).addRow(label, widget)
+
+        if moba:
+            form.addRow(basic)
+            selector = cast(QComboBox, self.fields["protocol"])
+            port_input = cast(QLineEdit, self.fields["port"])
+
+            def update_basic(protocol: str) -> None:
+                basic.setTitle(f"Basic {protocol.upper()} settings")
+                default = DEFAULT_PORTS.get(protocol)
+                port_input.setPlaceholderText(str(default) if default else "")
+
+            selector.currentTextChanged.connect(update_basic)
+            update_basic(selector.currentText())
 
         self.preset_button = QPushButton("Apply protocol defaults")
         self.preset_button.setObjectName("profileProtocolDefaults")
@@ -309,7 +341,50 @@ class ProfileDialog(ScreenBoundedDialog):
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
         if moba and profile is None:
-            self.fields["protocol"].setFocus()
+            self.fields["host"].setFocus()
+
+    def moba_protocol_choices(
+        self, selector: QComboBox, icon_for: Callable[[str], QIcon] | None,
+    ) -> QWidget:
+        choices = QWidget()
+        choices.setObjectName("mobaSessionProtocolChoices")
+        layout = QGridLayout(choices)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+        group = QButtonGroup(choices)
+        actions = (
+            ("ssh", "SSH"), ("telnet", "Telnet"), ("rsh", "Rsh"), ("xdmcp", "XDMCP"),
+            ("rdp", "RDP"), ("vnc", "VNC"), ("ftp", "FTP"), ("sftp", "SFTP"),
+            ("serial", "Serial"), ("local-shell", "Shell"), ("https", "Browser"), ("mosh", "Mosh"),
+        )
+        buttons: dict[str, QToolButton] = {}
+        for index, (protocol, label) in enumerate(actions):
+            button = QToolButton(choices)
+            button.setObjectName(f"mobaSessionProtocol-{protocol}")
+            button.setText(label)
+            button.setAccessibleName(label)
+            button.setToolTip(f"Configure a {label} session")
+            button.setCheckable(True)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            if icon_for is not None:
+                button.setIcon(icon_for(protocol))
+                button.setIconSize(QSize(21, 21))
+            button.clicked.connect(lambda _checked=False, name=protocol: selector.setCurrentText(name))
+            group.addButton(button)
+            buttons[protocol] = button
+            layout.addWidget(button, index // 6, index % 6)
+
+        def sync_selection(protocol: str) -> None:
+            group.setExclusive(False)
+            for name, button in buttons.items():
+                button.setChecked(name == protocol)
+            group.setExclusive(True)
+
+        selector.currentTextChanged.connect(sync_selection)
+        sync_selection(selector.currentText())
+        return choices
 
     @staticmethod
     def configure_multiline_editor(editor: QPlainTextEdit, object_name: str) -> None:
@@ -320,8 +395,11 @@ class ProfileDialog(ScreenBoundedDialog):
         editor.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def submit(self) -> None:
+        data = self.editor_data()
+        if self._suggest_session_name and not data["name"].strip() and data["host"].strip():
+            data["name"] = data["host"].strip()
         try:
-            self._validated_profile = profile_from_editor_data(self.editor_data())
+            self._validated_profile = profile_from_editor_data(data)
         except ValueError as exc:
             self.show_validation_error(str(exc))
             return

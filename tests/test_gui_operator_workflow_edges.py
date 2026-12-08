@@ -578,6 +578,26 @@ def test_design_transition_depth_and_empty_workspace_are_safe(gui_window) -> Non
     assert window.property("designTransitionActive") is False
 
 
+def test_windows_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch):
+    from remote_ops_workspace import gui_profile_actions, launcher
+
+    _app, window = gui_window
+    window.set_design_preset("native")
+    monkeypatch.setattr(launcher, "_is_windows", lambda: True)
+    calls = []
+    monkeypatch.setattr(gui_profile_actions, "start_launch_plan", calls.append)
+    profile = Profile(name="Desk", protocol="rdp", host="desk.example.invalid", port=3390)
+    window.store.add(profile)
+    window.refresh_profiles()
+    window.select_profile(profile.name)
+    original_tab_count = window.tabs.count()
+    window.connect_selected(True)
+    assert not calls
+    window.connect_selected(False)
+    assert [plan.command for plan in calls] == [["mstsc", "/v:desk.example.invalid:3390"]]
+    assert window.tabs.count() == original_tab_count
+
+
 def test_launch_files_find_and_recover_session_edges(gui_window, monkeypatch) -> None:
     from PyQt6.QtWidgets import QMessageBox, QTextEdit
 

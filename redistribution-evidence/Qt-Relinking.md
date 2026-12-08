@@ -1,7 +1,7 @@
 # Rebuild the GUI with a modified Qt library
 
-The Windows x64/ARM64 and macOS GUI packages use PyQt6 6.12.1 with Qt 6.12.0.
-The files `PyQt6-6.12.1-source.json` and `qt-everywhere-src-6.12.0-source.json`
+The Windows x64/ARM64 and macOS GUI packages use PyQt6 6.12.1 with Qt 6.12.1.
+The files `PyQt6-6.12.1-source.json` and `qt-everywhere-src-6.12.1-source.json`
 next to this guide give the source archive URLs and SHA-256 digests.
 
 ## Prepare the replacement
@@ -11,7 +11,7 @@ for the target architecture. Windows packaging also uses WiX and Inno Setup.
 On macOS, use the native Apple build and packaging tools.
 
 Prepare a local `PyQt6-Qt6` runtime wheel for the same platform and architecture
-with your modified, binary-compatible Qt 6.12.0 libraries and plugins. One way
+with your modified, binary-compatible Qt 6.12.1 libraries and plugins. One way
 to make it is to unpack the matching upstream runtime wheel with `wheel unpack`,
 replace the libraries you built under `PyQt6/Qt6`, and run `wheel pack` on the
 unpacked directory to regenerate the wheel and its file hashes. Preserve the

@@ -84,9 +84,9 @@ def test_probe_validates_the_loaded_qt_patch_version(monkeypatch: pytest.MonkeyP
 @pytest.mark.parametrize(
     ("qt_distribution", "qt_runtime", "expected"),
     [
-        ("6.12.0", "6.12.0", []),
-        ("6.12.1", "6.12.0", ["PyQt6-Qt6 distribution 6.12.1 differs from release source pin 6.12.0"]),
-        ("6.12.0", "6.12.1", ["Qt runtime 6.12.1 differs from release source pin 6.12.0"]),
+        ("6.12.1", "6.12.1", []),
+        ("6.12.0", "6.12.1", ["PyQt6-Qt6 distribution 6.12.0 differs from release source pin 6.12.1"]),
+        ("6.12.1", "6.12.0", ["Qt runtime 6.12.0 differs from release source pin 6.12.1"]),
     ],
 )
 def test_release_source_pins_require_exact_qt_patch(

@@ -84,7 +84,7 @@
     },
     {
       "name": "PyQt6-Qt6",
-      "version": "6.12.0",
+      "version": "6.12.1",
       "purpose": "Pinned Qt runtime wheel used by PyQt6 native GUI bundles."
     },
     {

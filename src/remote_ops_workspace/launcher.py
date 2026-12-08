@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 import shlex
@@ -186,14 +187,19 @@ def build_launch_plan(profile: Profile, *, policy_path: Path | None = None) -> L
 
 def launch(profile: Profile, dry_run: bool = False) -> LaunchPlan:
     plan = build_launch_plan(profile)
-    safe.argv_list(plan.command, "launch command")
     if dry_run:
-        return plan
+        safe.argv_list(plan.command, "launch command")
+    else:
+        start_launch_plan(plan)
+    return plan
+
+
+def start_launch_plan(plan: LaunchPlan) -> None:
+    safe.argv_list(plan.command, "launch command")
     if plan.environment:
         subprocess.Popen(plan.command, env={**os.environ, **plan.environment})  # noqa: S603
     else:
         subprocess.Popen(plan.command)  # noqa: S603 - command is built as an argv list, not shell=True
-    return plan
 
 
 def protocol_clients(*, include_plugins: bool = True) -> dict[str, list[str]]:
@@ -633,13 +639,21 @@ def _require_cleartext_protocol_opt_in(profile: Profile) -> None:
 def _build_rdp(profile: Profile) -> LaunchPlan:
     host = _host(profile)
     port = _port(profile, "rdp")
+    if ":" in host or host.startswith("[") or host.endswith("]"):
+        address = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        try:
+            ipaddress.IPv6Address(address)
+        except ipaddress.AddressValueError as exc:
+            raise LauncherError("Enter the RDP hostname or IP address and set the port separately.") from exc
+        host = f"[{address}]"
+    destination = f"/v:{host}:{port}"
     notes: list[str] = []
     security = _option_enum(profile.options, "security", "rdp_security", allowed={"ext", "nla", "rdp", "tls"})
     if security == "rdp":
         _require_legacy_rdp_security_opt_in(profile.options)
         notes.append("RDP native security is a legacy compatibility mode; use only for isolated XP remote targets.")
     if _is_windows():
-        cmd = ["mstsc", f"/v:{host}:{port}"]
+        cmd = ["mstsc", destination]
         if _option_bool(profile.options, "fullscreen"):
             cmd.append("/f")
         else:
@@ -657,7 +671,7 @@ def _build_rdp(profile: Profile) -> LaunchPlan:
                 cmd.append(mstsc_flag)
         return LaunchPlan("rdp", cmd, [*notes, "Uses Windows MSTSC."])
     executable = _first_available(["xfreerdp", "wlfreerdp"]) or "xfreerdp"
-    cmd = [executable, f"/v:{host}:{port}"]
+    cmd = [executable, destination]
     if profile.username:
         cmd.append(f"/u:{safe.clean_text(profile.username, 'username')}")
     domain = _option(profile.options, "domain")

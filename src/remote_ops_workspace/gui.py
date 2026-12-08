@@ -898,6 +898,7 @@ def create_main_window(
                 services=dialog_services,
                 tabbed=preset == "remmina",
                 presentation=preset,
+                protocol_icon=self.profile_icon_for_protocol,
             )
 
         def create_layout_dialog(self, layout: Layout | None = None) -> LayoutDialog:

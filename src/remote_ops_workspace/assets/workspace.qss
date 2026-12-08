@@ -758,6 +758,22 @@ QLabel#mRemoteNgConfigPropertyHelp {
 QTreeWidget#mRemoteNgConnectionProperties::item:hover:!selected {
   background: ${control};
 }
+QWidget#mobaSessionProtocolChoices QToolButton {
+  background: ${control};
+  border: 1px solid ${control_border};
+  border-radius: 6px;
+  color: ${control_text};
+  padding: 5px 3px;
+}
+QWidget#mobaSessionProtocolChoices QToolButton:hover,
+QWidget#mobaSessionProtocolChoices QToolButton:focus {
+  border-color: ${primary};
+}
+QWidget#mobaSessionProtocolChoices QToolButton:checked {
+  background: ${sidebar_selected};
+  border-color: ${primary};
+  color: ${sidebar_selected_text};
+}
 QTabWidget#mobaSessionEditorTabs::pane {
   background: ${pane};
   border: 1px solid ${pane_border};

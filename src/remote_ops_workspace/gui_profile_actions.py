@@ -359,7 +359,8 @@ class ProfileActions:
             for note in plan.notes:
                 self.log.append(f"  note: {note}")
             return
-        if plan.protocol == "rdp" and plan.command[0] == "mstsc":
+        design_id = self.current_design_id()
+        if plan.protocol == "rdp" and plan.command[0] == "mstsc" and design_id == "native":
             start_launch_plan(plan)
             self.log.append(f"{prefix}: {plan.printable()}")
             return
@@ -368,7 +369,7 @@ class ProfileActions:
         tab_status = self.profile_tab_status()
         is_ssh = profile.protocol.lower() == "ssh"
         use_connected_session = self.moba_connected_profile_supported(profile) or (
-            self.current_design_id() == "native" and is_ssh
+            design_id == "native" and is_ssh
         )
         # The connected panel prepares SFTP plans even when its browser is hidden.
         # Keep an allowed SSH shell available under a policy that prohibits SFTP.

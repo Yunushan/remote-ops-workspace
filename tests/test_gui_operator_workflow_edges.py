@@ -596,6 +596,13 @@ def test_windows_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch
     window.connect_selected(False)
     assert [plan.command for plan in calls] == [["mstsc", "/v:desk.example.invalid:3390"]]
     assert window.tabs.count() == original_tab_count
+    window.set_design_preset("remmina")
+    window.select_profile(profile.name)
+    panes = []
+    monkeypatch.setattr(window, "open_terminal_tab", lambda plan, **_kwargs: panes.append(plan))
+    window.connect_selected(False)
+    assert len(calls) == 1
+    assert [plan.command for plan in panes] == [["mstsc", "/v:desk.example.invalid:3390"]]
 
 
 def test_launch_files_find_and_recover_session_edges(gui_window, monkeypatch) -> None:

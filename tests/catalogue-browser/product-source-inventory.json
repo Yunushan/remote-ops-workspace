@@ -243,8 +243,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_actions.py",
-      "sha256": "6813262a9c6972f00b1d7816b552f62e3241e8097c92c3e5c089c53fb7e118d1",
-      "size": 19302
+      "sha256": "cd76f94acd418d6e44ecec842dcfeb6164713144b619223eab27b3185cc9ff38",
+      "size": 19358
     },
     {
       "path": "src/remote_ops_workspace/gui_profile_tree.py",

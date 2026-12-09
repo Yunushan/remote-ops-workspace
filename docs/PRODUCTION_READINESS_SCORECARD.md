@@ -1,16 +1,18 @@
 # Production Readiness Scorecard
 
-This scorecard is the maintained, numeric assessment of how close the project is
-to a production release. It complements the pass/fail gate in
-[`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md) with a weighted score so
-progress can be tracked over time. The itemized work to close each gap lives in
+This scorecard maintains the numeric assessment of how close the project was
+to a production release at its last formally scored source checkpoint. The
+current release evidence is recorded separately below. It complements the
+pass/fail gate in [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md)
+with a weighted score so progress can be tracked over time. The itemized work
+to close each gap lives in
 [`docs/PRODUCTION_READINESS_BACKLOG.md`](PRODUCTION_READINESS_BACKLOG.md).
 
 Two independent numbers are reported:
 
 - **A. Engineering production-readiness score (0-100)** — a weighted quality
-  measure of the source, security, CI, and release engineering as they exist
-  today.
+  measure of the source, security, CI, and release engineering at the assessed
+  source checkpoint.
 - **B. Strict certification gate (`make production-readiness`)** — the project's
   own evidence gate, which is pass/fail per gate and is only ever `100/100` when
   every external prerequisite is proven. It is **not** a percentage.
@@ -19,7 +21,33 @@ The two must not be conflated: a high engineering score never closes a
 certification gate, and no gate may be relaxed, fabricated, or inferred from a
 green build.
 
-## Assessment record
+## Current checkpoint (2026-12-09)
+
+| Field | Current evidence |
+| --- | --- |
+| Main and release source | [`81935800e713c8b8687dd578fd136ac1b1d1ec8b`](https://github.com/Yunushan/remote-ops-workspace/commit/81935800e713c8b8687dd578fd136ac1b1d1ec8b) |
+| Release | [v1.0.32 unsigned preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32), published 2026-12-08 |
+| Main CI | [Push run](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48075477702) passed on the release commit |
+| Release workflow | [Run 48085658205](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48085658205) passed all 10 jobs |
+| Local re-score checks | `verify.py --quick --lint`, non-GUI production typing, release maturity, and product coverage truth passed on the release source |
+| Windows x64 native ZIP | SHA-256 `135aa64a10339136df38a9965c12dc7c015630b762fc965fb665aedeafcbf816`; extracted launcher is AMD64 and its GUI, dialogs, profile actions, launcher bytecode, and workspace stylesheet match the tagged source |
+| Protected platforms | **0/4** accepted: `linux-i386`, `linux-armhf`, `windows-xp-native-x86`, `windows-xp-native-x64` |
+| Strict MobaXterm articles | **0/8** accepted: `embedded-server-suite`, `embedded-x-server`, `macro-recorder`, `moba-text-editor-diff`, `mobapt-unix-runtime`, `professional-deployment`, `shared-authenticated-transport-terminal-grid`, `ssh-browser-26-4-smartcard` |
+| Production certification | **Not passed.** This release is unsigned; independent redistribution/governance approval and the protected-host and strict parity evidence remain open. |
+
+The local re-score passed the GUI visual and contract checks, including 254/254
+tracked GUI parity requirements and live render captures for all six presets.
+Those checks and the 100% implementation-coverage report do not replace the
+eight release-bound MobaXterm records or the four accepted protected-platform
+records. The release notes and strict registry checkers continue to report
+those gaps explicitly.
+
+The **82/100** score below is the last formally scored engineering assessment,
+from 2026-11-25 on the v1.0.28 candidate commit. This checkpoint does not claim
+a new weighted score for v1.0.32. The numeric assessment needs a fresh area-by-
+area review before it is relabeled as current.
+
+## Last numeric assessment record
 
 | Field | Value |
 | --- | --- |
@@ -70,7 +98,7 @@ A certified release requires the evidence below.
 | 85-94 | Production-ready engineering with minor residual items. |
 | 95-100 | Fully certified: signed, independently approved, evidence-complete release. |
 
-## B. Strict certification gate (`make production-readiness`)
+## B. Strict certification gate at the last numeric assessment (`make production-readiness`)
 
 | Gate | State | Blocker type |
 | --- | --- | --- |
@@ -121,6 +149,7 @@ steps 6-8. See the backlog for the owner's production scope decision (D1).
 | 2026-11-22 | The merged Qt dependency updates passed all 74 hosted checks on `4b1f02a`, including GUI interaction, coverage and image attestation. | **78** | Pending release-bound audit |
 | 2026-11-23 | Merged the GUI and CLI decomposition on `b4f7307`. Native GUI interaction and full statement and branch coverage passed on main. | **81** | Pending release-bound audit |
 | 2026-11-25 | Hosted forward-compatibility checks passed with newer PyQt6 bindings on Windows x64, Linux x64 and Intel macOS on `b4f7307`. | **82** | Pending release-bound audit |
+| 2026-12-09 | Rechecked v1.0.32 main CI, all 10 preview workflow jobs, local quick verification, and the published Windows x64 artifact. The registries still accept 0/4 protected platforms and 0/8 strict MobaXterm articles. | Last numeric score: **82** (not recalculated) | Certification incomplete |
 
 ## How to re-score
 

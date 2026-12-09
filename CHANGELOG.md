@@ -14,6 +14,13 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.33]
+
+### Changed
+
+- Publish an unsigned preview from main after the v1.0.32 readiness evidence refresh.
+- Refresh the versioned package metadata and artifact inventory for v1.0.33.
+
 ## [1.0.32]
 
 ### Fixed
@@ -127,7 +134,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.32...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.33...HEAD
+[1.0.33]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33
 [1.0.32]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32
 [1.0.31]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.31
 [1.0.30]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.30

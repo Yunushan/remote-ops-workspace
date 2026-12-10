@@ -34,6 +34,17 @@ def fetch_asset(
     if directory.is_symlink() or not directory.is_dir() or os.path.lexists(result):
         raise ValueError("qualification download requires a real directory and unused asset filename")
 
+    if pointer is None:
+        production_release = subprocess.run(
+            ["gh", "api", f"repos/{repository}/releases/tags/{tag}", "--jq", ".draft == false and .prerelease == false"],
+            check=True, timeout=30, capture_output=True, text=True,
+        ).stdout.strip()
+        if production_release != "true":
+            raise ValueError(
+                "the published-release path requires a production release. "
+                "For prepublication qualification, supply candidate_inventory from a sealed production build."
+            )
+
     with TemporaryDirectory(prefix=".qualification-", dir=directory) as scratch:
         staging = Path(scratch)
         if pointer is None:

@@ -14,6 +14,17 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.34]
+
+### Fixed
+
+- Reject unsigned previews before strict parity workflows download release artifacts.
+- Accept absolute package directories in the Linux installer smoke tests.
+
+### Changed
+
+- Retain Debian launcher loader evidence in unsigned preview builds.
+
 ## [1.0.33]
 
 ### Changed
@@ -134,7 +145,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.33...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.34...HEAD
+[1.0.34]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34
 [1.0.33]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33
 [1.0.32]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32
 [1.0.31]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.31

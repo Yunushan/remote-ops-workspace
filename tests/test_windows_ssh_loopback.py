@@ -851,7 +851,7 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
         exec_exchange=(
             f"sh -c {shlex.quote(REMOTE_MONITORING_SCRIPT)}".encode(),
             b"cpu=17 mem_mb=512/2048 disk_mb=1024/8192 net_up_mbps=1.25 net_down_mbps=2.5 "
-            b"processes=42 uptime_seconds=600\n",
+            b"connections=7 processes=42 sessions=2 uptime_seconds=600\n",
         ),
     )
     known_hosts = tmp_path / "known_hosts"
@@ -919,6 +919,11 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
         assert (snapshot.cpu_percent, snapshot.memory_total_gb, snapshot.disk_total_gb) == (17, 2, 8)
         assert (snapshot.net_up_mbps, snapshot.net_down_mbps, snapshot.process_count) == (1.25, 2.5, 42)
         assert snapshot.uptime_seconds == 600
+        assert (snapshot.connection_count, snapshot.session_count) == (7, 2)
+        cells = panel.telemetry_cell_frames
+        assert cells["connections"].property("mobaTelemetryDisplayText") == "TCP sockets: 7"
+        assert cells["processes"].property("mobaTelemetryDisplayText") == "42"
+        assert cells["sessions"].property("mobaTelemetryDisplayText") == "Sessions: 2"
         assert _PASSWORD.encode() not in dock.monitoring_output_buffer
         window.set_design_preset("native" if preset == "mobaxterm" else "mobaxterm")
         app.processEvents()

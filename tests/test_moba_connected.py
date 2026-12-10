@@ -60,7 +60,7 @@ def test_connected_session_state_tracks_browser_follow_monitoring_and_banner() -
         follow_terminal_folder=True,
         sftp_listing="-rw-r--r-- 1 operator operator 4096 Jun 06 12:00 app.log\n"
         "drwxr-xr-x 2 operator operator 4096 Jun 06 12:01 nginx",
-        monitoring_output="cpu=12 mem_mb=512/2048 disk_mb=1024/8192 load=0.12 users=2 "
+        monitoring_output="cpu=12 mem_mb=512/2048 disk_mb=1024/8192 load=0.12 connections=2 "
         "processes=158 net_up_mbps=0.02 net_down_mbps=0.03",
     )
 
@@ -161,7 +161,7 @@ def test_connected_session_chrome_uses_target_identity_and_telemetry_segments() 
     profile = ssh_profile()
     state = build_moba_connected_session_state(
         profile,
-        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 users=1 processes=158 "
+        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 connections=1 processes=158 "
         "net_up_mbps=0.01 net_down_mbps=0.01",
     )
     segments = moba_telemetry_segments(state)
@@ -336,7 +336,7 @@ def test_sftp_terminal_folder_route_ties_terminal_checkbox_path_and_rows() -> No
 def test_bottom_telemetry_cells_match_reference_like_status_strip() -> None:
     state = build_moba_connected_session_state(
         ssh_profile(),
-        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 users=1 processes=158 "
+        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 connections=1 processes=158 "
         "net_up_mbps=0.01 net_down_mbps=0.01",
     )
     cells = moba_telemetry_cells(state)
@@ -358,8 +358,8 @@ def test_bottom_telemetry_cells_match_reference_like_status_strip() -> None:
         "2.8 GB / 48.0 GB",
         "0.01 Mb/s",
         "0.01 Mb/s",
-        "Connections: 1 (port 22)",
-        "2/158",
+        "TCP sockets: 1",
+        "158",
     ]
     assert [cell.width for cell in cells] == [165, 60, 125, 124, 88, 88, 145, 77]
     assert [cell.icon_size for cell in cells] == [12] * 8
@@ -525,6 +525,32 @@ def test_monitoring_counts_tcp_without_ss_and_uses_elapsed_sample_time(
     assert (snapshot.net_up_mbps, snapshot.net_down_mbps) == expected_rates
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires a Linux shell")
+@pytest.mark.parametrize(("exit_code", "expected"), [(0, 1), (1, None)])
+def test_remote_monitoring_reports_processes_only_for_successful_ps(
+    tmp_path: Path, exit_code: int, expected: int | None,
+) -> None:
+    ps = tmp_path / "ps"
+    ps.write_text(
+        f"#!/bin/sh\nprintf 'PID TTY TIME CMD\\n42 ? 00:00:00 sh\\n'\nexit {exit_code}\n",
+        encoding="utf-8",
+    )
+    ps.chmod(0o700)
+
+    result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.process_count == expected
+
+
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")
 @pytest.mark.parametrize("root_stalled", [False, True])
 def test_remote_monitoring_survives_a_stalled_mount_scan(tmp_path: Path, root_stalled: bool) -> None:
@@ -644,14 +670,15 @@ def test_sftp_listing_keeps_spaces_that_are_part_of_filenames() -> None:
         assert [row.name for row in rows] == names
 
 
-def test_remote_monitoring_parser_uses_users_as_connection_count() -> None:
+def test_remote_monitoring_parser_keeps_legacy_users_as_login_sessions() -> None:
     snapshot = parse_remote_monitoring_output("cpu=7 mem_mb=256/1024 disk_mb=512/4096 users=3 processes=91")
 
     assert snapshot is not None
     assert snapshot.cpu_percent == 7
     assert snapshot.memory_label == "0.2 GB / 1.0 GB"
     assert snapshot.disk_label == "0.5 GB / 4.0 GB"
-    assert snapshot.connection_count == 3
+    assert snapshot.connection_count is None
+    assert snapshot.session_count == 3
     assert snapshot.process_count == 91
     assert snapshot.net_up_mbps is None
     assert snapshot.net_down_mbps is None
@@ -665,7 +692,7 @@ def test_remote_monitoring_parser_rejects_banners_and_partial_records() -> None:
 def test_remote_monitoring_parser_handles_ansi_banners_and_wrapped_metrics() -> None:
     snapshot = parse_remote_monitoring_output(
         "\x1b[32mLast login\x1b[0m\n"
-        "cpu=12 mem_mb=1024/2048 disk_mb=2048/4096 users=2\n"
+        "cpu=12 mem_mb=1024/2048 disk_mb=2048/4096 connections=2\n"
         "processes=44 net_up_mbps=0.25 net_down_mbps=0.50\n"
     )
 
@@ -720,7 +747,7 @@ def test_live_connected_session_default_does_not_fabricate_runtime_evidence() ->
     assert payload["monitoring"]["cpu_percent"] is None
     assert payload["monitoring"]["observed"] is False
     assert payload["telemetry_cells"][1]["display_text"] == "Unavailable"
-    assert payload["telemetry_cells"][6]["display_text"] == "Connections: unavailable"
+    assert payload["telemetry_cells"][6]["display_text"] == "TCP sockets: unavailable"
     assert payload["state_source"] == "live"
     assert payload["connection_phase"] == "connecting"
 

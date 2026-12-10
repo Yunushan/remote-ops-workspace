@@ -388,8 +388,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_connected.py",
-      "sha256": "7e9ca307040935a1297dfa1350542693e40bcaf992367a4826caae3f4b1a0460",
-      "size": 72853
+      "sha256": "b6a95ac93f59e7d719ee810c751fd69fae3f1b2a5eb2f263dd40b1d63b235d47",
+      "size": 72741
     },
     {
       "path": "src/remote_ops_workspace/moba_customizer.py",

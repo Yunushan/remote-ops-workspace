@@ -55,7 +55,9 @@ REMOTE_MONITORING_SCRIPT = (
     "awk '$0==\"ROW_TCP_SAMPLE_DONE\"{done=1;next} NF{count++} END{if(done) print count+0}'; "
     "fi) || connections=; "
     '[ -n "$connections" ] || connections=-; '
-    "processes=$(ps -e 2>/dev/null | awk 'NR>1{count++}END{print count+0}'); "
+    "processes=$( (ps -e 2>/dev/null && printf '\\nROW_PS_SAMPLE_DONE\\n') | "
+    "awk '$0==\"ROW_PS_SAMPLE_DONE\"{done=1;next} NR>1 && NF{count++} END{if(done) print count+0}'); "
+    '[ -n "$processes" ] || processes=-; '
     "uptime_seconds=$(awk 'NR==1{print int($1)}' /proc/uptime 2>/dev/null); "
     "[ -n \"$uptime_seconds\" ] || uptime_seconds=0; "
     "sessions=$users; "
@@ -1251,7 +1253,7 @@ def moba_telemetry_segments(state: MobaConnectedSessionState) -> tuple[MobaTelem
         MobaTelemetrySegment("disk", "disk", "Disk usage", monitoring.disk_label),
         MobaTelemetrySegment("net-up", "upload", "Network upload", net_up),
         MobaTelemetrySegment("net-down", "download", "Network download", net_down),
-        MobaTelemetrySegment("connections", "connection", "Open connections", connections),
+        MobaTelemetrySegment("connections", "connection", "Host TCP sockets", connections),
         MobaTelemetrySegment("processes", "process", "Remote processes", processes),
     ]
     if monitoring.uptime_seconds is not None:
@@ -1286,17 +1288,11 @@ def moba_telemetry_segments(state: MobaConnectedSessionState) -> tuple[MobaTelem
 
 def moba_telemetry_cells(state: MobaConnectedSessionState) -> tuple[MobaTelemetryCell, ...]:
     connections = state.monitoring.connection_count
-    processes = state.monitoring.process_count
     display_by_key = {
         "target": moba_telemetry_target_display(state),
         "connections": (
-            f"Connections: {connections} (port {moba_telemetry_port(state)})"
-            if connections is not None
-            else "Connections: unavailable"
+            f"TCP sockets: {connections}" if connections is not None else "TCP sockets: unavailable"
         ),
-        "processes": f"{max(1, connections + 1)}/{processes}"
-        if connections is not None and processes is not None
-        else "Unavailable",
         "uptime": state.monitoring.uptime_label,
         "sessions": (
             f"Sessions: {state.monitoring.session_count}"
@@ -1777,11 +1773,11 @@ def parse_remote_monitoring_output(text: str) -> RemoteMonitoringSnapshot | None
         disk_total_gb=disk_total,
         net_up_mbps=_optional_float(values.get("net_up_mbps")),
         net_down_mbps=_optional_float(values.get("net_down_mbps")),
-        connection_count=_optional_clamp_int(values.get("connections", values.get("users")), 0, 9999),
+        connection_count=_optional_clamp_int(values.get("connections"), 0, 9999),
         process_count=_optional_clamp_int(values.get("processes"), 0, 99999),
         load_average=values.get("load"),
         uptime_seconds=_optional_clamp_int(values.get("uptime_seconds"), 0, 31_536_000),
-        session_count=_optional_clamp_int(values.get("sessions"), 0, 9999),
+        session_count=_optional_clamp_int(values.get("sessions", values.get("users")), 0, 9999),
         filesystem_usage=_parse_filesystem_usage(values.get("mounts")),
     )
 

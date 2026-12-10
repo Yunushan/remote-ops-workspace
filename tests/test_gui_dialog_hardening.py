@@ -2699,10 +2699,11 @@ def test_compact_native_layout_controls_remain_readable_and_accessible(
     )
 
 
-def test_native_toolbar_geometry_is_restored_after_preset_changes(gui_window) -> None:
+@pytest.mark.parametrize("width", (760, 1213))
+def test_native_toolbar_geometry_is_restored_after_preset_changes(gui_window, width: int) -> None:
     app, window = gui_window
     window.set_design_preset("native")
-    window.resize(1213, 892)
+    window.resize(width, 600)
     app.processEvents()
     controls = (
         window.layout_select, window.design_select, window.search_input,
@@ -2710,6 +2711,7 @@ def test_native_toolbar_geometry_is_restored_after_preset_changes(gui_window) ->
     )
     initial_toolbar_height = window.layout_toolbar.height()
     initial_heights = [control.height() for control in controls]
+    assert window.search_input.height() == window.search_input.sizeHint().height()
     for preset in ("mobaxterm", "mremoteng", "termius", "securecrt", "remmina"):
         window.set_design_preset(preset)
         app.processEvents()
@@ -2717,7 +2719,10 @@ def test_native_toolbar_geometry_is_restored_after_preset_changes(gui_window) ->
         app.processEvents()
         assert window.layout_toolbar.height() == initial_toolbar_height
         assert [control.height() for control in controls] == initial_heights
-        assert window.layout_label.isVisibleTo(window)
+        assert window.layout_label.isVisibleTo(window) == (width == 1213)
+        assert window.view_label.isVisibleTo(window) == (width == 1213)
+        assert window.layout_select.accessibleName() == "Layout"
+        assert window.design_select.accessibleName() == "View"
         for control in controls:
             assert control.isVisibleTo(window)
             assert window.layout_toolbar.rect().contains(control.geometry())

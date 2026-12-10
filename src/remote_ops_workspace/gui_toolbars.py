@@ -144,10 +144,12 @@ class WindowToolbars:
         )
         self.layout_select = QComboBox()
         self.layout_select.setObjectName("layoutSelect")
+        self.layout_select.setAccessibleName("Layout")
         self.layout_select.setMinimumWidth(150)
         self.layout_select.setMaximumWidth(190)
         self.design_select = QComboBox()
         self.design_select.setObjectName("designSelect")
+        self.design_select.setAccessibleName("View")
         self.design_select.setMinimumWidth(150)
         self.design_select.setMaximumWidth(180)
         for persistent_widget in (self.layout_toolbar, self.design_select):
@@ -1123,9 +1125,18 @@ class WindowToolbars:
         self.design_select.setMaximumWidth(132 if compact else 180)
         self.search_input.setMinimumWidth(132 if compact else 160)
         self.search_input.setMaximumWidth(220 if compact else 280)
+        if not is_moba:
+            # Give the controls priority over their labels in narrow windows.
+            show_labels = window.width() >= 820
+            for label in (self.layout_label, self.view_label):
+                self.set_toolbar_widget_visible(label, show_labels)
+            if not show_labels:
+                self.search_input.setMaximumWidth(160)
         self.search_input.setSizePolicy(
             QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Preferred,
+            # Keep Qt from stretching the search field when the preset
+            # changes the space available in the toolbar.
+            QSizePolicy.Policy.Fixed,
         )
         compact_auxiliary_labels = window.width() < 1280
         for button in self.layout_toolbar_buttons:

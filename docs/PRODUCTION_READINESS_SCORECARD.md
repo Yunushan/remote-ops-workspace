@@ -144,6 +144,22 @@ to v1.0.31. All six installer input digests matched. Protected armhf
 acceptance still requires a native ARM builder and collector evidence for
 a signed release.
 
+Local Windows x64 builds from `dac70ff` embedded CPython 3.14.10.
+The frozen CLI passed version, profile creation, and encrypted vault
+initialization. Windows Application Control blocked the unsigned frozen
+GUI with error 4551. With Qt and PyQt 6.12.1, the source GUI passed eight
+native OpenSSH and ConPTY loopback tests, including password authentication
+and monitoring.
+
+A later local Native toolbar fix removed a stylesheet width override
+that hid search after preset switches. At 100%, 125%, 150%, and 200%
+effective Windows Qt scale, all tested controls stayed reachable after a
+Native to MobaXterm-style to Native round trip with a local shell open.
+Control heights matched a fresh launch and a separate process restart.
+All six presets passed native rendering checks. This evidence covers
+the source GUI and local shell. Frozen GUI and installer checks remain
+open.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

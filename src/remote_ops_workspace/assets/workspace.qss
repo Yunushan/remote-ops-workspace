@@ -277,9 +277,6 @@ QToolButton#mobaExitAction:hover {
   background: ${control};
   border-color: ${danger};
 }
-QLineEdit#toolbarSearch {
-  min-width: 150px;
-}
 QLineEdit#quickConnect {
   background: ${control};
   color: ${control_text};

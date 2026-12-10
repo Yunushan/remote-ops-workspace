@@ -94,6 +94,14 @@ Windows install of the built wheel passed CLI version, hosted Web/PWA,
 and live no-store policy checks. The standalone Web/PWA ZIP passed Chrome
 profile creation and offline reload after the local packaging fix.
 
+A local Windows Python 3.14.7 suite run executed 9,139 tests with 171
+skips and reported no test failures. The first coverage report found five
+uncovered terminal input-method branches. A focused rerun covered those
+branches without product source changes. The combined coverage report
+passed the repository verifier at 100% aggregate and branch coverage.
+The seven Qt ownership and scroll-lifetime cases also passed directly on
+Windows. Hosted receipt checks still require the GitHub coverage runner.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

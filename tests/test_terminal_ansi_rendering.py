@@ -352,6 +352,10 @@ def test_terminal_renders_composition_without_editing_or_sending_it(composing_te
     assert output.toPlainText() == "output\n"
     assert writes == []
     assert output.inputMethodQuery(Qt.InputMethodQuery.ImSurroundingText) == ""
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImCursorPosition) == 0
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImAnchorPosition) == 0
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImAbsolutePosition) == 0
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImReadOnly) is False
     assert output.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle).topLeft() == (
         pane.output_viewport.mapTo(output, output.terminal_cursor_rect().topLeft())
     )
@@ -365,6 +369,37 @@ def test_terminal_renders_composition_without_editing_or_sending_it(composing_te
     app.processEvents()
     assert pane.output_viewport.grab().toImage() == initial
     assert writes == [("日本".encode(), True)]
+
+
+def test_terminal_composition_ignores_language_and_clips_hidden_caret(
+    composing_terminal_pane,
+    monkeypatch,
+) -> None:
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtGui import QInputMethodEvent
+
+    app, pane = composing_terminal_pane
+    output = pane.output
+    pane.set_terminal_transcript("output")
+    app.processEvents()
+    original = pane.output_viewport.grab().toImage()
+    hidden = QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.Cursor, 0, 0, None)
+    language = QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.Language, 0, 1, "ja")
+    assert pane.eventFilter(output, QInputMethodEvent("候補", [hidden, language]))
+    assert output._preedit_cursor is None
+    assert pane.output_viewport.grab().toImage() != original
+
+    monkeypatch.setattr(
+        output,
+        "terminal_cursor_rect",
+        lambda: QRect(0, -pane.output_viewport.height(), 1, 1),
+    )
+    def unexpected_painter(*_args):
+        pytest.fail("offscreen input composition should not create a painter")
+
+    monkeypatch.setattr("remote_ops_workspace.gui_terminal.QPainter", unexpected_painter)
+    output.paint_input_composition(output._preedit_layout)
+    assert output.toPlainText() == "output"
 
 
 def test_terminal_composition_is_cleared_on_focus_loss_and_hidden_at_secret_prompt(

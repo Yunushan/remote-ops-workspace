@@ -2632,7 +2632,7 @@ def test_real_gui_render_manifest_records_live_contract_summaries(tmp_path: Path
     assert [cell["icon_size"] for cell in moba["expected_moba_telemetry_cells"]] == [12] * 8
     assert moba["expected_moba_telemetry_cells"][1]["icon_accent"] == "#f4c430"
     assert moba["expected_moba_telemetry_cells"][1]["display_text"] == "Unavailable"
-    assert moba["expected_moba_telemetry_cells"][6]["display_text"] == "Connections: unavailable"
+    assert moba["expected_moba_telemetry_cells"][6]["display_text"] == "TCP sockets: unavailable"
     assert moba["expected_moba_telemetry_cell_geometry"] == [
         {
             "key": "target",

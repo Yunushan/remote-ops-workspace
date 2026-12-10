@@ -893,6 +893,8 @@ def test_moba_monitoring_authenticates_saved_password_only_profile(
         assert window.current_moba_connected_dock_is_active() is (preset == "mobaxterm")
         assert not dock.monitoring_control_widgets["remote-monitoring"].isChecked()
         assert not panel.telemetry_bar.property("mobaTelemetryLive")
+        sockets = panel.telemetry_cell_frames["connections"].findChild(qt_widgets.QLabel, "mobaTelemetryItem")
+        assert sockets is not None and sockets.text() == "N/A"
         # This fixture only implements SSH exec. SFTP has an independent listener
         # in its own integration tests.
         monkeypatch.setattr(dock, "request_sftp_refresh", lambda *_args, **_kwargs: None)

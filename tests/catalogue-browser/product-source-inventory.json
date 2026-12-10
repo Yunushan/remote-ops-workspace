@@ -88,8 +88,8 @@
     },
     {
       "path": "src/remote_ops_workspace/embedded_ftp.py",
-      "sha256": "becd869c1e986f3be73f236a40d7e06204a6f3a67f51a40ae7760810ddd30f8e",
-      "size": 4265
+      "sha256": "22fa7213418df516c1a1f6ebcbe8eb357e027cc2e2368d778068fb0cea7d1f0d",
+      "size": 4351
     },
     {
       "path": "src/remote_ops_workspace/enterprise_policy.py",
@@ -413,8 +413,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_servers.py",
-      "sha256": "5a0c0b0582c9585f5a697a412346a0bbcd3dcafbce6352bfe444391c28abe33e",
-      "size": 80977
+      "sha256": "25f76ee3aa346155ef17471ac283269a11b33be852db23e98614e85839f18f53",
+      "size": 82621
     },
     {
       "path": "src/remote_ops_workspace/moba_smartcards.py",

@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, cast
 from uuid import uuid4
 
@@ -48,6 +49,8 @@ WhichResolver = Callable[[str], str | None]
 PidProbe = Callable[[int], bool]
 ProcessTerminator = Callable[[int], None]
 SERVER_RUNTIME_DIR_ENV = "ROW_SERVER_RUNTIME_DIR"
+_FILE_SERVER_READY_ENV = "ROW_FILE_SERVER_READY_PATH"
+_FILE_SERVER_STARTUP_SECONDS = 10
 SERVER_RUNTIME_BUNDLE_SCHEMA = "row.moba-servers.runtime-bundle.v1"
 SERVER_RUNTIME_MANIFEST_NAME = "servers-runtime.json"
 SERVER_OPENSSH_HELPER_DIR = "linux/openssh/libexec"
@@ -1098,6 +1101,28 @@ def _require_available_iperf_port(host: str, port: int) -> None:
                 raise ValueError(f"Iperf cannot bind {host}:{port}: {exc}") from exc
 
 
+def signal_file_server_ready() -> None:
+    """Notify the managing parent after the built-in listener has bound."""
+    marker = os.environ.pop(_FILE_SERVER_READY_ENV, "")
+    if marker:
+        Path(marker).touch(exist_ok=False)
+
+
+def _wait_for_file_server_ready(process: Any, marker: Path, plan: MobaEmbeddedServerPlan) -> None:
+    deadline = time.monotonic() + _FILE_SERVER_STARTUP_SECONDS
+    endpoint = f"{plan.service.upper()} listener on {plan.host}:{plan.port}"
+    while True:
+        exit_code = process.poll()
+        if exit_code is not None:
+            raise ValueError(f"{endpoint} exited before becoming ready (status {exit_code})")
+        if marker.exists():
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError(f"{endpoint} did not become ready within {_FILE_SERVER_STARTUP_SECONDS:g} seconds")
+        time.sleep(min(0.05, remaining))
+
+
 def _start_moba_server_locked(
     plan: MobaEmbeddedServerPlan,
     target_state_path: Path,
@@ -1131,9 +1156,16 @@ def _start_moba_server_locked(
         change_cron_phase(control, generation, (), "pending")
         environment.update(ROW_CRON_GENERATION=generation, ROW_CRON_CONTROL_FILE=str(control.absolute()))
     process = None
+    startup_directory = None
     try:
+        if popen_factory is None and plan.runtime.key in {"python-http", "pyftpdlib"}:
+            startup_directory = TemporaryDirectory(prefix="row-file-server-")
+            ready_marker = Path(startup_directory.name) / "listening"
+            environment[_FILE_SERVER_READY_ENV] = str(ready_marker)
         process = factory(plan.command, env=environment, **streams)
         identity = (identity_factory or register_process)(process)
+        if startup_directory is not None:
+            _wait_for_file_server_ready(process, ready_marker, plan)
         if process.poll() is not None:
             raise ProcessLookupError("managed embedded server exited before its lifecycle state could be saved")
         record = MobaEmbeddedServerLifecycleRecord(
@@ -1168,6 +1200,9 @@ def _start_moba_server_locked(
         elif process is not None:
             terminate_owned_process(process)
         raise
+    finally:
+        if startup_directory is not None:
+            startup_directory.cleanup()
     return record
 
 
@@ -1334,6 +1369,7 @@ def run_http_server(host: str, port: int, root: Path, *, allow_public_bind: bool
 
     handler = partial(SimpleHTTPRequestHandler, directory=directory)
     with BoundHTTPServer(cast(tuple[str, int] | tuple[str, int, int, int], address), handler) as server:
+        signal_file_server_ready()
         server.serve_forever()
 
 
@@ -1656,11 +1692,13 @@ def _runtime_command(
         if root is None:
             raise ValueError("http server requires a root directory")
         if getattr(sys, "frozen", False):
-            command = [*_frozen_server_command("http", "HTTP"), "--host", host, "--port", str(port), "--root", str(root)]
-            if not _is_loopback_host(host.lower()):
-                command.append("--allow-public-bind")
-            return command
-        return [executable, "-m", "http.server", str(port), "--bind", host, "--directory", str(root)]
+            command = _frozen_server_command("http", "HTTP")
+        else:
+            command = [executable, "-m", "remote_ops_workspace", "servers", "_http-runtime"]
+        command.extend(("--host", host, "--port", str(port), "--root", str(root)))
+        if not _is_loopback_host(host.lower()):
+            command.append("--allow-public-bind")
+        return command
     if runtime.key == "pyftpdlib":
         if root is None:
             raise ValueError("ftp server requires a root directory")

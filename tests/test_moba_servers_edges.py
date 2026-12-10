@@ -47,7 +47,7 @@ def test_server_status_plans_and_validation_are_json_ready(tmp_path: Path) -> No
     assert runtime_status.to_dict()["service_coverage"]["http"] is False
 
     plan = servers.build_moba_server_plan("http", root=tmp_path)
-    assert "http.server" in plan.printable()
+    assert "_http-runtime" in plan.printable()
     assert plan.to_dict()["runtime"]["key"] == "python-http"
 
     validation = servers.MobaEmbeddedServerReleaseEvidenceValidation("evidence", ".", False, ["bad"], [], {})

@@ -47,6 +47,18 @@ ordering, downgrade refusal, rollback, and exact-predecessor checks.
 The audit did not run an installation or a cross-version upgrade.
 [Windows release artifacts](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34)
 
+A separate offline Windows Sandbox rehearsal installed the published
+x64 v1.0.33 MSI and upgraded to v1.0.34 with the expected predecessor
+specified. Both inputs matched their GitHub asset hashes and tag-bound
+build attestations. The upgrade removed the old registration and
+installed the exact v1.0.34 CLI and GUI bytes. The installer refused
+an upgrade with rollback disabled and refused a downgrade. Repair
+preserved the v1.0.34 registration and launcher hashes, and uninstall
+removed both. In a separate guest, Application Control blocked the
+v1.0.33 CLI after installation, so the rehearsal did not verify
+workspace data or GUI startup. It does not qualify signed MSI recovery.
+[v1.0.33 preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33)
+
 The Debian loader audit rejected build-runner paths. The traces showed host
 glibc and bootstrap zlib, plus bundled Python and zlib. Vault initialization
 also loaded the packaged OpenSSL libraries and cryptography extension.

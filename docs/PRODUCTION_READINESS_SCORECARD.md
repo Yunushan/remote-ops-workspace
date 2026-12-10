@@ -62,6 +62,15 @@ The downloaded Debian amd64 and arm64 packages do not include the optional
 Xvfb runtime, offline MobApt cache, or separate embedded server bundle.
 These rehearsals did not generate accepted registry records.
 
+A separate local AMD64 candidate used the tagged v1.0.34 source, the
+native output-directory fix, and cached Debian runtime inputs. Its DEB
+SHA-256 was `49011bf16241bc6d3c984ac1e0b18dddb90a434995e1f7954c5addcc39207f6a`.
+The installed cache ran `tree` offline, the packaged Xvfb forwarded a
+graphical window over SSH, and eight isolated clients passed against the
+embedded server runtimes, including NFS in a disposable Linux guest.
+The DEB, RPM, AppImage, tarball, and manifest all passed their checksum
+checks in an absolute destination outside the build checkout.
+
 The first v1.0.34 publication run stopped before package builds because
 GitHub cancelled the macOS 15 Python 3.15 job before it received a runner.
 The failed-job retry passed, and a fresh publication run used the same

@@ -193,7 +193,8 @@ TARGETS = [
         install_command="Serve the extracted static files with any web server.",
         notes=(
             "Static Web/PWA bundle for internal portals, static hosting, and browser/mobile workflows.",
-            "No Python runtime is required for this asset unless you choose to serve it with Python.",
+            "The bundled policy response enables tab-local demo profiles on a static host.",
+            "Use the application server for managed policy or the local catalogue.",
         ),
         web_only=True,
     ),
@@ -459,6 +460,20 @@ def build_target(target: ReleaseTarget, version: str, dist: Path) -> dict[str, o
     if target.archive_format == "zip":
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             add_files_to_zip(archive, files, root_name, web_only=target.web_only)
+            if target.web_only:
+                # Only the standalone demo needs a static policy response.
+                # The application server supplies its managed policy separately.
+                demo_policy = {
+                    "active": False,
+                    "allow_user_profiles": True,
+                    "has_restricted_locks": False,
+                    "locked_settings": [],
+                }
+                add_text_to_zip(
+                    archive,
+                    f"{root_name}/enterprise-policy.json",
+                    json.dumps(demo_policy, indent=2) + "\n",
+                )
             add_text_to_zip(archive, f"{root_name}/RELEASE_TARGET.md", release_note)
     elif target.archive_format == "tar.gz":
         with output.open("wb") as raw:

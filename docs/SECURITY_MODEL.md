@@ -64,7 +64,10 @@ Profile and command launch hardening:
 The bundled Web/PWA is a static demo workspace. It does not expose a live remote
 operation API. Demo profiles are kept in `sessionStorage`, not persistent
 `localStorage`, to reduce accidental retention of hostnames typed into the
-browser.
+browser. The standalone Web/PWA ZIP includes a policy response for tab-local
+demo profiles on a static host. Managed deployments use the application
+server's live policy response. Profile writes require a successful policy
+fetch, and the service worker keeps policy responses out of its cache.
 
 The included Python static server sends Content Security Policy, frame denial,
 referrer, permissions and same-origin resource headers. The service worker caches

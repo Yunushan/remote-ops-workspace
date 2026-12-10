@@ -2290,6 +2290,8 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
 
 @pytest.mark.parametrize(("baseline", "edited", "expected"), [
     ("plain", "new\u2029", "new\n"),
+    ("head\r\nbody\r\n", "head\u2029changed\u2029new", "head\r\nchanged\r\nnew"),
+    ("head\u2029body", "head\u2029changed\u2029", "head\u2029changed\u2029"),
     ("\ufeffhead\rbody\r", "head\u2029changed\u2029", "\ufeffhead\rchanged\r"),
     ("first\r\nsecond\nlast", "first\u2029changed\u2029new\u2029last", "first\r\nchanged\nnew\r\nlast"),
     ("a\u2029b\nc\r", "a\u2029c\u2029", "a\u2029c\r"),

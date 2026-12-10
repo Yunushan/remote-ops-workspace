@@ -86,6 +86,14 @@ GitHub cancelled the macOS 15 Python 3.15 job before it received a runner.
 The failed-job retry passed, and a fresh publication run used the same
 immutable tag.
 
+The local readiness branch through `4640d91` passed quick verification,
+including six native Windows GUI renders, Ruff, and the Linux, Windows,
+and macOS non-GUI typing checks. The source release build used hash-pinned
+bootstrap tools and passed the source-artifact inventory check. A clean
+Windows install of the built wheel passed CLI version, hosted Web/PWA,
+and live no-store policy checks. The standalone Web/PWA ZIP passed Chrome
+profile creation and offline reload after the local packaging fix.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

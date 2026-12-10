@@ -428,9 +428,16 @@ reviews, and the downloaded release assets. See the
    the server file still matched the downloaded baseline. Declining the
    confirmation preserved the server hash. The approved upload and the
    standalone MobaDiff window were inconclusive in this Wine run.
-   The published ROW v1.0.34 wheel reported both a changed line and the
-   missing final newline in a separate local diff fixture. Its connected
-   SFTP rehearsal verified explicit conflict prompts and a successful
+   A second reference check used the same signed portable executable with
+   Mobatek's documented file-comparison command. Offline Windows Sandbox
+   (build 26100) reported a Bad Image error for its x86 system GDI+ DLL
+   before MobaDiff appeared. The direct command with absolute file paths
+   stayed on the startup splash for the 90-second observation window in
+   offline Wine. Standalone MobaDiff behavior remains unverified.
+   The published ROW v1.0.34 wheel matched the release checksum and
+   reported a changed line and missing final newline for the same input
+   pair. Comparing the baseline with itself returned zero diff hunks.
+   Its connected SFTP rehearsal verified explicit conflict prompts and a successful
    upload through independent server readback.
    [MobaXterm editor workflow](https://mobaxterm.mobatek.net/features.html)
    [MobaXterm diff command](https://mobaxterm.mobatek.net/documentation.html)

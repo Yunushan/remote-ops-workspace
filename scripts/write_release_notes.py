@@ -187,7 +187,7 @@ def write_notes(
     if channel == "unsigned-preview":
         preview_support_lines = [
             "- Debian preview packages omit the bundled Xvfb runtime, offline MobApt cache, "
-            "and embedded server bundle."
+            "and the separate embedded server bundle."
         ]
         sources = preview_source_archives(source_root, tag=tag)
         pyqt_source = sources["pyqt6_source"]

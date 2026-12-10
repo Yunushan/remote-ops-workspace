@@ -48,6 +48,20 @@ loopback TCP, and profile-policy checks on Windows 11. Local Windows
 Application Control blocked the x64 candidate. Both XP guest runs remain
 pending.
 
+Local rehearsals installed the published v1.0.34 wheel after verifying its
+SHA-256 and exact-tag GitHub build attestation. The fixtures verified timed
+macro replay and cancellation, saved macro replay after reopening, SFTP
+editing with both overwrite refusals, three channels on one authenticated
+SSH connection, terminal resize and Vim alternate-screen restoration. The
+Professional policy fixture verified the SSH lock in the CLI, GUI, launcher,
+profile editor, Quick Connect, and Web/PWA. Signed installer and update
+publication are still pending.
+[Published wheel](https://github.com/Yunushan/remote-ops-workspace/releases/download/v1.0.34/remote_ops_workspace-1.0.34-py3-none-any.whl)
+
+The downloaded Debian amd64 and arm64 packages do not include the optional
+Xvfb runtime, offline MobApt cache, or separate embedded server bundle.
+These rehearsals did not generate accepted registry records.
+
 The first v1.0.34 publication run stopped before package builds because
 GitHub cancelled the macOS 15 Python 3.15 job before it received a runner.
 The failed-job retry passed, and a fresh publication run used the same

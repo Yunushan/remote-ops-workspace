@@ -53,7 +53,7 @@ def test_unsigned_preview_notes_report_boundaries(tmp_path: Path, monkeypatch) -
     assert "Native macOS DMG and PKG packages require macOS 14.4 or later." in notes
     assert (
         "- Debian preview packages omit the bundled Xvfb runtime, offline MobApt cache, "
-        "and embedded server bundle."
+        "and the separate embedded server bundle."
     ) in notes
     assert "Protected platform evidence accepted for this source is 0/4" in notes
     assert "Strict MobaXterm parity evidence accepted for this source is 0/8" in notes

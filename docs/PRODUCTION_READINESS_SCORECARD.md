@@ -131,6 +131,16 @@ v1.0.31 to v1.0.34 upgrade and v1.0.31 rollback. The six installer
 inputs matched their recorded digests. Protected acceptance still requires
 the signed release and its collector-bound evidence.
 
+An offline single-vCPU ARMv7 QEMU guest built the v1.0.34 armhf native
+packages from tagged commit `a8403a8` after a multi-vCPU guest run
+failed in a PyInstaller subprocess. The exact dependency lock and strict
+artifact checks passed. DEB, RPM and AppImage passed install, verify,
+reinstall and uninstall. The portable launcher reported armhf and v1.0.34,
+embedded the expected CPython 3.14.10 library, and initialized an encrypted
+vault. The exported artifacts matched their checksums. Protected armhf
+acceptance still requires a native ARM builder and collector evidence for
+a signed release.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

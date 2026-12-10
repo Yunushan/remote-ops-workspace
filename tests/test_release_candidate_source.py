@@ -224,10 +224,14 @@ def test_published_download_is_exposed_only_after_provenance(tmp_path, monkeypat
     kind, _, filename = ASSETS[1]
     calls = []
 
-    def run(argv, *, check, timeout):
+    def run(argv, *, check, timeout, **kwargs):
         calls.append(argv)
-        assert check and timeout == 300
         assert not (tmp_path / filename).exists()
+        if argv[:2] == ["gh", "api"]:
+            assert argv[2:] == [f"repos/{REPO}/releases/tags/{TAG}", "--jq", ".draft == false and .prerelease == false"]
+            assert check and timeout == 30 and kwargs == {"capture_output": True, "text": True}
+            return SimpleNamespace(stdout="true\n")
+        assert check and timeout == 300 and not kwargs
         if argv[:3] == ["gh", "release", "download"]:
             assert argv[3:-1] == [TAG, "--repo", REPO, "--pattern", filename, "--dir"]
             (Path(argv[-1]) / filename).write_bytes(b"wheel")
@@ -246,7 +250,21 @@ def test_published_download_is_exposed_only_after_provenance(tmp_path, monkeypat
         with pytest.raises(subprocess.CalledProcessError):
             fetch.fetch_asset(REPO, TAG, SHA, kind, tmp_path, None)
         assert not list(tmp_path.iterdir())
-    assert len(calls) == 2
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("release_state", ["false", ""])
+def test_published_qualification_rejects_unusable_release_before_download(
+    tmp_path, monkeypatch, release_state,
+):
+    def run(argv, **_kwargs):
+        assert argv[:2] == ["gh", "api"]
+        return SimpleNamespace(stdout=release_state)
+
+    monkeypatch.setattr(fetch.subprocess, "run", run)
+    with pytest.raises(ValueError, match="supply candidate_inventory from a sealed production build"):
+        fetch.fetch_asset(REPO, TAG, SHA, "wheel", tmp_path, None)
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("valid_pointer", [True, False])

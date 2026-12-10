@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate_inventory:
-        description: Optional sealed candidate coordinates as RUN_ID ARTIFACT_ID sha256:DIGEST
+        description: "Sealed production candidate as RUN_ID ARTIFACT_ID sha256:DIGEST. Leave empty only for a published production release."
         required: false
         type: string
 

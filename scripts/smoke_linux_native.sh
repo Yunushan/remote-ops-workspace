@@ -394,7 +394,10 @@ case "$ARCH" in
     ;;
 esac
 
-OUT_DIR="$ROOT/$DIST"
+OUT_DIR="$DIST"
+if [[ "$DIST" != /* ]]; then
+  OUT_DIR="$ROOT/$DIST"
+fi
 DEB="$OUT_DIR/remote-ops-workspace-v${VERSION}-linux-${DEB_ARCH}.deb"
 RPM="$OUT_DIR/remote-ops-workspace-v${VERSION}-linux-${RPM_ARCH}.rpm"
 APPIMAGE="$OUT_DIR/remote-ops-workspace-v${VERSION}-linux-${APPIMAGE_ARCH}.AppImage"

@@ -42,8 +42,10 @@ ID and original ZIP digest from the successful build's **Report promotion
 coordinates** summary. The workflow verifies the inventory's GitHub
 attestation and the exact wheel or Debian package it names. For schema 13,
 it also verifies the manifest and checksum sidecar of the owning build archive.
-Leave the input empty to verify and use bytes from the immutable published
-release.
+Leave the input empty only for an immutable, published production release.
+An unsigned preview supplies no production provenance and fails before the
+workflow can run the feature checks. For prepublication qualification, use the
+sealed inventory from the signed production build on the exact tag.
 See the [candidate staging procedure](runbooks/RELEASE_PROMOTION.md#stage-the-candidate-for-review).
 
 Put each article's reviewed files in its own `<article-id>/` directory, with

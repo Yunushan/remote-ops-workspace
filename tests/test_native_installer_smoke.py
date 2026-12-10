@@ -360,6 +360,38 @@ must match --workflow-run-url
     )
 
 
+@pytest.mark.parametrize("absolute", [False, True])
+def test_linux_smoke_resolves_artifact_directory(tmp_path: Path, absolute: bool) -> None:
+    if sys.platform != "linux" or not all(
+        shutil.which(command) for command in ("bash", "dpkg", "getconf", "openssl")
+    ):
+        pytest.skip("Linux installer smoke tools are unavailable")
+    checkout = tmp_path / "checkout"
+    scripts = checkout / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "smoke_linux_native.sh"
+    shutil.copyfile(Path("scripts/smoke_linux_native.sh"), script)
+    dist = (tmp_path if absolute else checkout) / "installer output"
+    dist.mkdir()
+    (dist / "remote-ops-workspace-v1.2.3-linux-i386.deb").touch()
+    missing_rpm = dist / "remote-ops-workspace-v1.2.3-linux-i686.rpm"
+
+    result = subprocess.run(
+        [
+            "bash", str(script), "--arch", "i386", "--version", "1.2.3",
+            "--dist", str(dist if absolute else dist.relative_to(checkout)),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert result.stderr.rstrip() == f"native installer smoke artifact missing: {missing_rpm}"
+
+
 def _load_checker():
     path = Path("scripts/check_native_installer_smoke.py")
     spec = importlib.util.spec_from_file_location("native_installer_smoke_checker", path)

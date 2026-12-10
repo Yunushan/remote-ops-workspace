@@ -102,6 +102,15 @@ passed the repository verifier at 100% aggregate and branch coverage.
 The seven Qt ownership and scroll-lifetime cases also passed directly on
 Windows. Hosted receipt checks still require the GitHub coverage runner.
 
+A separate native Windows ConPTY test sent Ctrl+C while a disposable
+child emitted ANSI alternate-screen redraws. All six trials on tagged
+`a8403a8` and all six on local `ac8eccd` restored the primary screen
+and round-tripped the next input line. The worst event-loop gap in the
+bursts fell from 50.6 ms to 29.4 ms. Interrupt-to-primary-frame times
+overlapped across the two builds. This test used a local child and the
+native shell transport path. Remote SSH and the published installer were
+outside this test's scope.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

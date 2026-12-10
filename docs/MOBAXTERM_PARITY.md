@@ -397,6 +397,14 @@ reviews, and the downloaded release assets. See the
    the binary's architecture and digest, adds its native dependencies to
    the package, and carries the approved binary and notice into the sealed
    inventory. Bundles without Iperf keep the host adapter behavior.
+   The published v1.0.34 amd64 Debian launcher ran Iperf 2.2.1 from the
+   Debian host package in an offline loopback test. A separate local
+   candidate staged the same Debian binary and copyright notice through
+   the server bundle tooling. The package payload audit matched the
+   inventory and dependencies. After installation without system Iperf,
+   ROW discovered and ran the bundled executable. Each setup completed
+   three real client transfers, closed the listener on Stop, and rejected
+   an occupied port. These are Debian checks of the two delivery paths.
    In an offline Debian container, the published v1.0.34 amd64 package
    matched its published SHA-256 and served a generated file through the
    installed launcher's built-in HTTP and FTP adapters on loopback. A

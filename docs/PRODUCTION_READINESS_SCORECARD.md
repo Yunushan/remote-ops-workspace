@@ -70,6 +70,17 @@ unsigned previews. The result covers installer transaction rollback
 and retry. The signed recovery gate, workspace backup and restore, and
 application startup remain open.
 
+A separate native Windows rehearsal ran the published v1.0.33 and
+v1.0.34 Python wheels in isolated CLI processes. The exact released
+wheels created encrypted backups before and after changing the
+workspace. v1.0.34 restored both snapshots after the original was
+corrupted, and v1.0.33 decrypted the vault in the restored predecessor
+snapshot. Profiles, group defaults, layouts, snippets, macros, browser
+preferences, and opaque plugin files matched their snapshots. The
+recovery commands refused a wrong passphrase, tampered ciphertext,
+and an in-place restore. The test used the wheel entry points. Recovery
+through signed installed MSI launchers remains open.
+
 The Debian loader audit rejected build-runner paths. The traces showed host
 glibc and bootstrap zlib, plus bundled Python and zlib. Vault initialization
 also loaded the packaged OpenSSL libraries and cryptography extension.

@@ -21,31 +21,41 @@ The two must not be conflated: a high engineering score never closes a
 certification gate, and no gate may be relaxed, fabricated, or inferred from a
 green build.
 
-## Current checkpoint (2026-12-09)
+## Current checkpoint (2026-12-10)
 
 | Field | Current evidence |
 | --- | --- |
-| Main and release source | [`81935800e713c8b8687dd578fd136ac1b1d1ec8b`](https://github.com/Yunushan/remote-ops-workspace/commit/81935800e713c8b8687dd578fd136ac1b1d1ec8b) |
-| Release | [v1.0.32 unsigned preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32), published 2026-12-08 |
-| Main CI | [Push run](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48075477702) passed on the release commit |
-| Release workflow | [Run 48085658205](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48085658205) passed all 10 jobs |
-| Local re-score checks | `verify.py --quick --lint`, non-GUI production typing, release maturity, and product coverage truth passed on the release source |
-| Windows x64 native ZIP | SHA-256 `135aa64a10339136df38a9965c12dc7c015630b762fc965fb665aedeafcbf816`; extracted launcher is AMD64 and its GUI, dialogs, profile actions, launcher bytecode, and workspace stylesheet match the tagged source |
+| Main and release source | [`a8403a8269ef9d34378cd18b4e25df3bda0a94dd`](https://github.com/Yunushan/remote-ops-workspace/commit/a8403a8269ef9d34378cd18b4e25df3bda0a94dd) |
+| Release | [v1.0.34 unsigned preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34), published 2026-12-10 |
+| Main CI | [Push run, attempt 2](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534049997/attempts/2) passed on the release commit. The exact-SHA readiness validator passed. |
+| Release workflow | [Run 48543678916](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916) passed all 10 jobs. All 48 published asset digests matched the eight checksum files. |
+| Windows x64 native ZIP | Downloaded SHA-256 `eb37665570117d09f48c1fb81f9953fa0d2df6ad9bf7e18198856a7a98630293` and GitHub build attestation both verified against the release tag and commit. |
+| Debian amd64 and arm64 packages | The packaged launchers matched the installed executable bytes. Both loader reports bound the published DEB digest and release run, and covered version, platform inventory, and vault initialization. |
+| Repository governance | The authenticated exact-tag audit passed the branch protection, required check-suite, and tag immutability checks. The independent signed governance proof is pending. |
 | Protected platforms | **0/4** accepted: `linux-i386`, `linux-armhf`, `windows-xp-native-x86`, `windows-xp-native-x64` |
 | Strict MobaXterm articles | **0/8** accepted: `embedded-server-suite`, `embedded-x-server`, `macro-recorder`, `moba-text-editor-diff`, `mobapt-unix-runtime`, `professional-deployment`, `shared-authenticated-transport-terminal-grid`, `ssh-browser-26-4-smartcard` |
-| Production certification | **Not passed.** This release is unsigned; independent redistribution/governance approval and the protected-host and strict parity evidence remain open. |
+| Production certification | **Pending.** Production signing, independent redistribution and governance approvals, protected-host records, and strict parity evidence remain open. |
 
-The local re-score passed the GUI visual and contract checks, including 254/254
-tracked GUI parity requirements and live render captures for all six presets.
-Those checks and the 100% implementation-coverage report do not replace the
-eight release-bound MobaXterm records or the four accepted protected-platform
-records. The release notes and strict registry checkers continue to report
-those gaps explicitly.
+The Debian loader audit rejected build-runner paths. The traces showed host
+glibc and bootstrap zlib, plus bundled Python and zlib. Vault initialization
+also loaded the packaged OpenSSL libraries and cryptography extension.
+[Linux loader artifacts](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
+
+The [tagged XP candidate workflow](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534108911)
+built both unsigned candidates. Their checksums, PE architecture, and source
+receipts passed local verification. The x86 candidate passed version,
+loopback TCP, and profile-policy checks on Windows 11. Local Windows
+Application Control blocked the x64 candidate. Both XP guest runs remain
+pending.
+
+The first v1.0.34 publication run stopped before package builds because
+GitHub cancelled the macOS 15 Python 3.15 job before it received a runner.
+The failed-job retry passed, and a fresh publication run used the same
+immutable tag.
 
 The **82/100** score below is the last formally scored engineering assessment,
-from 2026-11-25 on the v1.0.28 candidate commit. This checkpoint does not claim
-a new weighted score for v1.0.32. The numeric assessment needs a fresh area-by-
-area review before it is relabeled as current.
+from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
+an area-by-area assessment of current evidence.
 
 ## Last numeric assessment record
 
@@ -150,6 +160,7 @@ steps 6-8. See the backlog for the owner's production scope decision (D1).
 | 2026-11-23 | Merged the GUI and CLI decomposition on `b4f7307`. Native GUI interaction and full statement and branch coverage passed on main. | **81** | Pending release-bound audit |
 | 2026-11-25 | Hosted forward-compatibility checks passed with newer PyQt6 bindings on Windows x64, Linux x64 and Intel macOS on `b4f7307`. | **82** | Pending release-bound audit |
 | 2026-12-09 | Rechecked v1.0.32 main CI, all 10 preview workflow jobs, local quick verification, and the published Windows x64 artifact. The registries still accept 0/4 protected platforms and 0/8 strict MobaXterm articles. | Last numeric score: **82** (not recalculated) | Certification incomplete |
+| 2026-12-10 | Verified the v1.0.34 publish run, all 48 asset digests, the Windows x64 ZIP attestation, both Debian loader reports, the unsigned XP candidate receipts, and exact-tag repository governance. | Last numeric score: **82** (not recalculated) | Certification incomplete |
 
 ## How to re-score
 

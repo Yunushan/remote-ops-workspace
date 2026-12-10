@@ -71,6 +71,14 @@ embedded server runtimes, including NFS in a disposable Linux guest.
 The DEB, RPM, AppImage, tarball, and manifest all passed their checksum
 checks in an absolute destination outside the build checkout.
 
+A local Windows Qt renderer benchmark used three runs per scenario with
+roughly 0.5 MiB of queued shell output. Grouping text by style and limiting
+each render turn and the synchronous exit drain to 16 KiB reduced the
+longest observed event-loop gap from 68 to 40 ms for plain output, 93 to
+55 ms for ANSI output, and 142 to 43 ms for an ANSI exit backlog.
+The colored burst still drained in about 1.2 seconds. These are local
+renderer measurements on the readiness branch.
+
 The first v1.0.34 publication run stopped before package builds because
 GitHub cancelled the macOS 15 Python 3.15 job before it received a runner.
 The failed-job retry passed, and a fresh publication run used the same

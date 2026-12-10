@@ -413,8 +413,8 @@ class TerminalPane(QWidget):
     terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
-    OUTPUT_RENDER_TURN_BUDGET_BYTES = 32 * 1024
-    OUTPUT_SYNC_DRAIN_BUDGET_BYTES = 64 * 1024
+    OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
+    OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_READ_CHUNK_BYTES = 64 * 1024
     OUTPUT_BUFFER_HIGH_WATER_BYTES = 4 * 1024 * 1024
     OUTPUT_BUFFER_LOW_WATER_BYTES = 1 * 1024 * 1024
@@ -2343,9 +2343,8 @@ class TerminalPane(QWidget):
         if not self._process_output_buffer:
             self.finish_deferred_process_output()
             return
-        # One bounded render per event turn is substantially faster than a
-        # fixed 16 KiB/16 ms rate, while the zero-delay continuation still
-        # yields to input, resize and tab events between transcript builds.
+        # Keep each redraw small and yield to input, resize and tab events
+        # between chunks. Backlogged output does not wait for a frame timer.
         payload = self._process_output_buffer.take(self.OUTPUT_RENDER_TURN_BUDGET_BYTES)
         self._process_output_flush_count += 1
         self.output.setProperty(
@@ -2369,9 +2368,9 @@ class TerminalPane(QWidget):
 
         A process can exit immediately after emitting megabytes of output.
         Rendering that entire tail inside ``finished`` or ``errorOccurred``
-        blocks the Qt event loop and makes the window appear hung. Preserve
-        byte ordering while limiting the synchronous work to four normal
-        render batches; the 16 ms timer drains the remainder.
+        blocks the Qt event loop and makes the window appear hung. Render
+        one normal batch synchronously and drain the remainder on later event
+        turns without changing byte order.
         """
 
         self._process_output_flush_scheduled = False

@@ -347,7 +347,8 @@ def test_terminal_output_shutdown_tail_drains_in_bounded_ordered_batches(
         pane._process_output_buffer
     )
     assert pane.output.property("terminalOutputRenderBatchBytes") == 16 * 1024
-    assert pane.output.property("terminalOutputSyncDrainBudgetBytes") == 64 * 1024
+    assert pane.output.property("terminalOutputRenderTurnBudgetBytes") == 16 * 1024
+    assert pane.output.property("terminalOutputSyncDrainBudgetBytes") == 16 * 1024
 
     pane.queue_process_output_trailer(trailer)
     assert pane.output.property("terminalOutputDeferredTrailerCount") == 1

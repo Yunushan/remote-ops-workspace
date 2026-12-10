@@ -111,6 +111,14 @@ overlapped across the two builds. This test used a local child and the
 native shell transport path. Remote SSH and the published installer were
 outside this test's scope.
 
+The published v1.0.34 wheel also passed an offline hardware-accelerated
+KVM rehearsal. Debian booted its i686 PAE kernel with an i386, 32-bit
+userspace, glibc 2.36, and Python 3.14.10. The guest matched the published
+wheel digest, installed it, and passed version, platform inventory, and
+first-run initialization. This verifies an i386 runtime path. The protected
+gate still requires the native installer matrix and release-bound collector
+evidence for a signed release.
+
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires
 an area-by-area assessment of current evidence.

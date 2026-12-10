@@ -551,6 +551,79 @@ def test_remote_monitoring_reports_processes_only_for_successful_ps(
     assert snapshot.process_count == expected
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="requires a Linux shell")
+@pytest.mark.parametrize("sample", ["missing", "zero", "legacy-memory"])
+def test_remote_monitoring_distinguishes_zero_from_unavailable(
+    tmp_path: Path, sample: str,
+) -> None:
+    awk_path = shutil.which("awk")
+    assert awk_path is not None
+    awk = tmp_path / "awk"
+    awk.write_text(
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        '  /proc/stat)\n'
+        '    if [ "$ROW_TEST_SAMPLE" = missing ]; then exit 2; fi\n'
+        '    if [ -f "$ROW_TEST_METRICS/cpu-sample-seen" ]; then\n'
+        '      printf "200/140"\n'
+        "    else\n"
+        '      : > "$ROW_TEST_METRICS/cpu-sample-seen"; printf "100/40"\n'
+        "    fi\n"
+        "    exit 0;;\n"
+        '  /proc/meminfo|/proc/loadavg|/proc/uptime)\n'
+        '    if [ "$ROW_TEST_SAMPLE" = missing ]; then exit 2; fi\n'
+        f'    exec {shlex.quote(awk_path)} "$1" "$ROW_TEST_METRICS/' + '${2##*/}";;\n'
+        "esac\n"
+        f'exec {shlex.quote(awk_path)} "$@"\n',
+        encoding="utf-8",
+    )
+    who = tmp_path / "who"
+    who.write_text(
+        '#!/bin/sh\nif [ "$ROW_TEST_SAMPLE" = missing ]; then exit 1; fi\n',
+        encoding="utf-8",
+    )
+    for tool in (awk, who):
+        tool.chmod(0o700)
+    (tmp_path / "loadavg").write_text("0.00 0.00 0.00 1/10 1\n", encoding="utf-8")
+    (tmp_path / "uptime").write_text("0.00 0.00\n", encoding="utf-8")
+    available_line = "" if sample == "legacy-memory" else "MemAvailable: 0 kB\n"
+    (tmp_path / "meminfo").write_text(
+        "MemTotal: 4194304 kB\nMemFree: 1048576 kB\nBuffers: 524288 kB\nCached: 524288 kB\n"
+        + available_line,
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "ROW_TEST_SAMPLE": sample,
+            "ROW_TEST_METRICS": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    if sample == "missing":
+        assert snapshot.cpu_percent is None
+        assert snapshot.memory_total_gb is None and snapshot.memory_used_gb is None
+        assert snapshot.load_average is None
+        assert snapshot.uptime_seconds is None
+        assert snapshot.session_count is None
+    else:
+        assert snapshot.cpu_percent == 0
+        assert snapshot.memory_total_gb == 4
+        assert snapshot.memory_used_gb == (2 if sample == "legacy-memory" else 4)
+        assert snapshot.load_average == "0.00"
+        assert snapshot.uptime_seconds == 0
+        assert snapshot.session_count == 0
+
+
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")
 @pytest.mark.parametrize("root_stalled", [False, True])
 def test_remote_monitoring_survives_a_stalled_mount_scan(tmp_path: Path, root_stalled: bool) -> None:
@@ -671,7 +744,7 @@ def test_sftp_listing_keeps_spaces_that_are_part_of_filenames() -> None:
 
 
 def test_remote_monitoring_parser_keeps_legacy_users_as_login_sessions() -> None:
-    snapshot = parse_remote_monitoring_output("cpu=7 mem_mb=256/1024 disk_mb=512/4096 users=3 processes=91")
+    snapshot = parse_remote_monitoring_output("cpu=7 mem_mb=256/1024 disk_mb=512/4096 load=- users=3 processes=91")
 
     assert snapshot is not None
     assert snapshot.cpu_percent == 7
@@ -679,6 +752,7 @@ def test_remote_monitoring_parser_keeps_legacy_users_as_login_sessions() -> None
     assert snapshot.disk_label == "0.5 GB / 4.0 GB"
     assert snapshot.connection_count is None
     assert snapshot.session_count == 3
+    assert snapshot.load_average is None
     assert snapshot.process_count == 91
     assert snapshot.net_up_mbps is None
     assert snapshot.net_down_mbps is None

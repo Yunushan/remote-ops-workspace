@@ -405,6 +405,13 @@ reviews, and the downloaded release assets. See the
    FTPS login. Stopping each service closed its listener. The preview's
    runtime inventory reported zero separately packaged daemons, so these
    captures cover two built-in adapters only.
+   The local Linux amd64 frozen CLI from commit 00c8a19 waits for its own
+   built-in HTTP or FTP listener to bind before reporting startup. In
+   network-disabled Debian 13 and Ubuntu 24.04 containers, the same frozen
+   binary passed three immediate HTTP transfers and three TLS 1.3 FTPS
+   transfers per system. Each stop closed its listener, and an occupied
+   HTTP port produced a startup error on both distributions. This was a
+   local candidate built from the pinned release inputs.
    Full parity still needs production-grade daemon binaries for every
    embedded service attached to releases and accepted passing evidence proving
    each daemon serves real clients on supported targets.

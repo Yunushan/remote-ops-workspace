@@ -162,6 +162,10 @@ reviews, and the downloaded release assets. See the
   only for the current GUI session, submitted through a hidden native Windows
   ConPTY, and wiped when the connected dock closes. The visible terminal password
   is never copied or inferred.
+  On Linux, the monitoring footer reads TCP connection counts from procfs
+  when available, including on minimal hosts without the `ss` utility. It
+  calculates network rates from elapsed sample time and shows unavailable
+  rates when there is no usable non-loopback sample.
 - MobaTextEditor/MobaDiff-style `row text preview/write/diff/remote-plan`
   workflow with local text previews, SHA-256 evidence, guarded saves, backup
   creation, unified diffs and SFTP get/put staging plans for remote files.

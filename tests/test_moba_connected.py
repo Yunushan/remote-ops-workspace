@@ -1,6 +1,7 @@
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -474,6 +475,54 @@ def test_remote_monitoring_script_samples_network_throughput_without_fabricating
     assert "net_down_mbps" in REMOTE_MONITORING_SCRIPT
     assert "sleep 0.2" in REMOTE_MONITORING_SCRIPT
     assert "net_up_mbps=; net_down_mbps=;" in REMOTE_MONITORING_SCRIPT
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux procfs")
+@pytest.mark.parametrize("second_sample", ["1000000/2000000/100.40", ""])
+def test_monitoring_counts_tcp_without_ss_and_uses_elapsed_sample_time(
+    tmp_path: Path, second_sample: str,
+) -> None:
+    awk_path = shutil.which("awk")
+    assert awk_path is not None
+    awk = tmp_path / "awk"
+    awk.write_text(
+        "#!/bin/sh\n"
+        'if [ "$#" -eq 3 ] && [ "$2" = /proc/uptime ] && [ "$3" = /proc/net/dev ]; then\n'
+        '  if [ -e "$ROW_TEST_NET_SAMPLE" ]; then\n'
+        f"    printf '%s' {shlex.quote(second_sample)}\n"
+        "  else\n"
+        '    : > "$ROW_TEST_NET_SAMPLE"\n'
+        "    printf '%s' '0/0/100.00'\n"
+        "  fi\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {shlex.quote(awk_path)} "$@"\n',
+        encoding="utf-8",
+    )
+    ss = tmp_path / "ss"
+    ss.write_text("#!/bin/sh\nexit 127\n", encoding="utf-8")
+    for tool in (awk, ss):
+        tool.chmod(0o700)
+
+    with socket.create_server(("127.0.0.1", 0)):
+        result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+            ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+                "ROW_TEST_NET_SAMPLE": str(tmp_path / "sample"),
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.connection_count is not None and snapshot.connection_count >= 1
+    expected_rates = (20.0, 40.0) if second_sample else (None, None)
+    assert (snapshot.net_up_mbps, snapshot.net_down_mbps) == expected_rates
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")

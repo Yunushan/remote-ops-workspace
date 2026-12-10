@@ -59,6 +59,17 @@ v1.0.33 CLI after installation, so the rehearsal did not verify
 workspace data or GUI startup. It does not qualify signed MSI recovery.
 [v1.0.33 preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33)
 
+A second offline Windows Sandbox run used the repository's installer
+callback to cancel the v1.0.33 to v1.0.34 x64 upgrade after removal had
+started and the old launcher was absent. Windows Installer returned
+1602. The original product and package registration, launcher path,
+and CLI and GUI hashes were restored, and the v1.0.34 product was
+absent. Retrying the same v1.0.34 MSI succeeded and replaced the old
+registration with the expected launchers. Both release MSIs were
+unsigned previews. The result covers installer transaction rollback
+and retry. The signed recovery gate, workspace backup and restore, and
+application startup remain open.
+
 The Debian loader audit rejected build-runner paths. The traces showed host
 glibc and bootstrap zlib, plus bundled Python and zlib. Vault initialization
 also loaded the packaged OpenSSL libraries and cryptography extension.

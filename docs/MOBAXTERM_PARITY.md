@@ -519,6 +519,10 @@ reviews, and the downloaded release assets. See the
    column 9 on entry, row 11, column 21 on the alternate screen, and
    row 5, column 9 after returning to the primary screen. The peer
    collected all three cursor status replies without intervening keystrokes.
+   Qt input-method composition appears at the terminal cursor during editing. The terminal
+   sends only committed text to the running session and hides composition during
+   secret prompts. A real IBus Anthy session on Linux verified Japanese conversion,
+   UTF-8 commit, and Escape cancellation.
    Pipe-backed terminal tabs keep ordinary command
    output in a linear transcript until the child addresses the primary
    screen. They then use the viewport grid for cursor movement and

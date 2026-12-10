@@ -8,12 +8,14 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import groupby
+from math import ceil
 from typing import Literal
 
 from PyQt6.QtCore import (
     QEvent,
     QEventLoop,
     QPoint,
+    QPointF,
     QProcess,
     QProcessEnvironment,
     QRect,
@@ -28,12 +30,15 @@ from PyQt6.QtGui import (
     QContextMenuEvent,
     QDesktopServices,
     QFont,
+    QInputMethodEvent,
     QKeySequence,
     QPainter,
     QPalette,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextFormat,
+    QTextLayout,
 )
 from PyQt6.QtWidgets import (
     QApplication,
@@ -167,6 +172,8 @@ class TerminalTextEdit(QTextEdit):
         self._remote_cursor_visible = False
         self._remote_cursor_style = DEFAULT_CURSOR_STYLE
         self._remote_cursor_phase_visible = True
+        self._preedit_layout: QTextLayout | None = None
+        self._preedit_cursor: int | None = None
         self._remote_cursor_blink = QTimer(self)
         self._remote_cursor_blink.timeout.connect(self._toggle_remote_cursor_blink)
         style_hints = _required_gui_value(QApplication.styleHints(), "application style hints")
@@ -253,8 +260,98 @@ class TerminalTextEdit(QTextEdit):
         self._sync_remote_cursor_blink()
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        self.clear_input_composition()
         super().hideEvent(event)
         self._sync_remote_cursor_blink()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self.clear_input_composition()
+        super().focusOutEvent(event)
+
+    def inputMethodQuery(self, query):  # noqa: N802
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            viewport = _required_gui_value(self.viewport(), "terminal text viewport")
+            rectangle = self.terminal_cursor_rect()
+            rectangle.moveTopLeft(viewport.mapTo(self, rectangle.topLeft()))
+            return rectangle
+        if query in {
+            Qt.InputMethodQuery.ImSurroundingText,
+            Qt.InputMethodQuery.ImTextBeforeCursor,
+            Qt.InputMethodQuery.ImTextAfterCursor,
+            Qt.InputMethodQuery.ImCurrentSelection,
+        }:
+            return ""
+        if query in {
+            Qt.InputMethodQuery.ImCursorPosition,
+            Qt.InputMethodQuery.ImAnchorPosition,
+            Qt.InputMethodQuery.ImAbsolutePosition,
+        }:
+            return 0
+        if query == Qt.InputMethodQuery.ImEnabled:
+            return self.isEnabled()
+        if query == Qt.InputMethodQuery.ImReadOnly:
+            return False
+        return super().inputMethodQuery(query)
+
+    def clear_input_composition(self) -> bool:
+        if self._preedit_layout is None:
+            return False
+        self._preedit_layout = None
+        self._preedit_cursor = None
+        _required_gui_value(self.viewport(), "terminal text viewport").update()
+        return True
+
+    def update_input_composition(self, event: QInputMethodEvent, *, display: bool) -> bool:
+        text = event.preeditString()
+        if not text or not display:
+            cleared = self.clear_input_composition()
+            return bool(text) or cleared
+
+        font = QFont(self.font())
+        font.setUnderline(True)
+        layout = QTextLayout(text, font)
+        formats = []
+        length = len(text.encode("utf-16-le", "surrogatepass")) // 2
+        self._preedit_cursor = length
+        for attribute in event.attributes():
+            if attribute.type == QInputMethodEvent.AttributeType.Cursor:
+                self._preedit_cursor = min(length, max(0, attribute.start)) if attribute.length else None
+            elif (
+                attribute.type == QInputMethodEvent.AttributeType.TextFormat
+                and isinstance(attribute.value, QTextFormat)
+            ):
+                span = QTextLayout.FormatRange()
+                span.start = attribute.start
+                span.length = attribute.length
+                span.format = attribute.value.toCharFormat()
+                formats.append(span)
+        layout.setFormats(formats)
+        layout.beginLayout()
+        layout.createLine().setNumColumns(length)
+        layout.endLayout()
+        self._preedit_layout = layout
+        _required_gui_value(self.viewport(), "terminal text viewport").update()
+        return True
+
+    def paint_input_composition(self, layout: QTextLayout) -> None:
+        viewport = _required_gui_value(self.viewport(), "terminal text viewport")
+        anchor = self.terminal_cursor_rect()
+        bounds = layout.boundingRect()
+        width = ceil(bounds.width()) + 1
+        left = max(0, min(anchor.x(), viewport.width() - width))
+        backing = QRect(left, anchor.y(), width, max(anchor.height(), ceil(bounds.height())))
+        if not backing.intersects(viewport.rect()):
+            return
+        painter = QPainter(viewport)
+        try:
+            painter.fillRect(backing, self.palette().color(QPalette.ColorRole.Base))
+            painter.setPen(self.palette().color(QPalette.ColorRole.Text))
+            origin = QPointF(backing.topLeft())
+            layout.draw(painter, origin)
+            if self._preedit_cursor is not None:
+                layout.drawCursor(painter, origin, self._preedit_cursor)
+        finally:
+            painter.end()
 
     def terminal_cursor_rect(self) -> QRect:
         document = _required_gui_value(self.document(), "terminal text document")
@@ -272,6 +369,9 @@ class TerminalTextEdit(QTextEdit):
         if bool(self.property("terminalTabPaintFrozen")):
             return
         super().paintEvent(event)
+        if self._preedit_layout is not None:
+            self.paint_input_composition(self._preedit_layout)
+            return
         if (
             not self._remote_cursor_visible
             or self._remote_cursor_position is None
@@ -963,9 +1063,13 @@ class TerminalPane(QWidget):
                 event.accept()
                 return True
         if watched in terminal_targets and event.type() == QEvent.Type.InputMethod:
+            composing = self.output.update_input_composition(
+                event, display=self.is_running() and not self._secret_prompt_active,
+            )
             committed = event.commitString()
             if committed:
                 self.send_raw_input(committed.encode("utf-8"), record_macro=True)
+            if composing or committed:
                 event.accept()
                 return True
         if watched in terminal_targets and event.type() == QEvent.Type.KeyPress:
@@ -2075,6 +2179,7 @@ class TerminalPane(QWidget):
         """Reset one completed stream without leaving transport readers paused."""
 
         self.remote_directory = None
+        self.output.clear_input_composition()
         self._process_output_timer.stop()
         self._process_output_flush_scheduled = False
         self._process_output_buffer.clear()
@@ -3019,7 +3124,15 @@ class TerminalPane(QWidget):
         if active == self._secret_prompt_active:
             return
         self._secret_prompt_active = active
+        self.output.setInputMethodHints(
+            Qt.InputMethodHint.ImhHiddenText
+            | Qt.InputMethodHint.ImhSensitiveData
+            | Qt.InputMethodHint.ImhNoPredictiveText
+            if active
+            else Qt.InputMethodHint.ImhNone
+        )
         if active:
+            self.output.clear_input_composition()
             self.input.clear()
             if self.macro_replay_active:
                 self.cancel_macro_capture(announce=False)

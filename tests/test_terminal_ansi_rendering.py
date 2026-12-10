@@ -321,3 +321,76 @@ def test_embedded_ssh_pipe_padding_does_not_leave_a_blank_gap_before_password_pr
     assert output == f"{context}ycogal@10.3.25.200's password:"
     assert "\n\n\n" not in output
     assert pane.output.property("terminalInitialPromptPaddingNormalized") is True
+
+@pytest.fixture
+def composing_terminal_pane(terminal_pane, monkeypatch):
+    with monkeypatch.context() as running:
+        running.setattr(terminal_pane[1], "is_running", lambda: True)
+        yield terminal_pane
+
+
+def test_terminal_renders_composition_without_editing_or_sending_it(composing_terminal_pane, monkeypatch) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QColor, QInputMethodEvent, QTextCharFormat
+
+    app, pane = composing_terminal_pane
+    output = pane.output
+    writes = []
+    monkeypatch.setattr(pane, "send_raw_input", lambda data, *, record_macro: writes.append((data, record_macro)))
+    pane.set_terminal_transcript("output\n")
+    output.set_remote_cursor_state(7, visible=False)
+    app.processEvents()
+    initial = pane.output_viewport.grab().toImage()
+
+    cursor = QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.Cursor, 1, 1, None)
+    style = QTextCharFormat()
+    style.setBackground(QColor("#3b5f80"))
+    selection = QInputMethodEvent.Attribute(QInputMethodEvent.AttributeType.TextFormat, 0, 1, style)
+    assert pane.eventFilter(output, QInputMethodEvent("にほん", [cursor, selection]))
+    app.processEvents()
+    assert pane.output_viewport.grab().toImage() != initial
+    assert output.toPlainText() == "output\n"
+    assert writes == []
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImSurroundingText) == ""
+    assert output.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle).topLeft() == (
+        pane.output_viewport.mapTo(output, output.terminal_cursor_rect().topLeft())
+    )
+
+    update = QInputMethodEvent("ご", [])
+    update.setCommitString("日本")
+    assert pane.eventFilter(output, update)
+    assert output._preedit_layout.text() == "ご"
+    assert writes == [("日本".encode(), True)]
+    assert pane.eventFilter(output, QInputMethodEvent("", []))
+    app.processEvents()
+    assert pane.output_viewport.grab().toImage() == initial
+    assert writes == [("日本".encode(), True)]
+
+
+def test_terminal_composition_is_cleared_on_focus_loss_and_hidden_at_secret_prompt(
+    composing_terminal_pane,
+) -> None:
+    from PyQt6.QtCore import QEvent, Qt
+    from PyQt6.QtGui import QFocusEvent, QInputMethodEvent
+    from PyQt6.QtWidgets import QApplication
+
+    _app, pane = composing_terminal_pane
+    output = pane.output
+    composed = QInputMethodEvent("test composition", [])
+    assert pane.eventFilter(output, composed)
+    assert output._preedit_layout is not None
+
+    QApplication.sendEvent(output, QFocusEvent(QEvent.Type.FocusOut))
+    assert output._preedit_layout is None
+    assert pane.eventFilter(output, composed)
+    pane.refresh_terminal_input_security("Password:")
+    assert output._preedit_layout is None
+    assert output.inputMethodHints() & Qt.InputMethodHint.ImhSensitiveData
+    assert pane.eventFilter(output, composed)
+    assert output._preedit_layout is None
+    pane.refresh_terminal_input_security("shell prompt >")
+    assert not output.inputMethodHints() & Qt.InputMethodHint.ImhSensitiveData
+
+    assert pane.eventFilter(output, composed)
+    pane.reset_process_output_pipeline()
+    assert output._preedit_layout is None

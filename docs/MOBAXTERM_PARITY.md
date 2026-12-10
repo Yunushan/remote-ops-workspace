@@ -397,6 +397,14 @@ reviews, and the downloaded release assets. See the
    the binary's architecture and digest, adds its native dependencies to
    the package, and carries the approved binary and notice into the sealed
    inventory. Bundles without Iperf keep the host adapter behavior.
+   In an offline Debian container, the published v1.0.34 amd64 package
+   matched its published SHA-256 and served a generated file through the
+   installed launcher's built-in HTTP and FTP adapters on loopback. A
+   certificate-verified FTPS client retrieved the same bytes as HTTP.
+   The TLS-required FTP service denied both plaintext login and anonymous
+   FTPS login. Stopping each service closed its listener. The preview's
+   runtime inventory reported zero separately packaged daemons, so these
+   captures cover two built-in adapters only.
    Full parity still needs production-grade daemon binaries for every
    embedded service attached to releases and accepted passing evidence proving
    each daemon serves real clients on supported targets.

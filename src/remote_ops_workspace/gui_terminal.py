@@ -8,6 +8,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import groupby
+from typing import Literal
 
 from PyQt6.QtCore import (
     QEvent,
@@ -36,6 +37,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -1896,16 +1898,23 @@ class TerminalPane(QWidget):
         else:
             self.macro_replay_sequence += 1
 
-    def confirm_macro_replay(self, recording: MobaMacroRecording) -> bool:
+    def confirm_macro_replay(self, recording: MobaMacroRecording) -> Literal["timed", "immediate"] | None:
         dialog = QMessageBox(self)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle("Replay terminal macro")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(f"Replay {recording.name} in {self.plan.title}?")
         dialog.setInformativeText(f"This sends {len(recording.events)} recorded events to the running session.")
         dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        return dialog.exec() == QMessageBox.StandardButton.Yes
+        skip_pauses = QCheckBox("Skip recorded pauses")
+        skip_pauses.setToolTip("Send the recorded input in order without waiting between events.")
+        dialog.setCheckBox(skip_pauses)
+        try:
+            if dialog.exec() != QMessageBox.StandardButton.Yes:
+                return None
+            return "immediate" if skip_pauses.isChecked() else "timed"
+        finally:
+            dialog.deleteLater()
 
     def replay_macro_capture(
         self, *, saved: MobaMacroRecording | None = None, still_current: Callable[[], bool] | None = None,
@@ -1923,7 +1932,8 @@ class TerminalPane(QWidget):
         if self.macro_replay_active:
             return
         process, reviewed_sequence = self.process, self.macro_replay_sequence
-        if not self.confirm_macro_replay(recording):
+        timing = self.confirm_macro_replay(recording)
+        if timing is None:
             return
         if self._terminal_scroll_closed:
             return
@@ -1938,7 +1948,9 @@ class TerminalPane(QWidget):
         ):
             self.append_text("\n[macro replay cancelled because the session changed during review]\n")
             return
-        injection = build_terminal_macro_replay_injection(recording, pane_id=self.macro_pane_id())
+        injection = build_terminal_macro_replay_injection(
+            recording, pane_id=self.macro_pane_id(), skip_pauses=timing == "immediate",
+        )
         self.macro_last_injection = injection
         self.macro_replay_sequence += 1
         self.macro_replay_cancelled = False

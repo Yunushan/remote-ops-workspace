@@ -349,7 +349,7 @@ def test_moba_quick_macro_keyboard_filter_and_guarded_replay(macro_workspace, mo
 
     def review(recording):
         reviewed.append(recording.name)
-        return accept[0]
+        return "timed" if accept[0] else None
 
     monkeypatch.setattr(pane, "confirm_macro_replay", review)
 
@@ -435,7 +435,7 @@ def test_quick_macro_command_and_identically_named_recording_are_distinct(macro_
     search, names = chooser()
     assert [names.item(i).text() for i in range(2)] == [label, label]
     reviewed = []
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda recording: reviewed.append(recording.name) or False)
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda recording: reviewed.append(recording.name))
     item = names.currentItem()
     # These signals can both be emitted by a Qt style for one activation.
     names.itemClicked.emit(item)
@@ -510,10 +510,10 @@ def test_moba_macros_menu_records_names_and_replays_the_current_session(macro_wo
     actions = popup()
     assert "alpha&&beta" in actions and "unlisted input" not in str(actions)
 
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _record: False)
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _record: None)
     actions["alpha&&beta"].trigger()
     assert pane.macro_last_recording is before and pane.process.written == b""
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _record: True)
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _record: "timed")
     actions["alpha&&beta"].trigger()
     assert popup()["Cancel replay"].isEnabled()
     QTest.qWait(10)
@@ -547,7 +547,7 @@ def test_moba_macros_menu_records_names_and_replays_the_current_session(macro_wo
     assert [record.name for record in store.load()] == ["alpha&beta"]
     assert pane.macro_last_recording is before
     active[0] = pane
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _: switch()[1])
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _: "timed" if switch()[1] else None)
     popup()["alpha&&beta"].trigger()
     QTest.qWait(10)
     assert pane.process.written == b"unlisted input"
@@ -697,7 +697,7 @@ def test_terminal_macro_capture_replay_and_cancel_edges(
     assert "process is not running" in pane.output.toPlainText()
 
     process.process_state = QProcess.ProcessState.Running
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _recording: True)
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _recording: "timed")
     pane.replay_macro_capture()
     assert pane.macro_replay_active is True
     QTest.qWait(20)
@@ -835,7 +835,7 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
 
     def change_during_review(_recording):
         pane.invalidate_macro_session()
-        return True
+        return "timed"
 
     monkeypatch.setattr(pane, "confirm_macro_replay", change_during_review)
     pane.replay_macro_capture()
@@ -843,7 +843,7 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
     assert "session changed during review" in pane.output.toPlainText()
 
     recording.events[0].delay_ms = 55
-    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _recording: True)
+    monkeypatch.setattr(pane, "confirm_macro_replay", lambda _recording: "timed")
     pane.replay_macro_capture()
     pane.refresh_terminal_input_security("Password: ")
     QTest.qWait(80)
@@ -873,12 +873,53 @@ def test_terminal_macro_review_guards_ordered_keys_and_session_changes(gui_windo
 
     def close_during_review(_recording):
         pane.prepare_for_close()
-        return True
+        return "timed"
 
     monkeypatch.setattr(pane, "confirm_macro_replay", close_during_review)
     prior_input = process.written
     pane.replay_macro_capture()
     assert not pane.macro_replay_active and process.written == prior_input
+
+
+def test_terminal_macro_can_skip_pauses_without_changing_the_recording(gui_window) -> None:
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QMessageBox
+
+    from remote_ops_workspace.moba_macros import MobaMacroEvent, MobaMacroRecording
+
+    app, window = gui_window
+    pane = _new_pane(window, command=["ssh", "macro.example.invalid"])
+    process = _FakeProcess(running=True)
+    pane.process = process
+    recording = MobaMacroRecording(
+        name="paced",
+        events=[
+            MobaMacroEvent(index=1, text="a", enter=False, delay_ms=8000),
+            MobaMacroEvent(index=2, text="b", enter=True, delay_ms=9000),
+        ],
+    )
+    pane.macro_last_recording = recording
+
+    def answer(button):
+        dialog = app.activeModalWidget()
+        assert isinstance(dialog, QMessageBox)
+        checkbox = dialog.checkBox()
+        assert checkbox is not None and not checkbox.isChecked()
+        checkbox.setChecked(True)
+        dialog.button(button).click()
+
+    QTimer.singleShot(0, lambda: answer(QMessageBox.StandardButton.Cancel))
+    pane.replay_macro_capture()
+    assert pane.macro_last_injection is None and process.written == b""
+
+    QTimer.singleShot(0, lambda: answer(QMessageBox.StandardButton.Yes))
+    pane.replay_macro_capture()
+    wait_for(lambda: not pane.macro_replay_active)
+    assert process.written == b"ab\n"
+    assert pane.macro_last_injection is not None
+    assert pane.macro_last_injection.total_delay_ms == 0
+    assert [step.delay_ms for step in pane.macro_last_injection.steps] == [0, 0]
+    assert [event.delay_ms for event in recording.events] == [8000, 9000]
 
 
 def test_terminal_finished_restart_waits_for_ordered_output_tail(

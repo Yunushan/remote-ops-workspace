@@ -446,7 +446,8 @@ reviews, and the downloaded release assets. See the
    and replay on a new connection after restarting the application. It
    observed a 469 ms pause between the first two recorded keys and about
    29 ms between those keys on either replay. ROW's timed replay retains
-   recorded delays and asks the operator to confirm the destination.
+   recorded delays by default. Choose **Skip recorded pauses** in the
+   confirmation dialog to send the sequence without the recorded waits.
    [MobaXterm Home release](https://mobaxterm.mobatek.net/download-home-edition.html)
 6. Exact 26.4 SSH-browser behavior: smart-card auth, smart-card management
    contracts, SSH expert certificate selection, MobAgent handoff,

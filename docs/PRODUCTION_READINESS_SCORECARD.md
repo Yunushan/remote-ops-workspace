@@ -115,9 +115,16 @@ The published v1.0.34 wheel also passed an offline hardware-accelerated
 KVM rehearsal. Debian booted its i686 PAE kernel with an i386, 32-bit
 userspace, glibc 2.36, and Python 3.14.10. The guest matched the published
 wheel digest, installed it, and passed version, platform inventory, and
-first-run initialization. This verifies an i386 runtime path. The protected
-gate still requires the native installer matrix and release-bound collector
-evidence for a signed release.
+first-run initialization.
+
+A second offline KVM rehearsal built the i386 DEB, RPM, AppImage and portable
+archive from the exact tagged source. The build used verified locked inputs,
+including locally cached native wheels bound to the pinned source hashes.
+Strict artifact validation passed, and DEB, RPM and AppImage passed install,
+verify, upgrade and uninstall. The extracted portable launcher reported the
+expected i686 architecture and v1.0.34 version. Exported package checksums
+matched. Protected acceptance still requires the signed release and its
+collector-bound evidence.
 
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires

@@ -38,6 +38,15 @@ green build.
 | Strict MobaXterm articles | **0/8** accepted: `embedded-server-suite`, `embedded-x-server`, `macro-recorder`, `moba-text-editor-diff`, `mobapt-unix-runtime`, `professional-deployment`, `shared-authenticated-transport-terminal-grid`, `ssh-browser-26-4-smartcard` |
 | Production certification | **Pending.** Production signing, independent redistribution and governance approvals, protected-host records, and strict parity evidence remain open. |
 
+Read-only Windows Installer inspection of the published v1.0.34 MSIs
+matched the embedded CLI launcher on x86, x64, and ARM64 to the bytes in
+the corresponding native ZIP. The two desktop MSIs also contained the
+same GUI bytes as both portable entry points. All five PE architectures
+matched the advertised targets. The compiled MSI tables passed upgrade
+ordering, downgrade refusal, rollback, and exact-predecessor checks.
+The audit did not run an installation or a cross-version upgrade.
+[Windows release artifacts](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34)
+
 The Debian loader audit rejected build-runner paths. The traces showed host
 glibc and bootstrap zlib, plus bundled Python and zlib. Vault initialization
 also loaded the packaged OpenSSL libraries and cryptography extension.

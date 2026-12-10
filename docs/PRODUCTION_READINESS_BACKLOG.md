@@ -241,6 +241,25 @@ Rules:
   `configs/release_compliance_policy.json` and sign the exact approval JSON over
   the closed-world runtime/license/consumed-lock evidence bundle.
 
+### No-cost signing availability, checked 2026-12-10
+
+- **Windows direct downloads.** A sponsor must cover timestamped Authenticode
+  for the release EXEs and MSIs. SignPath Foundation requires program approval.
+  OSSign is another free option for qualifying open source projects and has
+  suspended new applications. Recheck its intake before preparing a submission.
+  [SignPath Foundation](https://signpath.org/) · [OSSign](https://ossign.org/)
+- **Windows Store distribution.** Microsoft provides signing for Store MSIX
+  submissions. The existing downloadable MSI and EXE installers require
+  publisher signing even when submitted to the Store. Azure Artifact Signing
+  bills on account creation, and individual public-trust enrollment is limited
+  to the United States and Canada.
+  [Microsoft signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Azure billing](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/)
+- **macOS direct downloads.** Apple issues Developer ID certificates through
+  its developer programs. The fee waiver excludes individual and sole-proprietor
+  applicants. Confirm existing awarded Developer ID access before preparing the
+  Application and Installer certificates and Apple notarization inputs.
+  [Developer ID](https://developer.apple.com/help/glossary/developer-id-certificate/) · [Fee waiver eligibility](https://developer.apple.com/help/account/membership/fee-waivers/)
+
 ## Platform parity (about +7, or re-scope via D1)
 
 - [ ] **P1** Bring real hosts online: native i386 and armhf Linux with a

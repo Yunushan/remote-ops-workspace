@@ -137,7 +137,10 @@ failed in a PyInstaller subprocess. The exact dependency lock and strict
 artifact checks passed. DEB, RPM and AppImage passed install, verify,
 reinstall and uninstall. The portable launcher reported armhf and v1.0.34,
 embedded the expected CPython 3.14.10 library, and initialized an encrypted
-vault. The exported artifacts matched their checksums. Protected armhf
+vault. The exported artifacts matched their checksums. A separate offline
+ARMv7 drill verified that DEB, RPM and AppImage each preserved an SSH profile
+and a readable encrypted vault entry through v1.0.31, v1.0.34, and rollback
+to v1.0.31. All six installer input digests matched. Protected armhf
 acceptance still requires a native ARM builder and collector evidence for
 a signed release.
 

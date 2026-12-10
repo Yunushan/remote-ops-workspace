@@ -100,7 +100,9 @@ uncovered terminal input-method branches. A focused rerun covered those
 branches without product source changes. The combined coverage report
 passed the repository verifier at 100% aggregate and branch coverage.
 The seven Qt ownership and scroll-lifetime cases also passed directly on
-Windows. Hosted receipt checks still require the GitHub coverage runner.
+Windows. The later complete suite on local commit `64633db` passed
+9,140 tests with 173 skips and reached 100% aggregate and branch coverage
+in one run. Hosted receipt checks still require the GitHub coverage runner.
 
 A separate native Windows ConPTY test sent Ctrl+C while a disposable
 child emitted ANSI alternate-screen redraws. All six trials on tagged
@@ -123,8 +125,11 @@ including locally cached native wheels bound to the pinned source hashes.
 Strict artifact validation passed, and DEB, RPM and AppImage passed install,
 verify, upgrade and uninstall. The extracted portable launcher reported the
 expected i686 architecture and v1.0.34 version. Exported package checksums
-matched. Protected acceptance still requires the signed release and its
-collector-bound evidence.
+matched. In a separate KVM drill, each of DEB, RPM, and AppImage retained
+a fixture SSH profile and a readable encrypted vault entry through the
+v1.0.31 to v1.0.34 upgrade and v1.0.31 rollback. The six installer
+inputs matched their recorded digests. Protected acceptance still requires
+the signed release and its collector-bound evidence.
 
 The **82/100** score below is the last formally scored engineering assessment,
 from 2026-11-25 on the v1.0.28 candidate commit. A new weighted score requires

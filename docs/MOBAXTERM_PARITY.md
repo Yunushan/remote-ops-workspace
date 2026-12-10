@@ -421,6 +421,20 @@ reviews, and the downloaded release assets. See the
    authenticated SFTP connection and the exact release package and workflow
    attempt. Full parity requires accepted evidence from supported release
    targets.
+   A local reference check used Authenticode-verified MobaXterm Home 26.6
+   under Wine with a disposable loopback SSH server. Double-clicking the
+   fixture in the authenticated SFTP browser opened MobaTextEditor with
+   the expected text. Saving opened an upload confirmation even though
+   the server file still matched the downloaded baseline. Declining the
+   confirmation preserved the server hash. The approved upload and the
+   standalone MobaDiff window were inconclusive in this Wine run.
+   The published ROW v1.0.34 wheel reported both a changed line and the
+   missing final newline in a separate local diff fixture. Its connected
+   SFTP rehearsal verified explicit conflict prompts and a successful
+   upload through independent server readback.
+   [MobaXterm editor workflow](https://mobaxterm.mobatek.net/features.html)
+   [MobaXterm diff command](https://mobaxterm.mobatek.net/documentation.html)
+
 5. ROW provides a CLI-backed typed macro store and SSH replay workflow. The
    PyQt terminal records submitted lines, printable keys typed into the
    terminal, Tab and Enter. In a connected Moba-style session, choose

@@ -440,6 +440,14 @@ reviews, and the downloaded release assets. See the
    when the saved macro was clicked, including Telnet's CR NUL for Enter. Full
    parity still requires accepted live replay evidence from supported release
    targets.
+   A separate reference check used the Authenticode-verified MobaXterm Home
+   26.6 portable executable in an isolated Wine 10.0 desktop. The synthetic
+   character-mode Telnet peer received the same bytes for recording, replay,
+   and replay on a new connection after restarting the application. It
+   observed a 469 ms pause between the first two recorded keys and about
+   29 ms between those keys on either replay. ROW's timed replay retains
+   recorded delays and asks the operator to confirm the destination.
+   [MobaXterm Home release](https://mobaxterm.mobatek.net/download-home-edition.html)
 6. Exact 26.4 SSH-browser behavior: smart-card auth, smart-card management
    contracts, SSH expert certificate selection, MobAgent handoff,
    same-parameter SFTP, smart-card SSH-browser multiplex plans, side-by-side
@@ -505,7 +513,12 @@ reviews, and the downloaded release assets. See the
    mode 1048 share a saved cursor position on each screen. The 26.4 Home
    reference moved from row 3, column 4 to row 8, column 12 and restored
    row 3, column 4. ROW reproduced those coordinates over OpenSSH on Windows
-   ConPTY and Linux PTY. Pipe-backed terminal tabs keep ordinary command
+   ConPTY and Linux PTY. The signed 26.6 Home reference on the isolated
+   character-mode Telnet fixture also passed: DEC 1049 reported row 5,
+   column 9 on entry, row 11, column 21 on the alternate screen, and
+   row 5, column 9 after returning to the primary screen. The peer
+   collected all three cursor status replies without intervening keystrokes.
+   Pipe-backed terminal tabs keep ordinary command
    output in a linear transcript until the child addresses the primary
    screen. They then use the viewport grid for cursor movement and
    restoration. Saved cursor positions and scrolling regions stay

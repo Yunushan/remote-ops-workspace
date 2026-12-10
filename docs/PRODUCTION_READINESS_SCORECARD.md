@@ -30,6 +30,7 @@ green build.
 | Main CI | [Push run, attempt 2](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534049997/attempts/2) passed on the release commit. The exact-SHA readiness validator passed. |
 | Release workflow | [Run 48543678916](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916) passed all 10 jobs. All 48 published asset digests matched the eight checksum files. |
 | Windows x64 native ZIP | Downloaded SHA-256 `eb37665570117d09f48c1fb81f9953fa0d2df6ad9bf7e18198856a7a98630293` and GitHub build attestation both verified against the release tag and commit. |
+| macOS Intel and Apple silicon installers | Downloaded both DMGs and both PKGs. All four byte-level SHA-256 digests matched GitHub and the published checksum files. GitHub-hosted SLSA provenance verified against the exact tag, source commit, and versioned preview workflow. Developer ID signing and notarization remain pending. |
 | Debian amd64 and arm64 packages | The packaged launchers matched the installed executable bytes. Both loader reports bound the published DEB digest and release run, and covered version, platform inventory, and vault initialization. |
 | Repository governance | The authenticated exact-tag audit passed the branch protection, required check-suite, and tag immutability checks. The independent signed governance proof is pending. |
 | Protected platforms | **0/4** accepted: `linux-i386`, `linux-armhf`, `windows-xp-native-x86`, `windows-xp-native-x64` |

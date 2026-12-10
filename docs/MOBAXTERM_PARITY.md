@@ -409,8 +409,8 @@ reviews, and the downloaded release assets. See the
    runs an asynchronous SFTP download, loads the returned text into an
    editable editor and tracks the downloaded SHA-256 baseline. Diff and Save
    preserve the UTF-8 signature, line endings and nonbreaking spaces. Diffs
-   mark unterminated final lines. Save checks the remote file again and
-   prompts on conflicts. The browser resolves
+   mark unterminated final lines. Save checks the remote file and asks
+   before uploading. A decline keeps the editor changes. The browser resolves
    OpenSSH listing paths against the directory it requested. An overwrite approval
    applies to the reviewed bytes. The editor downloads the remote file again
    after approval and requests fresh approval if the bytes change. The final

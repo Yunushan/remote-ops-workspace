@@ -293,8 +293,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_sftp_editor.py",
-      "sha256": "28077b1f014f2878e210a2a5532fbfb49db79ccf748c54e821cb9326f68e2822",
-      "size": 41528
+      "sha256": "9cb1a6e6129ad14e18eb5bea624b0ab7f2f9677f9433576ffe5ce938a8f3abc0",
+      "size": 41966
     },
     {
       "path": "src/remote_ops_workspace/gui_sidebar.py",

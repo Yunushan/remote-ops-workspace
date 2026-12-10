@@ -78,6 +78,7 @@ JOBS_PAGE_SIZE = 20
 RETRYABLE_HTTP_STATUS = frozenset({500, 502, 503, 504})
 REQUEST_RETRY_DELAYS = (1, 2)
 MAX_WAIT_SECONDS = 7200.0
+CI_RETRY_GRACE_SECONDS = 300
 MAX_POLL_INTERVAL_SECONDS = 300.0
 WAITABLE_RUN_STATUSES = frozenset({"in_progress", "pending", "queued", "requested", "waiting"})
 
@@ -220,6 +221,8 @@ def wait_for_successful_exact_push_run(
 ) -> dict[str, Any]:
     _validate_wait_settings(wait_seconds, poll_interval_seconds)
     deadline = monotonic_fn() + wait_seconds
+    pending_run_id = None
+    retry_deadline = None
     while True:
         run, errors = select_exact_push_run(
             fetch_runs(),
@@ -229,9 +232,30 @@ def wait_for_successful_exact_push_run(
         )
         if run is not None and not errors:
             return run
-        if not _run_evidence_is_waitable(run, errors):
+        now = monotonic_fn()
+        poll_deadline = deadline
+        if _run_evidence_is_waitable(run, errors):
+            if run is not None:
+                pending_run_id = run["id"]
+        elif (
+            run is not None
+            and run["id"] == pending_run_id
+            and _positive_int(run.get("run_attempt"))
+            and run.get("status") == "completed"
+            and run.get("conclusion") in ("failure", "cancelled")
+        ):
+            # An operator can retry failed jobs while release preflight waits.
+            # Extend neither the grace period nor the overall polling budget.
+            if retry_deadline is None:
+                retry_deadline = min(deadline, now + CI_RETRY_GRACE_SECONDS)
+                if now < retry_deadline:
+                    print(f"Retry CI run {run['id']} to continue release preflight.", flush=True)
+            poll_deadline = retry_deadline
+            if now >= poll_deadline:
+                raise RuntimeError("; ".join(errors))
+        else:
             raise RuntimeError("; ".join(errors))
-        remaining = deadline - monotonic_fn()
+        remaining = poll_deadline - now
         if remaining <= 0:
             detail = "; ".join(errors)
             raise RuntimeError(

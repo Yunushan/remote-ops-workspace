@@ -30,6 +30,10 @@ Release integrity rules:
   GUI packages use GPLv3 for the combined GUI distribution, retain the project's
   0BSD source license, and include Qt LGPLv3 notices, source links, and relinking
   instructions.
+- If the release preflight sees its exact main-branch CI run fail or get
+  cancelled while waiting, retry the failed CI jobs within five minutes to keep
+  that release run going, subject to the remaining preflight timeout. Packaging
+  starts only after the successful attempt supplies all required CI evidence.
 - Source/install bundles and the Python wheel/sdist backend receive deterministic
   archive metadata through `SOURCE_DATE_EPOCH` or a fixed default.
 - Python release build dependencies are constrained by `requirements-release.txt`

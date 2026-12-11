@@ -88,10 +88,12 @@ also loaded the packaged OpenSSL libraries and cryptography extension.
 
 The [tagged XP candidate workflow](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534108911)
 built both unsigned candidates. Their checksums, PE architecture, and source
-receipts passed local verification. The x86 candidate passed version,
-loopback TCP, and profile-policy checks on Windows 11. Local Windows
-Application Control blocked the x64 candidate. Both XP guest runs remain
-pending.
+receipts passed local verification. A subsequent Windows 11 rehearsal
+verified the profile dry-run, loopback TCP round trip, and isolated
+legacy compatibility policy on both x86 and x64. The audited candidate
+ZIP and executable hashes matched the exact-tag artifacts for each
+architecture. Both candidates are unsigned and still require protected
+runs on Windows XP.
 
 Local rehearsals installed the published v1.0.34 wheel after verifying its
 SHA-256 and exact-tag GitHub build attestation. The fixtures verified timed

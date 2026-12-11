@@ -124,7 +124,10 @@ def create_main_window(
         from .gui_terminal import TerminalPane, TerminalTextEdit
     except Exception as exc:
         if isinstance(exc, ModuleNotFoundError) and exc.name == "PyQt6":
-            raise GuiDependencyError("PyQt6 is not installed. Install with: pip install -e '.[desktop]'") from exc
+            raise GuiDependencyError(
+                "PyQt6 is not installed. Install Remote Ops Workspace with its [desktop] "
+                "extra in a Python environment and run row gui from that environment."
+            ) from exc
         raise GuiDependencyError("Could not load the Qt desktop runtime. See the loader error below.") from exc
 
     # Imported only after Qt is available so CLI commands keep working without it.

@@ -107,6 +107,18 @@ Start the desktop UI:
 row gui
 ```
 
+The Linux DEB, RPM, AppImage, and native tarball ship the standalone CLI.
+For the Linux desktop, download the release's Python wheel and install it
+with the desktop and security extras in a virtual environment. For example,
+after downloading the v1.0.34 wheel:
+
+```bash
+python3 -m venv .row-desktop
+. .row-desktop/bin/activate
+python -m pip install './remote_ops_workspace-1.0.34-py3-none-any.whl[desktop,security]'
+row gui
+```
+
 Start the browser/PWA UI:
 
 ```bash

@@ -78,7 +78,11 @@ def test_gui_null_icon_and_dependency_error_without_cause(
 
 
 @pytest.mark.parametrize(("dependency_error", "message"), [
-    (ModuleNotFoundError("No module named 'PyQt6'", name="PyQt6"), "PyQt6 is not installed"),
+    (
+        ModuleNotFoundError("No module named 'PyQt6'", name="PyQt6"),
+        "PyQt6 is not installed. Install Remote Ops Workspace with its [desktop] "
+        "extra in a Python environment and run row gui from that environment.",
+    ),
     (ModuleNotFoundError("No module named 'PyQt6.sip'", name="PyQt6.sip"), "Could not load the Qt desktop runtime"),
     (ImportError("libxkbcommon.so.0: cannot open shared object file"), "Could not load the Qt desktop runtime"),
 ])

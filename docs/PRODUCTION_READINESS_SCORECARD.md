@@ -41,10 +41,12 @@ green build.
 The v1.0.34 hosted preview redistribution audit inspected 21 native
 packages. A separate local check matched its 48 asset digests against
 the downloaded release and verified all seven builder inventory digests.
-The amd64 and arm64 DEBs and native tarballs each contained the expected
-third-party notice and 25 application and runtime license files. Each
-architecture had identical license paths and bytes across its DEB and
-tarball. Independent production approval remains pending.
+All eight amd64 and arm64 DEBs, RPMs, AppImages, and native tarballs
+contained the expected third-party notice and 25 application and runtime
+license files per package. Each architecture had identical license paths
+and bytes across its four formats. The AppImages were inspected through
+their SquashFS payloads without launching them. Independent production
+approval remains pending.
 [Preview redistribution artifacts](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
 
 Read-only Windows Installer inspection of the published v1.0.34 MSIs

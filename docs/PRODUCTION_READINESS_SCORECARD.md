@@ -49,6 +49,16 @@ their SquashFS payloads without launching them. Independent production
 approval remains pending.
 [Preview redistribution artifacts](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
 
+All four published macOS DMGs and PKGs contained the six expected
+preview compliance materials and 15 application and runtime license
+files. The license paths relative to the app and their digests matched
+between the DMG and PKG for each architecture. Both hosted installer
+jobs passed frozen Cocoa startup and profile selection on Qt 6.12.1.
+The four downloaded smoke reports matched the hashes of their
+screenshots. Developer ID signing, notarization, and independent
+production redistribution approval remain pending.
+[macOS installer and smoke evidence](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
+
 Read-only Windows Installer inspection of the published v1.0.34 MSIs
 matched the embedded CLI launcher on x86, x64, and ARM64 to the bytes in
 the corresponding native ZIP. The two desktop MSIs also contained the

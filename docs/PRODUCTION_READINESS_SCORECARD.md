@@ -212,6 +212,15 @@ All six presets passed native rendering checks. This evidence covers
 the source GUI and local shell. Frozen GUI and installer checks remain
 open.
 
+On local candidate `f52cc5f`, the Windows Qt backend rendered all six
+presets and passed 261 interaction checks. Across the 20-sample local
+responsiveness fixtures, the 95th percentile was 7.3 ms for filtering 143
+profiles, 18.5 ms for switching terminal tabs, and 27.8 ms for appending
+terminal output. Eight native OpenSSH and ConPTY loopback tests passed.
+The separate Windows Python 3.14.10 suite passed 9,170 tests with 168
+skips, covering all 39,817 statements and 11,042 branches. These source
+checks are local candidate evidence.
+
 ## Latest numeric assessment
 
 | Field | Value |

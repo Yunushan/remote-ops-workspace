@@ -1,3 +1,4 @@
+import builtins
 import importlib
 import runpy
 import sys
@@ -74,3 +75,26 @@ def test_gui_null_icon_and_dependency_error_without_cause(
     assert gui.main() == 2
     output = capsys.readouterr().out
     assert output.strip() == "controlled dependency failure"
+
+
+@pytest.mark.parametrize(("dependency_error", "message"), [
+    (ModuleNotFoundError("No module named 'PyQt6'", name="PyQt6"), "PyQt6 is not installed"),
+    (ModuleNotFoundError("No module named 'PyQt6.sip'", name="PyQt6.sip"), "Could not load the Qt desktop runtime"),
+    (ImportError("libxkbcommon.so.0: cannot open shared object file"), "Could not load the Qt desktop runtime"),
+])
+def test_gui_startup_distinguishes_a_missing_package_from_a_loader_error(monkeypatch, capsys, dependency_error, message):
+    from remote_ops_workspace import gui
+
+    original_import = builtins.__import__
+
+    def import_or_fail(name, *args, **kwargs):
+        if name == "PyQt6.QtCore":
+            raise dependency_error
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_or_fail)
+    monkeypatch.setattr(sys, "argv", ["row-gui"])
+    assert gui.main() == 2
+    output = capsys.readouterr().out.splitlines()
+    assert output[0].startswith(message)
+    assert output[1:] == [str(dependency_error)]

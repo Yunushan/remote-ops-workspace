@@ -91,7 +91,7 @@ from .gui_designs import (
     gui_design_moba_sftp_toolbar_action_geometry_for,
     gui_design_moba_sftp_toolbar_action_route,
 )
-from .gui_processes import _background_process, _monitoring_process
+from .gui_processes import _background_process
 from .gui_remote_monitoring import RemoteMonitoringRuntime
 from .gui_sftp_editor import (
     SFTP_ROW_INDEX_ROLE,
@@ -489,7 +489,7 @@ def create_moba_connected_classes(
             self.background_state_activation_timer.timeout.connect(
                 self.activate_initial_background_state
             )
-            self.initialize_monitoring_runtime(_monitoring_process)
+            self.initialize_monitoring_runtime(_background_process)
             self.sftp_refresh_output_buffer = bytearray()
             self.sftp_refresh_error_buffer = bytearray()
             self.sftp_refresh_plan: SftpBatchPlan | None = None
@@ -853,9 +853,7 @@ def create_moba_connected_classes(
         def background_auth_password_supported(self) -> bool:
             """Return whether this platform can use a session password for background SSH."""
 
-            # POSIX keeps the established QProcess pipe-based authentication path;
-            # native Windows OpenSSH requires ConPTY so password prompts are not
-            # sent to an invisible or unrelated console window.
+            # Windows additionally needs a runtime ConPTY availability check.
             return sys.platform != "win32" or self.background_auth_transport_is_pty()
 
         def background_ssh_auth_detail(self) -> str:
@@ -928,7 +926,7 @@ def create_moba_connected_classes(
             process_kind: str,
             payload: bytes,
         ) -> None:
-            """Answer one OpenSSH prompt through the hidden ConPTY only."""
+            """Answer one matching OpenSSH prompt through the hidden helper."""
 
             password = self._background_password
             if not password or process_kind not in self._background_auth_prompt_buffers:

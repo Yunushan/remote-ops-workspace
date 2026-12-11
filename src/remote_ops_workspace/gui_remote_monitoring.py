@@ -75,7 +75,7 @@ class RemoteMonitoringRuntime(_MonitoringHost):
         # prompt. Reusing the active SSH control path or configured key/
         # agent remains non-interactive; a session-only password may use
         # the hidden PTY transport after an explicit manual auth action.
-        self.monitoring_process = process_factory(self)
+        self.monitoring_process = process_factory(self, interactive_auth=True)
         self.monitoring_process.setProperty(
             "mobaMonitoringNonInteractive",
             True,

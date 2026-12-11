@@ -12,12 +12,14 @@ from .terminal import TerminalPanePlan
 def _background_process(parent, *, interactive_auth: bool = False):
     """Create a hidden helper process, optionally with a private PTY.
 
-    Native Windows OpenSSH only accepts password input from a console/PTY.
-    The normal helper path remains pipe-backed and non-interactive; the
-    explicit vault-authenticated Moba tools path opts into a hidden ConPTY
-    so a password can be submitted without creating a console window.
+    OpenSSH on Linux and Windows reads passwords from its controlling
+    terminal. Connected tools that can prompt use a private PTY.
     """
 
+    if sys.platform == "linux" and interactive_auth:
+        from .qt_terminal_process import QtLinuxPtyProcess
+
+        return QtLinuxPtyProcess(parent)
     if sys.platform == "win32":
         from .qt_terminal_process import QtConPtyProcess, QtHiddenProcess
 
@@ -34,15 +36,6 @@ def _background_process(parent, *, interactive_auth: bool = False):
 
         return QtHiddenProcess(parent)
     return QProcess(parent)
-
-
-def _monitoring_process(parent):
-    # OpenSSH on Linux reads passwords from its controlling terminal.
-    if sys.platform == "linux":
-        from .qt_terminal_process import QtLinuxPtyProcess
-
-        return QtLinuxPtyProcess(parent)
-    return _background_process(parent, interactive_auth=True)
 
 
 def _terminal_process_backend(

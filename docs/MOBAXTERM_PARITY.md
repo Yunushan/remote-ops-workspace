@@ -567,6 +567,11 @@ reviews, and the downloaded release assets. See the
    column 9 on entry, row 11, column 21 on the alternate screen, and
    row 5, column 9 after returning to the primary screen. The peer
    collected all three cursor status replies without intervening keystrokes.
+   The SHA-256-verified published v1.0.34 wheel and a local wheel built
+   from `27cb9c1` returned the same three positions for those escape
+   sequences over a real OpenSSH PTY on Debian IPv6 loopback. The
+   original comparison used Telnet. This comparison covers the
+   terminal replies and cursor restoration across the two transports.
    Qt input-method composition appears at the terminal cursor during editing. The terminal
    sends only committed text to the running session and hides composition during
    secret prompts. A real IBus Anthy session on Linux verified Japanese conversion,

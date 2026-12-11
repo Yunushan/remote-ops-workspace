@@ -118,6 +118,13 @@ embedded server runtimes, including NFS in a disposable Linux guest.
 The DEB, RPM, AppImage, tarball, and manifest all passed their checksum
 checks in an absolute destination outside the build checkout.
 
+A Debian rehearsal on candidate `0e711d4` exercised periodic monitoring
+against a password-only OpenSSH server confined to IPv6 loopback. Native
+and MobaXterm-style each showed live CPU, memory, disk, and TCP readings
+after three successful samples. Each view requested the session password
+once, and the password was absent from captured monitoring output. The
+rehearsal shortened the refresh timer and used an offscreen Qt display.
+
 A local Windows Qt renderer benchmark used three runs per scenario with
 roughly 0.5 MiB of queued shell output. Grouping text by style and limiting
 each render turn and the synchronous exit drain to 16 KiB reduced the

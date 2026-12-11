@@ -59,6 +59,17 @@ screenshots. Developer ID signing, notarization, and independent
 production redistribution approval remain pending.
 [macOS installer and smoke evidence](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
 
+All nine published Windows native ZIP, EXE, and MSI packages matched
+their published manifests, checksums, and GitHub asset digests. The
+license files matched byte for byte across the three formats for each
+architecture. The x64 and ARM64 desktop packages each contained six
+preview redistribution materials and 15 license files. The x86 CLI
+packages contained the third-party notice and three license files.
+All six installers were unsigned. The three hosted installer smoke
+jobs passed. All ten frozen GUI reports for x64 and ARM64 matched
+their screenshots and confirmed profile selection and visible paint.
+[Windows installer and smoke evidence](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
+
 Read-only Windows Installer inspection of the published v1.0.34 MSIs
 matched the embedded CLI launcher on x86, x64, and ARM64 to the bytes in
 the corresponding native ZIP. The two desktop MSIs also contained the

@@ -123,8 +123,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",
-      "sha256": "f24762c4dcbe6148d4ceb36c7c05b8ffd9d9ce6566de8632c9327747b7bb6225",
-      "size": 158388
+      "sha256": "4214213b2e7477244f7dba67ab41d3bc798bc6885b8dafe5c69f45fd4e71503c",
+      "size": 158409
     },
     {
       "path": "src/remote_ops_workspace/gui_connected_terminal.py",
@@ -233,8 +233,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_processes.py",
-      "sha256": "5204fbf6ef4c88863b69a149cd596c4df935fe4dc041c6c4200ec20266b50adc",
-      "size": 3915
+      "sha256": "364849b67006604d613506259c6a738d453a7a814d9b98c74748d2cc75291608",
+      "size": 4215
     },
     {
       "path": "src/remote_ops_workspace/gui_product_workspace.py",
@@ -268,8 +268,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_remote_monitoring.py",
-      "sha256": "5a0fbe43066be2fbf6396fd171d7e5edfba022f3aeb2a4b9642ecf2f0345465b",
-      "size": 15304
+      "sha256": "e6bf4e073753233e00e6402b8b3427e52fe0a8aa4f3865c462fc41d66cc932c9",
+      "size": 15281
     },
     {
       "path": "src/remote_ops_workspace/gui_securecrt.py",

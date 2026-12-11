@@ -91,7 +91,7 @@ from .gui_designs import (
     gui_design_moba_sftp_toolbar_action_geometry_for,
     gui_design_moba_sftp_toolbar_action_route,
 )
-from .gui_processes import _background_process
+from .gui_processes import _background_process, _monitoring_process
 from .gui_remote_monitoring import RemoteMonitoringRuntime
 from .gui_sftp_editor import (
     SFTP_ROW_INDEX_ROLE,
@@ -489,7 +489,7 @@ def create_moba_connected_classes(
             self.background_state_activation_timer.timeout.connect(
                 self.activate_initial_background_state
             )
-            self.initialize_monitoring_runtime(_background_process)
+            self.initialize_monitoring_runtime(_monitoring_process)
             self.sftp_refresh_output_buffer = bytearray()
             self.sftp_refresh_error_buffer = bytearray()
             self.sftp_refresh_plan: SftpBatchPlan | None = None

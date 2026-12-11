@@ -36,6 +36,15 @@ def _background_process(parent, *, interactive_auth: bool = False):
     return QProcess(parent)
 
 
+def _monitoring_process(parent):
+    # OpenSSH on Linux reads passwords from its controlling terminal.
+    if sys.platform == "linux":
+        from .qt_terminal_process import QtLinuxPtyProcess
+
+        return QtLinuxPtyProcess(parent)
+    return _background_process(parent, interactive_auth=True)
+
+
 def _terminal_process_backend(
     parent,
     plan: TerminalPanePlan,

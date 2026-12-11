@@ -664,6 +664,10 @@ def test_terminal_backend_fallback_and_literal_message_box_edges(
     )
     assert isinstance(linux_process, QtLinuxPtyProcess)
     assert warning == ""
+    monitor = gui_processes._monitoring_process(window)
+    assert isinstance(monitor, QtLinuxPtyProcess)
+    assert monitor.parent() is window
+    monitor.deleteLater()
     linux_pipe, warning = backend(
         window, TerminalPanePlan("linux helper", ["python", "-V"], "test"), None,
     )
@@ -2486,6 +2490,7 @@ def test_shared_terminal_component_keeps_two_window_ownership_independent(
 
     monkeypatch.setattr(gui_terminal, "_terminal_process_backend", controlled_backend)
     monkeypatch.setattr(gui_connected, "_background_process", controlled_background_backend)
+    monkeypatch.setattr(gui_connected, "_monitoring_process", controlled_background_backend)
     monkeypatch.setattr(first, "update_session_status", lambda: callbacks.append("first"))
     monkeypatch.setattr(first, "confirm_stop_processes", lambda *_args: True)
     try:

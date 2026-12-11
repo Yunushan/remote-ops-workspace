@@ -223,6 +223,25 @@ def test_managed_file_server_is_ready_when_start_returns(tmp_path, monkeypatch, 
         assert not stop_moba_server(service, state_dir=tmp_path).running
 
 
+def test_builtin_http_server_does_not_wait_for_reverse_dns(tmp_path, monkeypatch):
+    from http.server import ThreadingHTTPServer
+
+    def unexpected_lookup(_host):
+        pytest.fail("static HTTP startup performed a reverse DNS lookup")
+
+    def verify_listener(server):
+        host, port = server.socket.getsockname()[:2]
+        assert (server.server_name, server.server_port) == (host, port)
+
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+
+    monkeypatch.setattr(socket, "getfqdn", unexpected_lookup)
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", verify_listener)
+    moba_servers.run_http_server("127.0.0.1", port, tmp_path)
+
+
 def test_managed_http_rejects_a_port_owned_by_another_listener(tmp_path):
     with socket.socket() as occupied:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

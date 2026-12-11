@@ -1358,6 +1358,7 @@ def run_http_server(host: str, port: int, root: Path, *, allow_public_bind: bool
     from functools import partial
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
     from socket import SOCK_STREAM, getaddrinfo
+    from socketserver import TCPServer
 
     bind_host = validate_server_bind(host, allow_public_bind=allow_public_bind)
     bind_port = safe.port(port, "server port")
@@ -1366,6 +1367,13 @@ def run_http_server(host: str, port: int, root: Path, *, allow_public_bind: bool
 
     class BoundHTTPServer(ThreadingHTTPServer):
         address_family = family
+
+        def server_bind(self) -> None:
+            # HTTPServer resolves the bound address with reverse DNS. The
+            # static file handler only needs the local address and port.
+            TCPServer.server_bind(self)
+            bound_address = cast(tuple[str, int] | tuple[str, int, int, int], self.server_address)
+            self.server_name, self.server_port = bound_address[:2]
 
     handler = partial(SimpleHTTPRequestHandler, directory=directory)
     with BoundHTTPServer(cast(tuple[str, int] | tuple[str, int, int, int], address), handler) as server:

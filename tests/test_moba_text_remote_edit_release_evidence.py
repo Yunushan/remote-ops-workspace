@@ -13,6 +13,7 @@ from remote_ops_workspace.moba_text import (
 )
 from scripts import check_moba_text_remote_edit_evidence as editor_gate
 from scripts import check_release_mobaxterm_parity as published
+from scripts import finalize_mobaxterm_parity_evidence_record as finalizer
 from scripts import make_mobaxterm_parity_evidence_record as generator
 
 
@@ -101,7 +102,8 @@ def editor_evidence(tmp_path):
     )
 
 
-def test_remote_editor_candidate_and_public_audit_verify_capture_and_release_asset(editor_evidence):
+@pytest.fixture
+def editor_candidate(editor_evidence):
     item = editor_evidence
     args = SimpleNamespace(
         article_id="moba-text-editor-diff", release_tag=item.source["release_tag"], release_target="linux-x86_64",
@@ -111,12 +113,42 @@ def test_remote_editor_candidate_and_public_audit_verify_capture_and_release_ass
     )
     errors, candidate = generator.build_evidence_record(args)
     assert errors == []
+    return args, candidate
+
+
+def test_remote_editor_candidate_and_public_audit_verify_capture_and_release_asset(editor_evidence, editor_candidate):
+    item = editor_evidence
+    args, candidate = editor_candidate
     assert candidate["validation_summary"]["summary"]["verified_remote_edit"] is True
     published.verify_article_evidence(candidate, item.root.parent)
 
     item.package.write_bytes(b"different package")
     errors, _ = generator.build_evidence_record(args)
     assert any("tested release asset must match" in error for error in errors)
+
+
+def test_review_line_rechecks_editor_capture_and_supplied_release_bytes(editor_evidence, editor_candidate, capsys):
+    item = editor_evidence
+    args, candidate = editor_candidate
+    candidate_path = item.root.parent / "candidate.json"
+    candidate_path.write_text(json.dumps(candidate), encoding="utf-8")
+    review = [
+        "--candidate-record", str(candidate_path), "--repository", item.source["repository"],
+        "--source-head-sha", item.source["head_sha"], "--tag-source-head-sha", item.source["head_sha"],
+        "--workflow-run-url", item.source["workflow_run_url"], "--run-attempt", str(item.source["run_attempt"]),
+        "--print-review-line", "--published-release-asset", args.artifact[0],
+    ]
+    assert finalizer.main(review) == 0
+    assert capsys.readouterr().out.startswith("ROW parity acceptance")
+    item.package.write_bytes(b"different package")
+    assert finalizer.main(review) == 1
+    output = capsys.readouterr()
+    assert not output.out and "SHA-256" in output.err
+
+    (item.root / "opened.txt").write_bytes(b"changed after capture")
+    assert finalizer.main(review[:-2]) == 1
+    output = capsys.readouterr()
+    assert not output.out and "SHA-256 differs: opened.txt" in output.err
 
 
 @pytest.mark.parametrize(

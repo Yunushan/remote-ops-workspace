@@ -21,6 +21,7 @@ from scripts.check_mobaxterm_parity_evidence import (  # noqa: E402
     check_validation_source_identity,
     review_acceptance_line,
 )
+from scripts.check_release_mobaxterm_parity import verify_article_evidence  # noqa: E402
 from scripts.make_mobaxterm_parity_evidence_record import registry_policy  # noqa: E402
 
 
@@ -36,12 +37,25 @@ def main(argv: list[str] | None = None) -> int:
             args.workflow_run_url, args.run_attempt,
         )
         errors = read_errors or check_candidate_for_review(candidate, source)
+        if not errors:
+            try:
+                verify_article_evidence(candidate, args.evidence_root or args.candidate_record.parent)
+                if args.published_release_asset:
+                    assets, asset_errors = published_asset_paths(args.published_release_asset)
+                    errors.extend(asset_errors)
+                    byte_errors, _ = check_asset_bytes(candidate, assets)
+                    errors.extend(byte_errors)
+            except (OSError, RuntimeError, ValueError) as exc:
+                errors.append(str(exc))
         if errors:
             for error in errors:
                 print(f"mobaxterm parity evidence finalizer: {error}", file=sys.stderr)
             return 1
         print(review_acceptance_line({**candidate, "release_source": source}))
         return 0
+    if args.evidence_root is not None:
+        print("--evidence-root requires --print-review-line", file=sys.stderr)
+        return 1
     if args.append_registry and args.out is None:
         print(
             "mobaxterm parity evidence finalizer: --append-registry requires --out so the reviewed "
@@ -110,7 +124,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--print-review-line",
         action="store_true",
-        help="print the acceptance line without writing or appending a record",
+        help="verify the article evidence and print the acceptance line without writing or appending a record",
+    )
+    parser.add_argument(
+        "--evidence-root", type=Path,
+        help="parent of the article directory for --print-review-line (defaults to the candidate's directory)",
     )
     parser.add_argument("--append-registry", action="store_true")
     parser.add_argument("--registry", type=Path, default=REGISTRY_PATH)
@@ -157,21 +175,10 @@ def check_candidate_for_review(candidate: dict[str, Any], source: dict[str, Any]
     return errors
 
 
-def finalize_candidate(
-    candidate: dict[str, Any],
-    *,
-    repository: str,
-    source_head_sha: str,
-    tag_source_head_sha: str,
-    workflow_run_url: str,
-    run_attempt: int,
-    reviewer: str,
-    review_url: str,
-    reviewed_at: str,
-    published_assets: dict[str, Path],
-) -> tuple[list[str], dict[str, Any]]:
-    source = release_source(candidate, repository, source_head_sha, tag_source_head_sha, workflow_run_url, run_attempt)
-    errors = check_candidate_for_review(candidate, source)
+def check_asset_bytes(
+    candidate: dict[str, Any], published_assets: dict[str, Path],
+) -> tuple[list[str], dict[str, str]]:
+    errors: list[str] = []
     expected_hashes = candidate.get("artifact_sha256")
     if not isinstance(expected_hashes, dict):
         expected_hashes = {}
@@ -194,6 +201,26 @@ def finalize_candidate(
             errors.append(
                 f"published release asset bytes for {name} have SHA-256 {digest}, expected {expected}"
             )
+    return errors, published_hashes
+
+
+def finalize_candidate(
+    candidate: dict[str, Any],
+    *,
+    repository: str,
+    source_head_sha: str,
+    tag_source_head_sha: str,
+    workflow_run_url: str,
+    run_attempt: int,
+    reviewer: str,
+    review_url: str,
+    reviewed_at: str,
+    published_assets: dict[str, Path],
+) -> tuple[list[str], dict[str, Any]]:
+    source = release_source(candidate, repository, source_head_sha, tag_source_head_sha, workflow_run_url, run_attempt)
+    errors = check_candidate_for_review(candidate, source)
+    asset_errors, published_hashes = check_asset_bytes(candidate, published_assets)
+    errors.extend(asset_errors)
     if errors:
         return errors, {}
 

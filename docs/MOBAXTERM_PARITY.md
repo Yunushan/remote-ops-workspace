@@ -58,6 +58,13 @@ directory so the reviewed file set stays intact.
 Pass the candidate, repository, exact source and resolved tag SHA, and the
 successful Actions run URL and attempt to
 `python scripts/finalize_mobaxterm_parity_evidence_record.py --print-review-line`.
+Keep the extracted `<article-id>/` beside `candidate.json`. If you moved the
+candidate into `candidates/`, pass `--evidence-root <parent-of-article-directory>`.
+The command checks the entire evidence file set, reruns the article validator
+and compares its summary before printing a line. To also check downloaded
+release bytes, repeat `--published-release-asset name=local-path` for every
+asset named by the candidate. These local checks leave the independent review
+and hosted provenance checks outstanding.
 Have the reviewer include the resulting `ROW parity acceptance` line verbatim
 on its own line in the GitHub review for those exact bytes. Certification
 compares the review's live URL, author, timestamp and acceptance line with the

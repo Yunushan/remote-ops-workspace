@@ -1819,7 +1819,7 @@ def test_finalizer_prints_review_line_only_for_exact_capture(
         "--candidate-record", str(candidate_path), "--repository", source["repository"],
         "--source-head-sha", source["head_sha"], "--tag-source-head-sha", source["tag_source_head_sha"],
         "--workflow-run-url", source["workflow_run_url"], "--run-attempt", str(source["run_attempt"]),
-        "--print-review-line",
+        "--print-review-line", "--evidence-root", str(reviewed_release.args["evidence_root"]),
     ])
     output = capsys.readouterr()
     if expected_error:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -2255,9 +2256,16 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
 
     def answer_upload(answer):
         dialog = QApplication.activeModalWidget()
-        confirmations.append((dialog.windowTitle(), dialog.standardButton(dialog.defaultButton())))
+        confirmations.append((
+            dialog.windowTitle(), dialog.text(), dialog.icon(),
+            dialog.standardButtons(), dialog.standardButton(dialog.defaultButton()),
+        ))
         dialog.button(answer).click()
 
+    # QMessageBox ignores setWindowTitle on macOS, including with offscreen Qt.
+    conflict_title = "" if sys.platform == "darwin" else "Remote file changed"
+    upload_title = "" if sys.platform == "darwin" else "Upload edited file"
+    buttons = QMessageBox.StandardButton
     for phase in ("opened", "edited", "saved"):
         QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept())
         QTest.mouseClick(dock.text_editor_diff_button, Qt.MouseButton.LeftButton)
@@ -2270,8 +2278,13 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
         elif phase == "edited":
             assert " unchanged\r\n-last\n\\ No newline at end of file\n+last!\n" in editor.property("mobaTextEditorDiffText")
             remote.write_bytes(b"concurrent change")
-            QTimer.singleShot(0, lambda: QApplication.activeModalWidget().button(QMessageBox.StandardButton.No).click())
+            QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.No))
             QTest.mouseClick(dock.text_editor_save_button, Qt.MouseButton.LeftButton)
+            assert confirmations == [(
+                conflict_title,
+                "/test.txt changed after it was opened. Overwrite the reviewed remote version?",
+                QMessageBox.Icon.Warning, buttons.Yes | buttons.No, buttons.No,
+            )]
             assert remote.read_bytes() == b"concurrent change" and "upload" not in operations
             remote.write_bytes(original)
             QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.No))
@@ -2282,7 +2295,9 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
 
             QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.Yes))
             QTest.mouseClick(dock.text_editor_save_button, Qt.MouseButton.LeftButton)
-            assert confirmations == [("Upload edited file", QMessageBox.StandardButton.No)] * 2
+            assert confirmations[1:] == [
+                (upload_title, "Upload the edits to /test.txt?", QMessageBox.Icon.Question, buttons.Yes | buttons.No, buttons.No)
+            ] * 2
     assert operations == ["open", "save-check", "save-check", "save-check", "save-check", "upload"]
     assert remote.read_bytes() == original + b"!"
     assert Path(dock.text_editor_local_path + ".bak").read_bytes() == original

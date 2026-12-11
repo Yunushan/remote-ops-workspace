@@ -473,8 +473,8 @@
     },
     {
       "path": "src/remote_ops_workspace/profile_importers.py",
-      "sha256": "bac6bdb2a66c8e8c8664cee0976ea758964aae5152f20f505584335720ebcb5d",
-      "size": 25844
+      "sha256": "cfef8205c0a4af316b03a17a00ae2a24c0fde6ea25e21ab7fd1704e16be92af7",
+      "size": 25876
     },
     {
       "path": "src/remote_ops_workspace/profile_sharing.py",

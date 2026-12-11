@@ -171,12 +171,12 @@ def _load_mremoteng(path: Path) -> ProfileImportResult:
     def walk(element: ET.Element, groups: list[str], parent: dict[str, str]) -> None:
         attrs = _attrs(element)
         if _local_name(element.tag).lower() == "node":
-            for field, alias in (("username", "user"), ("description", "descr")):
-                if not attrs.get(field) and alias in attrs:
-                    attrs[field] = attrs[alias]
-            for field in ("protocol", "port", "username", "domain", "description"):
-                if field in parent and _truthy(attrs.get(f"inherit{field}")):
-                    attrs[field] = parent[field]
+            for attribute, alias in (("username", "user"), ("description", "descr")):
+                if not attrs.get(attribute) and alias in attrs:
+                    attrs[attribute] = attrs[alias]
+            for attribute in ("protocol", "port", "username", "domain", "description"):
+                if attribute in parent and _truthy(attrs.get(f"inherit{attribute}")):
+                    attrs[attribute] = parent[attribute]
             node_type = attrs.get("type", "").lower()
             name = attrs.get("name") or attrs.get("displayname") or "imported"
             secret_attrs = {key: value for key, value in attrs.items() if not key.startswith("inherit")}

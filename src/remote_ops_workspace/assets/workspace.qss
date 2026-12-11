@@ -305,7 +305,6 @@ QTreeWidget#quickConnectSuggestions {
   border-top: 0;
   padding: 3px;
   outline: 0;
-  font-family: "Segoe UI", Arial, sans-serif;
 }
 QTreeWidget#quickConnectSuggestions::item {
   padding: 3px 5px;
@@ -365,7 +364,6 @@ QTreeWidget#profileTree {
   border-right: 1px solid ${pane_border};
   padding: 5px;
   outline: 0;
-  font-family: "Segoe UI", Arial, sans-serif;
 }
 QTreeWidget#profileTree::item {
   padding: ${tree_padding};

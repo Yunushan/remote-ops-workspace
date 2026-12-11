@@ -39,7 +39,7 @@ class MobaRailLabel(QLabel):
         self.setFixedSize(chrome.label_width, chrome.label_height)
         self._rail_text_pixmap: QPixmap | None = None
         self._rail_text_cache_key: tuple[str, str, int, float, int, int] | None = None
-        font = QFont("Segoe UI")
+        font = self.font()
         font.setPixelSize(chrome.label_font_size)
         font.setBold(True)
         font.setHintingPreference(QFont.HintingPreference.PreferFullHinting)

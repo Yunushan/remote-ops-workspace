@@ -38,6 +38,15 @@ green build.
 | Strict MobaXterm articles | **0/8** accepted: `embedded-server-suite`, `embedded-x-server`, `macro-recorder`, `moba-text-editor-diff`, `mobapt-unix-runtime`, `professional-deployment`, `shared-authenticated-transport-terminal-grid`, `ssh-browser-26-4-smartcard` |
 | Production certification | **Pending.** Production signing, independent redistribution and governance approvals, protected-host records, and strict parity evidence remain open. |
 
+The v1.0.34 hosted preview redistribution audit inspected 21 native
+packages. A separate local check matched its 48 asset digests against
+the downloaded release and verified all seven builder inventory digests.
+The amd64 and arm64 DEBs and native tarballs each contained the expected
+third-party notice and 25 application and runtime license files. Each
+architecture had identical license paths and bytes across its DEB and
+tarball. Independent production approval remains pending.
+[Preview redistribution artifacts](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48543678916#artifacts)
+
 Read-only Windows Installer inspection of the published v1.0.34 MSIs
 matched the embedded CLI launcher on x86, x64, and ARM64 to the bytes in
 the corresponding native ZIP. The two desktop MSIs also contained the

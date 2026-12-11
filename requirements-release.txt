@@ -11,7 +11,7 @@ pycparser==3.11
 PyQt6==6.12.1
 PyQt6-Qt6==6.12.1
 PyQt6-sip==13.13.1
-bcrypt==5.0.0
+bcrypt==5.1.0
 cryptography==50.0.2
 truststore==0.10.5
 pyftpdlib==2.2.0

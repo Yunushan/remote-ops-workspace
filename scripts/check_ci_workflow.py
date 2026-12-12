@@ -270,12 +270,13 @@ def check_test_job(workflow: str) -> list[str]:
         "runner.os == 'macOS' && runner.arch == 'X64'": (
             "Intel macOS architecture condition"
         ),
-        "--constraint requirements-release.txt pip setuptools wheel maturin cffi pycparser": (
-            "pinned Intel macOS cryptography build dependencies"
+        "--constraint requirements-release.txt pip setuptools wheel maturin cffi pycparser setuptools-rust==1.13.0": (
+            "pinned Intel macOS bcrypt and cryptography build dependencies"
         ),
-        "--no-build-isolation --no-binary=cryptography": (
-            "maintained Intel macOS cryptography source build"
+        "--no-build-isolation --no-binary=bcrypt,cryptography": (
+            "maintained Intel macOS bcrypt and cryptography source build"
         ),
+        'python -c "from bcrypt import kdf"': "Intel macOS bcrypt extension import",
         "runner.os != 'macOS' || runner.arch != 'X64'": (
             "non-Intel-macOS dependency condition"
         ),

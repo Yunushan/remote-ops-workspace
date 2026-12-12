@@ -133,8 +133,11 @@ def check_locks(root: Path = ROOT, workflows: dict[str, str] | None = None) -> l
                 block, job, target, lock, allow_matrix_lock=arch is not None,
                 bootstrap_lock_path=bootstrap, lock_root=root,
             ))
-        if "--no-build-isolation --only-binary=:all: --no-binary=cryptography,pyftpdlib" not in workflow:
-            errors.append(f"{name} must restrict source builds to the reviewed cryptography/FTP inputs")
+        for job, packages in (("windows-native", "cryptography,pyftpdlib"),
+                              ("macos-native", "bcrypt,cryptography,pyftpdlib")):
+            command = f"--no-build-isolation --only-binary=:all: --no-binary={packages} "
+            if command not in compliance.workflow_job_block(workflow, job):
+                errors.append(f"{name} {job} must restrict source builds to {packages}")
     return errors
 
 

@@ -204,9 +204,9 @@ Dependabot tracks `pip`, GitHub Actions, and Docker updates weekly through
 normal protected-branch policy; automated update tooling does not replace
 release validation or platform signing.
 
-All vault-capable release profiles require maintained `cryptography==50.0.2`,
-and encrypted OpenSSH key generation additionally requires `bcrypt==5.0.0`.
-Intel macOS builds cryptography from source. The Windows x86 compatibility
+All vault-capable release profiles require maintained `cryptography==51.0.1`,
+and encrypted OpenSSH key generation additionally requires `bcrypt==5.1.0`.
+Intel macOS builds bcrypt and cryptography from source. The Windows x86 compatibility
 profile uses the same pinned `build`, `wheel`, and PyInstaller versions but
 excludes bcrypt, cryptography, and truststore because no reviewed maintained
 source-build chain exists for that architecture. Its release smoke requires

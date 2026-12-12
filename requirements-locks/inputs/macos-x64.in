@@ -1,0 +1,2 @@
+-r gui.in
+-r macos-x64-bootstrap.in

@@ -32,6 +32,23 @@ def test_release_version_validation_rejects_non_release_versions() -> None:
             raise AssertionError(f"release version should be rejected: {version}")
 
 
+def test_standalone_web_release_includes_demo_policy(tmp_path: Path) -> None:
+    make_release = load_make_release()
+    target = next(target for target in make_release.TARGETS if target.web_only)
+    make_release.build_target(target, "1.2.3", tmp_path)
+
+    archive_root = "remote-ops-workspace-v1.2.3-web-pwa"
+    with zipfile.ZipFile(tmp_path / f"{archive_root}.zip") as archive:
+        policy = json.loads(archive.read(f"{archive_root}/enterprise-policy.json"))
+
+    assert policy == {
+        "active": False,
+        "allow_user_profiles": True,
+        "has_restricted_locks": False,
+        "locked_settings": [],
+    }
+
+
 def test_release_source_excludes_connection_profile_examples() -> None:
     make_release = load_make_release()
     entries = list(make_release.iter_project_paths(make_release.PROJECT_FILES, web_only=False))

@@ -22,42 +22,72 @@ REMOTE_MONITORING_SCRIPT = (
     "if command -v timeout >/dev/null 2>&1; then timeout -k 1 1 df \"$@\"; "
     "else df \"$@\"; fi; "
     "}; "
-    "cpu_before=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
-    "net_before=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
-    "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
+    "cpu_sample() { "
+    "awk '$1==\"cpu\" && NF>=5{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6; exit}' "
+    "/proc/stat 2>/dev/null; "
+    "}; "
+    "cpu_before=$(cpu_sample) || cpu_before=; "
+    "net_sample() { "
+    "awk 'NR==1{time=$1; next} "
+    "FNR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
+    "END{if (seen && time ~ /^[0-9]+[.][0-9]+$/) printf \"%.0f/%.0f/%s\", tx, rx, time}' "
+    "/proc/uptime /proc/net/dev 2>/dev/null; "
+    "}; "
+    "net_before=$(net_sample) || net_before=; "
     "sleep 0.2; "
-    "cpu_after=$(awk 'NR==1{printf \"%.0f/%.0f\", $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat 2>/dev/null); "
-    "net_after=$(awk 'NR>2 && $1 !~ /^lo:/ {rx+=$2; tx+=$10; seen=1} "
-    "END{if (seen) printf \"%.0f/%.0f\", tx, rx}' /proc/net/dev 2>/dev/null); "
-    "cpu=$(awk -F/ -v before=\"$cpu_before\" -v after=\"$cpu_after\" 'BEGIN{split(before,b,\"/\"); split(after,a,\"/\"); total=a[1]-b[1]; idle=a[2]-b[2]; if(total>0) printf \"%d\", ((total-idle)*100)/total; else print 0}'); "
-    "[ -n \"$cpu\" ] || cpu=0; "
-    "mem=$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}/MemFree:/{f=$2}/Buffers:/{b=$2}/Cached:/{c=$2}END{if(a==0) a=f+b+c; if(t>0) print int((t-a)/1024)\"/\"int(t/1024); else print \"0/0\"}' "
-    "/proc/meminfo 2>/dev/null); "
-    "[ -n \"$mem\" ] || mem=0/0; "
+    "cpu_after=$(cpu_sample) || cpu_after=; "
+    "net_after=$(net_sample) || net_after=; "
+    "cpu=$(awk -v before=\"$cpu_before\" -v after=\"$cpu_after\" 'BEGIN{"
+    "if(split(before,b,\"/\")!=2 || split(after,a,\"/\")!=2) exit; "
+    "total=a[1]-b[1]; idle=a[2]-b[2]; "
+    "if(total>0 && idle>=0 && idle<=total) printf \"%d\", ((total-idle)*100)/total}'); "
+    '[ -n "$cpu" ] || cpu=-; '
+    "mem=$(awk '/^MemTotal:/{t=$2}/^MemAvailable:/{a=$2; available=1}"
+    "/^MemFree:/{f=$2; free=1}/^Buffers:/{b=$2; buffers=1}/^Cached:/{c=$2; cached=1}"
+    "END{if(!available && free && buffers && cached){a=f+b+c; available=1} "
+    "if(available && t>0 && a>=0 && a<=t) print int((t-a)/1024)\"/\"int(t/1024)}' "
+    "/proc/meminfo 2>/dev/null) || mem=; "
+    '[ -n "$mem" ] || mem=-; '
     "disk=$(monitor_df -Pk / 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//{print int($(NF-3)/1024)\"/\"int($(NF-4)/1024); exit}'); "
     "[ -n \"$disk\" ] || disk=-; "
-    "load=$(awk 'NR==1{print $1}' /proc/loadavg 2>/dev/null); "
-    "[ -n \"$load\" ] || load=0; "
-    "users=$(who 2>/dev/null | awk 'NF{count++}END{print count+0}'); "
-    "connections=$(ss -Htan 2>/dev/null | awk 'NF{count++}END{print count+0}'); "
-    "processes=$(ps -e 2>/dev/null | awk 'NR>1{count++}END{print count+0}'); "
-    "uptime_seconds=$(awk 'NR==1{print int($1)}' /proc/uptime 2>/dev/null); "
-    "[ -n \"$uptime_seconds\" ] || uptime_seconds=0; "
+    "load=$(awk 'NR==1 && $1 ~ /^[0-9]+[.][0-9]+$/{print $1}' /proc/loadavg 2>/dev/null) || load=; "
+    '[ -n "$load" ] || load=-; '
+    "users=$( (who 2>/dev/null && printf '\\nROW_WHO_SAMPLE_DONE\\n') | "
+    "awk '$0==\"ROW_WHO_SAMPLE_DONE\"{done=1;next} NF{count++} END{if(done) print count+0}'); "
+    '[ -n "$users" ] || users=-; '
+    "connections=$( "
+    "set --; "
+    "for table in /proc/net/tcp /proc/net/tcp6; do "
+    'if [ -r "$table" ]; then set -- "$@" "$table"; fi; '
+    "done; "
+    'if [ "$#" -gt 0 ]; then '
+    "awk 'FNR>1 && $1 ~ /^[0-9]+:$/ {count++} END{print count+0}' \"$@\" 2>/dev/null; "
+    "else "
+    "(ss -Htan 2>/dev/null && printf '\\nROW_TCP_SAMPLE_DONE\\n') | "
+    "awk '$0==\"ROW_TCP_SAMPLE_DONE\"{done=1;next} NF{count++} END{if(done) print count+0}'; "
+    "fi) || connections=; "
+    '[ -n "$connections" ] || connections=-; '
+    "processes=$( (ps -e 2>/dev/null && printf '\\nROW_PS_SAMPLE_DONE\\n') | "
+    "awk '$0==\"ROW_PS_SAMPLE_DONE\"{done=1;next} NR>1 && NF{count++} END{if(done) print count+0}'); "
+    '[ -n "$processes" ] || processes=-; '
+    "uptime_seconds=$(awk 'NR==1 && $1 ~ /^[0-9]+[.][0-9]+$/{print int($1)}' /proc/uptime 2>/dev/null) "
+    "|| uptime_seconds=; "
+    '[ -n "$uptime_seconds" ] || uptime_seconds=-; '
     "sessions=$users; "
     # The telemetry bar can display up to eight mount readings.
     "mounts=$(monitor_df -Pk 2>/dev/null | awk 'NR>1 && $NF ~ /^\\//"
     "{printf \"%s%s:%s\", seen ? \"|\" : \"\", $NF, $(NF-1); if (++seen == 8) exit}'); "
     "[ -n \"$mounts\" ] || mounts=-; "
     "net_up_mbps=; net_down_mbps=; "
-    "if [ -n \"$net_before\" ]; then "
+    'if [ -n "$net_before" ] && [ -n "$net_after" ]; then '
     "net_rates=$(awk -F/ -v before=\"$net_before\" -v after=\"$net_after\" "
-    "'BEGIN {split(before,b,\"/\"); split(after,a,\"/\"); "
+    "'BEGIN {split(before,b,\"/\"); split(after,a,\"/\"); seconds=a[3]-b[3]; "
     "up=a[1]-b[1]; down=a[2]-b[2]; if (up<0) up=0; if (down<0) down=0; "
-    "printf \"%.2f/%.2f\", up*8/200000, down*8/200000}'); "
+    "if (seconds>0) printf \"%.2f/%.2f\", up*8/(seconds*1000000), down*8/(seconds*1000000)}'); "
     "net_up_mbps=${net_rates%/*}; net_down_mbps=${net_rates#*/}; "
     "fi; "
-    "[ -n \"$net_up_mbps\" ] || net_up_mbps=0.00; "
-    "[ -n \"$net_down_mbps\" ] || net_down_mbps=0.00; "
+    '[ -n "$net_up_mbps" ] || net_up_mbps=-; '
+    '[ -n "$net_down_mbps" ] || net_down_mbps=-; '
     "printf 'cpu=%s mem_mb=%s disk_mb=%s load=%s users=%s connections=%s processes=%s "
     "net_up_mbps=%s net_down_mbps=%s uptime_seconds=%s sessions=%s mounts=%s\\n' "
     "\"$cpu\" \"$mem\" \"$disk\" \"$load\" \"$users\" \"$connections\" \"$processes\" "
@@ -1236,7 +1266,7 @@ def moba_telemetry_segments(state: MobaConnectedSessionState) -> tuple[MobaTelem
         MobaTelemetrySegment("disk", "disk", "Disk usage", monitoring.disk_label),
         MobaTelemetrySegment("net-up", "upload", "Network upload", net_up),
         MobaTelemetrySegment("net-down", "download", "Network download", net_down),
-        MobaTelemetrySegment("connections", "connection", "Open connections", connections),
+        MobaTelemetrySegment("connections", "connection", "Host TCP sockets", connections),
         MobaTelemetrySegment("processes", "process", "Remote processes", processes),
     ]
     if monitoring.uptime_seconds is not None:
@@ -1271,17 +1301,11 @@ def moba_telemetry_segments(state: MobaConnectedSessionState) -> tuple[MobaTelem
 
 def moba_telemetry_cells(state: MobaConnectedSessionState) -> tuple[MobaTelemetryCell, ...]:
     connections = state.monitoring.connection_count
-    processes = state.monitoring.process_count
     display_by_key = {
         "target": moba_telemetry_target_display(state),
         "connections": (
-            f"Connections: {connections} (port {moba_telemetry_port(state)})"
-            if connections is not None
-            else "Connections: unavailable"
+            f"TCP sockets: {connections}" if connections is not None else "TCP sockets: unavailable"
         ),
-        "processes": f"{max(1, connections + 1)}/{processes}"
-        if connections is not None and processes is not None
-        else "Unavailable",
         "uptime": state.monitoring.uptime_label,
         "sessions": (
             f"Sessions: {state.monitoring.session_count}"
@@ -1754,6 +1778,7 @@ def parse_remote_monitoring_output(text: str) -> RemoteMonitoringSnapshot | None
         return None
     mem_used, mem_total = _optional_pair_gb(values.get("mem_mb"))
     disk_used, disk_total = _optional_pair_gb(values.get("disk_mb"))
+    load = values.get("load")
     return RemoteMonitoringSnapshot(
         cpu_percent=_optional_clamp_int(values.get("cpu"), 0, 100),
         memory_used_gb=mem_used,
@@ -1762,11 +1787,11 @@ def parse_remote_monitoring_output(text: str) -> RemoteMonitoringSnapshot | None
         disk_total_gb=disk_total,
         net_up_mbps=_optional_float(values.get("net_up_mbps")),
         net_down_mbps=_optional_float(values.get("net_down_mbps")),
-        connection_count=_optional_clamp_int(values.get("connections", values.get("users")), 0, 9999),
+        connection_count=_optional_clamp_int(values.get("connections"), 0, 9999),
         process_count=_optional_clamp_int(values.get("processes"), 0, 99999),
-        load_average=values.get("load"),
+        load_average=None if load == "-" else load,
         uptime_seconds=_optional_clamp_int(values.get("uptime_seconds"), 0, 31_536_000),
-        session_count=_optional_clamp_int(values.get("sessions"), 0, 9999),
+        session_count=_optional_clamp_int(values.get("sessions", values.get("users")), 0, 9999),
         filesystem_usage=_parse_filesystem_usage(values.get("mounts")),
     )
 

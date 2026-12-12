@@ -113,10 +113,19 @@ def test_each_server_authorizer_is_isolated(tmp_path, ftp_modules):
 
 def test_main_removes_password_from_inherited_environment_and_closes_server(tmp_path, monkeypatch):
     monkeypatch.setenv("ROW_FTP_PASSWORD", "FAKE-UNIT-PASSWORD")
-    server = SimpleNamespace(serve_forever=lambda: None, close_all=lambda: None)
+    ready_marker = tmp_path / "listening"
+    monkeypatch.setenv("ROW_FILE_SERVER_READY_PATH", str(ready_marker))
     observed = []
 
+    def serve():
+        assert ready_marker.is_file()
+        assert "ROW_FILE_SERVER_READY_PATH" not in embedded_ftp.os.environ
+        observed.append("serve")
+
+    server = SimpleNamespace(serve_forever=serve, close_all=lambda: observed.append("close"))
+
     def create(host, port, root, *, environment):
+        assert not ready_marker.exists()
         assert "ROW_FTP_PASSWORD" not in embedded_ftp.os.environ
         assert environment["ROW_FTP_PASSWORD"] == "FAKE-UNIT-PASSWORD"
         observed.append((host, port, root))
@@ -124,7 +133,7 @@ def test_main_removes_password_from_inherited_environment_and_closes_server(tmp_
 
     monkeypatch.setattr(embedded_ftp, "create_ftp_server", create)
     assert embedded_ftp.main(["--host", "127.0.0.1", "--port", "2121", "--root", str(tmp_path)]) == 0
-    assert observed == [("127.0.0.1", 2121, tmp_path)]
+    assert observed == [("127.0.0.1", 2121, tmp_path), "serve", "close"]
 
 
 def test_module_entrypoint_runs_authenticated_server(tmp_path, monkeypatch, ftp_modules):

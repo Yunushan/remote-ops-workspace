@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -2162,8 +2163,12 @@ def test_connected_text_editor_open_dirty_save_diff_and_path_edges(
     Path(dock.text_editor_probe_path).write_bytes(
         cache_path.read_bytes()
     )
+    monkeypatch.setattr(QMessageBox, "exec", lambda _dialog: QMessageBox.StandardButton.Yes)
     dock.finish_text_editor_save_check()
-    assert started[2][0] == "upload"
+    assert started[2][0] == "save-check"
+    Path(dock.text_editor_probe_path).write_bytes(cache_path.read_bytes())
+    dock.finish_text_editor_save_check()
+    assert started[3][0] == "upload"
     assert editor.isReadOnly() is True
     assert cache_path.read_text(encoding="utf-8") == "line one\nline two\nline three\n"
     dock.finish_text_editor_upload()
@@ -2174,7 +2179,7 @@ def test_connected_text_editor_open_dirty_save_diff_and_path_edges(
     editor.setPlainText("line one\nline two\nline three\nline four\n")
     dock.handle_moba_text_editor_changed()
     dock.handle_moba_text_editor_save()
-    assert started[3][0] == "save-check"
+    assert started[4][0] == "save-check"
     Path(dock.text_editor_probe_path).write_bytes(b"remote changed\n")
     monkeypatch.setattr(
         QMessageBox,
@@ -2182,7 +2187,7 @@ def test_connected_text_editor_open_dirty_save_diff_and_path_edges(
         lambda _self: int(QMessageBox.StandardButton.No),
     )
     dock.finish_text_editor_save_check()
-    assert len(started) == 4
+    assert len(started) == 5
     assert editor.property("mobaTextEditorStatus") == "conflict"
     assert editor.property("mobaTextEditorDirty") is True
 
@@ -2247,6 +2252,20 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
     assert operations == ["open"]
     editor = dock.text_editor
     assert app.focusWidget() is editor
+    confirmations = []
+
+    def answer_upload(answer):
+        dialog = QApplication.activeModalWidget()
+        confirmations.append((
+            dialog.windowTitle(), dialog.text(), dialog.icon(),
+            dialog.standardButtons(), dialog.standardButton(dialog.defaultButton()),
+        ))
+        dialog.button(answer).click()
+
+    # QMessageBox ignores setWindowTitle on macOS, including with offscreen Qt.
+    conflict_title = "" if sys.platform == "darwin" else "Remote file changed"
+    upload_title = "" if sys.platform == "darwin" else "Upload edited file"
+    buttons = QMessageBox.StandardButton
     for phase in ("opened", "edited", "saved"):
         QTimer.singleShot(0, lambda: QApplication.activeModalWidget().accept())
         QTest.mouseClick(dock.text_editor_diff_button, Qt.MouseButton.LeftButton)
@@ -2259,17 +2278,36 @@ def test_editor_open_diff_save_preserve_downloaded_format(connected_workspace, t
         elif phase == "edited":
             assert " unchanged\r\n-last\n\\ No newline at end of file\n+last!\n" in editor.property("mobaTextEditorDiffText")
             remote.write_bytes(b"concurrent change")
-            QTimer.singleShot(0, lambda: QApplication.activeModalWidget().button(QMessageBox.StandardButton.No).click())
+            QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.No))
             QTest.mouseClick(dock.text_editor_save_button, Qt.MouseButton.LeftButton)
+            assert confirmations == [(
+                conflict_title,
+                "/test.txt changed after it was opened. Overwrite the reviewed remote version?",
+                QMessageBox.Icon.Warning, buttons.Yes | buttons.No, buttons.No,
+            )]
             assert remote.read_bytes() == b"concurrent change" and "upload" not in operations
             remote.write_bytes(original)
+            QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.No))
             QTest.mouseClick(dock.text_editor_save_button, Qt.MouseButton.LeftButton)
+            assert remote.read_bytes() == original and "upload" not in operations
+            assert editor.property("mobaTextEditorDirty") is True
+            assert editor.property("mobaTextEditorStatus") == "modified"
+
+            QTimer.singleShot(0, lambda: answer_upload(QMessageBox.StandardButton.Yes))
+            QTest.mouseClick(dock.text_editor_save_button, Qt.MouseButton.LeftButton)
+            assert confirmations[1:] == [
+                (upload_title, "Upload the edits to /test.txt?", QMessageBox.Icon.Question, buttons.Yes | buttons.No, buttons.No)
+            ] * 2
+    assert operations == ["open", "save-check", "save-check", "save-check", "save-check", "upload"]
     assert remote.read_bytes() == original + b"!"
     assert Path(dock.text_editor_local_path + ".bak").read_bytes() == original
 
 
 @pytest.mark.parametrize(("baseline", "edited", "expected"), [
     ("plain", "new\u2029", "new\n"),
+    ("\ufefffirst\r\nsecond\nlast", "first\u2029second\u2029last", "\ufefffirst\r\nsecond\nlast"),
+    ("head\r\nbody\r\n", "head\u2029changed\u2029new", "head\r\nchanged\r\nnew"),
+    ("head\u2029body", "head\u2029changed\u2029", "head\u2029changed\u2029"),
     ("\ufeffhead\rbody\r", "head\u2029changed\u2029", "\ufeffhead\rchanged\r"),
     ("first\r\nsecond\nlast", "first\u2029changed\u2029new\u2029last", "first\r\nchanged\nnew\r\nlast"),
     ("a\u2029b\nc\r", "a\u2029c\u2029", "a\u2029c\r"),
@@ -3466,6 +3504,7 @@ def test_connected_text_editor_transfer_failure_and_dispatch_edges(
     dock.text_editor_probe_path = str(clean_probe)
     digest = dock.text_editor_file_sha256(cache_path)
     dock.text_editor_original_remote_sha256 = digest
+    dock.text_editor_approved_remote_sha256 = digest
     dock.text_editor_cache_sha256 = digest
 
     def reject_cache(*_args, **_kwargs):

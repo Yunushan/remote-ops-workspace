@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import command_safety as safe
+from .moba_servers import signal_file_server_ready
 
 MIN_FTP_PASSWORD_LENGTH = 12
 
@@ -82,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.pop("ROW_FTP_PASSWORD", None)
     server = create_ftp_server(args.host, args.port, args.root, environment=environment)
     try:
+        signal_file_server_ready()
         server.serve_forever()
     finally:
         server.close_all()

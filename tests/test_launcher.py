@@ -11,6 +11,18 @@ def test_ssh_command_builder() -> None:
     assert plan.command == ["ssh", "-p", "2222", "admin@192.0.2.10"]
 
 
+@pytest.mark.parametrize("host", ["::1", "[::1]", "fe80::1%eth0"])
+@pytest.mark.parametrize("username", [None, "operator"])
+def test_sftp_brackets_ipv6_host(host, username) -> None:
+    profile = Profile(
+        name="ipv6", protocol="sftp", host=host, username=username, port=2222,
+    )
+    destination = f"[{host.strip('[]')}]"
+    if username:
+        destination = f"{username}@{destination}"
+    assert build_launch_plan(profile).command == ["sftp", "-P", "2222", destination]
+
+
 def test_sshv1_requires_explicit_insecure_opt_in() -> None:
     profile = Profile(name="legacy", protocol="ssh1", host="192.0.2.10", username="admin")
     try:

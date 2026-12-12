@@ -8,11 +8,14 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import groupby
+from math import ceil
+from typing import Literal
 
 from PyQt6.QtCore import (
     QEvent,
     QEventLoop,
     QPoint,
+    QPointF,
     QProcess,
     QProcessEnvironment,
     QRect,
@@ -27,15 +30,19 @@ from PyQt6.QtGui import (
     QContextMenuEvent,
     QDesktopServices,
     QFont,
+    QInputMethodEvent,
     QKeySequence,
     QPainter,
     QPalette,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextFormat,
+    QTextLayout,
 )
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -165,6 +172,8 @@ class TerminalTextEdit(QTextEdit):
         self._remote_cursor_visible = False
         self._remote_cursor_style = DEFAULT_CURSOR_STYLE
         self._remote_cursor_phase_visible = True
+        self._preedit_layout: QTextLayout | None = None
+        self._preedit_cursor: int | None = None
         self._remote_cursor_blink = QTimer(self)
         self._remote_cursor_blink.timeout.connect(self._toggle_remote_cursor_blink)
         style_hints = _required_gui_value(QApplication.styleHints(), "application style hints")
@@ -251,8 +260,98 @@ class TerminalTextEdit(QTextEdit):
         self._sync_remote_cursor_blink()
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        self.clear_input_composition()
         super().hideEvent(event)
         self._sync_remote_cursor_blink()
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802
+        self.clear_input_composition()
+        super().focusOutEvent(event)
+
+    def inputMethodQuery(self, query):  # noqa: N802
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            viewport = _required_gui_value(self.viewport(), "terminal text viewport")
+            rectangle = self.terminal_cursor_rect()
+            rectangle.moveTopLeft(viewport.mapTo(self, rectangle.topLeft()))
+            return rectangle
+        if query in {
+            Qt.InputMethodQuery.ImSurroundingText,
+            Qt.InputMethodQuery.ImTextBeforeCursor,
+            Qt.InputMethodQuery.ImTextAfterCursor,
+            Qt.InputMethodQuery.ImCurrentSelection,
+        }:
+            return ""
+        if query in {
+            Qt.InputMethodQuery.ImCursorPosition,
+            Qt.InputMethodQuery.ImAnchorPosition,
+            Qt.InputMethodQuery.ImAbsolutePosition,
+        }:
+            return 0
+        if query == Qt.InputMethodQuery.ImEnabled:
+            return self.isEnabled()
+        if query == Qt.InputMethodQuery.ImReadOnly:
+            return False
+        return super().inputMethodQuery(query)
+
+    def clear_input_composition(self) -> bool:
+        if self._preedit_layout is None:
+            return False
+        self._preedit_layout = None
+        self._preedit_cursor = None
+        _required_gui_value(self.viewport(), "terminal text viewport").update()
+        return True
+
+    def update_input_composition(self, event: QInputMethodEvent, *, display: bool) -> bool:
+        text = event.preeditString()
+        if not text or not display:
+            cleared = self.clear_input_composition()
+            return bool(text) or cleared
+
+        font = QFont(self.font())
+        font.setUnderline(True)
+        layout = QTextLayout(text, font)
+        formats = []
+        length = len(text.encode("utf-16-le", "surrogatepass")) // 2
+        self._preedit_cursor = length
+        for attribute in event.attributes():
+            if attribute.type == QInputMethodEvent.AttributeType.Cursor:
+                self._preedit_cursor = min(length, max(0, attribute.start)) if attribute.length else None
+            elif (
+                attribute.type == QInputMethodEvent.AttributeType.TextFormat
+                and isinstance(attribute.value, QTextFormat)
+            ):
+                span = QTextLayout.FormatRange()
+                span.start = attribute.start
+                span.length = attribute.length
+                span.format = attribute.value.toCharFormat()
+                formats.append(span)
+        layout.setFormats(formats)
+        layout.beginLayout()
+        layout.createLine().setNumColumns(length)
+        layout.endLayout()
+        self._preedit_layout = layout
+        _required_gui_value(self.viewport(), "terminal text viewport").update()
+        return True
+
+    def paint_input_composition(self, layout: QTextLayout) -> None:
+        viewport = _required_gui_value(self.viewport(), "terminal text viewport")
+        anchor = self.terminal_cursor_rect()
+        bounds = layout.boundingRect()
+        width = ceil(bounds.width()) + 1
+        left = max(0, min(anchor.x(), viewport.width() - width))
+        backing = QRect(left, anchor.y(), width, max(anchor.height(), ceil(bounds.height())))
+        if not backing.intersects(viewport.rect()):
+            return
+        painter = QPainter(viewport)
+        try:
+            painter.fillRect(backing, self.palette().color(QPalette.ColorRole.Base))
+            painter.setPen(self.palette().color(QPalette.ColorRole.Text))
+            origin = QPointF(backing.topLeft())
+            layout.draw(painter, origin)
+            if self._preedit_cursor is not None:
+                layout.drawCursor(painter, origin, self._preedit_cursor)
+        finally:
+            painter.end()
 
     def terminal_cursor_rect(self) -> QRect:
         document = _required_gui_value(self.document(), "terminal text document")
@@ -270,6 +369,9 @@ class TerminalTextEdit(QTextEdit):
         if bool(self.property("terminalTabPaintFrozen")):
             return
         super().paintEvent(event)
+        if self._preedit_layout is not None:
+            self.paint_input_composition(self._preedit_layout)
+            return
         if (
             not self._remote_cursor_visible
             or self._remote_cursor_position is None
@@ -311,8 +413,8 @@ class TerminalPane(QWidget):
     terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
-    OUTPUT_RENDER_TURN_BUDGET_BYTES = 32 * 1024
-    OUTPUT_SYNC_DRAIN_BUDGET_BYTES = 64 * 1024
+    OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
+    OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_READ_CHUNK_BYTES = 64 * 1024
     OUTPUT_BUFFER_HIGH_WATER_BYTES = 4 * 1024 * 1024
     OUTPUT_BUFFER_LOW_WATER_BYTES = 1 * 1024 * 1024
@@ -961,9 +1063,13 @@ class TerminalPane(QWidget):
                 event.accept()
                 return True
         if watched in terminal_targets and event.type() == QEvent.Type.InputMethod:
+            composing = self.output.update_input_composition(
+                event, display=self.is_running() and not self._secret_prompt_active,
+            )
             committed = event.commitString()
             if committed:
                 self.send_raw_input(committed.encode("utf-8"), record_macro=True)
+            if composing or committed:
                 event.accept()
                 return True
         if watched in terminal_targets and event.type() == QEvent.Type.KeyPress:
@@ -1896,16 +2002,23 @@ class TerminalPane(QWidget):
         else:
             self.macro_replay_sequence += 1
 
-    def confirm_macro_replay(self, recording: MobaMacroRecording) -> bool:
+    def confirm_macro_replay(self, recording: MobaMacroRecording) -> Literal["timed", "immediate"] | None:
         dialog = QMessageBox(self)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.setWindowTitle("Replay terminal macro")
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setText(f"Replay {recording.name} in {self.plan.title}?")
         dialog.setInformativeText(f"This sends {len(recording.events)} recorded events to the running session.")
         dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
-        return dialog.exec() == QMessageBox.StandardButton.Yes
+        skip_pauses = QCheckBox("Skip recorded pauses")
+        skip_pauses.setToolTip("Send the recorded input in order without waiting between events.")
+        dialog.setCheckBox(skip_pauses)
+        try:
+            if dialog.exec() != QMessageBox.StandardButton.Yes:
+                return None
+            return "immediate" if skip_pauses.isChecked() else "timed"
+        finally:
+            dialog.deleteLater()
 
     def replay_macro_capture(
         self, *, saved: MobaMacroRecording | None = None, still_current: Callable[[], bool] | None = None,
@@ -1923,7 +2036,8 @@ class TerminalPane(QWidget):
         if self.macro_replay_active:
             return
         process, reviewed_sequence = self.process, self.macro_replay_sequence
-        if not self.confirm_macro_replay(recording):
+        timing = self.confirm_macro_replay(recording)
+        if timing is None:
             return
         if self._terminal_scroll_closed:
             return
@@ -1938,7 +2052,9 @@ class TerminalPane(QWidget):
         ):
             self.append_text("\n[macro replay cancelled because the session changed during review]\n")
             return
-        injection = build_terminal_macro_replay_injection(recording, pane_id=self.macro_pane_id())
+        injection = build_terminal_macro_replay_injection(
+            recording, pane_id=self.macro_pane_id(), skip_pauses=timing == "immediate",
+        )
         self.macro_last_injection = injection
         self.macro_replay_sequence += 1
         self.macro_replay_cancelled = False
@@ -2063,6 +2179,7 @@ class TerminalPane(QWidget):
         """Reset one completed stream without leaving transport readers paused."""
 
         self.remote_directory = None
+        self.output.clear_input_composition()
         self._process_output_timer.stop()
         self._process_output_flush_scheduled = False
         self._process_output_buffer.clear()
@@ -2226,9 +2343,8 @@ class TerminalPane(QWidget):
         if not self._process_output_buffer:
             self.finish_deferred_process_output()
             return
-        # One bounded render per event turn is substantially faster than a
-        # fixed 16 KiB/16 ms rate, while the zero-delay continuation still
-        # yields to input, resize and tab events between transcript builds.
+        # Keep each redraw small and yield to input, resize and tab events
+        # between chunks. Backlogged output does not wait for a frame timer.
         payload = self._process_output_buffer.take(self.OUTPUT_RENDER_TURN_BUDGET_BYTES)
         self._process_output_flush_count += 1
         self.output.setProperty(
@@ -2252,9 +2368,9 @@ class TerminalPane(QWidget):
 
         A process can exit immediately after emitting megabytes of output.
         Rendering that entire tail inside ``finished`` or ``errorOccurred``
-        blocks the Qt event loop and makes the window appear hung. Preserve
-        byte ordering while limiting the synchronous work to four normal
-        render batches; the 16 ms timer drains the remainder.
+        blocks the Qt event loop and makes the window appear hung. Render
+        one normal batch synchronously and drain the remainder on later event
+        turns without changing byte order.
         """
 
         self._process_output_flush_scheduled = False
@@ -3007,7 +3123,15 @@ class TerminalPane(QWidget):
         if active == self._secret_prompt_active:
             return
         self._secret_prompt_active = active
+        self.output.setInputMethodHints(
+            Qt.InputMethodHint.ImhHiddenText
+            | Qt.InputMethodHint.ImhSensitiveData
+            | Qt.InputMethodHint.ImhNoPredictiveText
+            if active
+            else Qt.InputMethodHint.ImhNone
+        )
         if active:
+            self.output.clear_input_composition()
             self.input.clear()
             if self.macro_replay_active:
                 self.cancel_macro_capture(announce=False)

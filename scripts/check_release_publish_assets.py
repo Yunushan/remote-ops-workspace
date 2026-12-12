@@ -62,6 +62,7 @@ FULL_SOURCE_BUNDLE_REQUIRED_FILES = (
 )
 WEB_BUNDLE_REQUIRED_FILES = (
     "app.js",
+    "enterprise-policy.json",
     "index.html",
     "manifest.json",
     "styles.css",

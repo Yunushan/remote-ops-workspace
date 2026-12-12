@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import ftplib
 import hashlib
 import json
+import socket
 import subprocess
+import urllib.request
 from pathlib import Path
+
+import pytest
 
 from remote_ops_workspace import moba_servers
 from remote_ops_workspace.cli import build_parser
@@ -49,11 +54,14 @@ def test_moba_http_server_plan_uses_loopback_safe_python_http_runtime(tmp_path: 
     assert plan.root == str(tmp_path.resolve())
     assert plan.command[1:] == [
         "-m",
-        "http.server",
-        "8091",
-        "--bind",
+        "remote_ops_workspace",
+        "servers",
+        "_http-runtime",
+        "--host",
         "127.0.0.1",
-        "--directory",
+        "--port",
+        "8091",
+        "--root",
         str(tmp_path.resolve()),
     ]
     assert plan.runtime.available is True
@@ -170,6 +178,7 @@ def test_managed_http_launch_detaches_caller_streams(tmp_path, monkeypatch):
 
     def spawn(command, *, env, stdin, stdout, stderr):
         assert (stdin, stdout, stderr) == (subprocess.DEVNULL,) * 3
+        Path(env[moba_servers._FILE_SERVER_READY_ENV]).touch()
         calls.append(command)
         return _FakeProcess(pid=6262)
 
@@ -180,6 +189,79 @@ def test_managed_http_launch_detaches_caller_streams(tmp_path, monkeypatch):
     )
     assert calls == [plan.command]
     assert record.running and record.pid == 6262
+
+
+@pytest.mark.parametrize("service", ["http", "ftp"])
+def test_managed_file_server_is_ready_when_start_returns(tmp_path, monkeypatch, service):
+    if service == "ftp":
+        pytest.importorskip("pyftpdlib")
+        monkeypatch.setenv("ROW_FTP_USERNAME", "rowproof")
+        monkeypatch.setenv("ROW_FTP_PASSWORD", "test-only-password")
+        monkeypatch.delenv("ROW_FTP_TLS_REQUIRED", raising=False)
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    served = tmp_path / "served"
+    served.mkdir()
+    expected = b"managed listener fixture"
+    (served / "proof.txt").write_bytes(expected)
+    plan = build_moba_server_plan(service, host="127.0.0.1", port=port, root=served)
+    start_moba_server(plan, state_dir=tmp_path)
+    try:
+        if service == "http":
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f"http://127.0.0.1:{port}/proof.txt", timeout=3) as response:
+                assert response.read() == expected
+        else:
+            received = bytearray()
+            with ftplib.FTP(timeout=3) as client:
+                client.connect("127.0.0.1", port)
+                client.login("rowproof", "test-only-password")
+                client.retrbinary("RETR proof.txt", received.extend)
+            assert received == expected
+    finally:
+        assert not stop_moba_server(service, state_dir=tmp_path).running
+
+
+def test_builtin_http_server_does_not_wait_for_reverse_dns(tmp_path, monkeypatch):
+    from http.server import ThreadingHTTPServer
+
+    def unexpected_lookup(_host):
+        pytest.fail("static HTTP startup performed a reverse DNS lookup")
+
+    def verify_listener(server):
+        host, port = server.socket.getsockname()[:2]
+        assert (server.server_name, server.server_port) == (host, port)
+
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+
+    monkeypatch.setattr(socket, "getfqdn", unexpected_lookup)
+    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", verify_listener)
+    moba_servers.run_http_server("127.0.0.1", port, tmp_path)
+
+
+def test_managed_http_rejects_a_port_owned_by_another_listener(tmp_path):
+    with socket.socket() as occupied:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            occupied.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        plan = build_moba_server_plan("http", host="127.0.0.1", port=occupied.getsockname()[1], root=tmp_path)
+        with pytest.raises(ValueError, match="HTTP listener .* exited before becoming ready"):
+            start_moba_server(plan, state_dir=tmp_path)
+    assert load_moba_server_record("http", state_dir=tmp_path) is None
+
+
+def test_wait_for_file_server_readiness_is_bounded(tmp_path, monkeypatch):
+    plan = build_moba_server_plan("http", root=tmp_path)
+    elapsed = [0.0]
+    monkeypatch.setattr(moba_servers.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(moba_servers.time, "sleep", lambda delay: elapsed.__setitem__(0, elapsed[0] + delay))
+    monkeypatch.setattr(moba_servers, "_FILE_SERVER_STARTUP_SECONDS", 0.1)
+    with pytest.raises(ValueError, match="did not become ready within 0.1 seconds"):
+        moba_servers._wait_for_file_server_ready(_FakeProcess(pid=6262), tmp_path / "missing", plan)
 
 
 def test_moba_server_lifecycle_writes_loads_and_stops_state(tmp_path: Path) -> None:

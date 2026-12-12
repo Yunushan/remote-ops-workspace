@@ -58,6 +58,13 @@ directory so the reviewed file set stays intact.
 Pass the candidate, repository, exact source and resolved tag SHA, and the
 successful Actions run URL and attempt to
 `python scripts/finalize_mobaxterm_parity_evidence_record.py --print-review-line`.
+Keep the extracted `<article-id>/` beside `candidate.json`. If you moved the
+candidate into `candidates/`, pass `--evidence-root <parent-of-article-directory>`.
+The command checks the entire evidence file set, reruns the article validator
+and compares its summary before printing a line. To also check downloaded
+release bytes, repeat `--published-release-asset name=local-path` for every
+asset named by the candidate. These local checks leave the independent review
+and hosted provenance checks outstanding.
 Have the reviewer include the resulting `ROW parity acceptance` line verbatim
 on its own line in the GitHub review for those exact bytes. Certification
 compares the review's live URL, author, timestamp and acceptance line with the
@@ -162,6 +169,10 @@ reviews, and the downloaded release assets. See the
   only for the current GUI session, submitted through a hidden native Windows
   ConPTY, and wiped when the connected dock closes. The visible terminal password
   is never copied or inferred.
+  On Linux, the monitoring footer reads TCP connection counts from procfs
+  when available, including on minimal hosts without the `ss` utility. It
+  calculates network rates from elapsed sample time and shows unavailable
+  rates when there is no usable non-loopback sample.
 - MobaTextEditor/MobaDiff-style `row text preview/write/diff/remote-plan`
   workflow with local text previews, SHA-256 evidence, guarded saves, backup
   creation, unified diffs and SFTP get/put staging plans for remote files.
@@ -393,6 +404,29 @@ reviews, and the downloaded release assets. See the
    the binary's architecture and digest, adds its native dependencies to
    the package, and carries the approved binary and notice into the sealed
    inventory. Bundles without Iperf keep the host adapter behavior.
+   The published v1.0.34 amd64 Debian launcher ran Iperf 2.2.1 from the
+   Debian host package in an offline loopback test. A separate local
+   candidate staged the same Debian binary and copyright notice through
+   the server bundle tooling. The package payload audit matched the
+   inventory and dependencies. After installation without system Iperf,
+   ROW discovered and ran the bundled executable. Each setup completed
+   three real client transfers, closed the listener on Stop, and rejected
+   an occupied port. These are Debian checks of the two delivery paths.
+   In an offline Debian container, the published v1.0.34 amd64 package
+   matched its published SHA-256 and served a generated file through the
+   installed launcher's built-in HTTP and FTP adapters on loopback. A
+   certificate-verified FTPS client retrieved the same bytes as HTTP.
+   The TLS-required FTP service denied both plaintext login and anonymous
+   FTPS login. Stopping each service closed its listener. The preview's
+   runtime inventory reported zero separately packaged daemons, so these
+   captures cover two built-in adapters only.
+   The local Linux amd64 frozen CLI from commit 00c8a19 waits for its own
+   built-in HTTP or FTP listener to bind before reporting startup. In
+   network-disabled Debian 13 and Ubuntu 24.04 containers, the same frozen
+   binary passed three immediate HTTP transfers and three TLS 1.3 FTPS
+   transfers per system. Each stop closed its listener, and an occupied
+   HTTP port produced a startup error on both distributions. This was a
+   local candidate built from the pinned release inputs.
    Full parity still needs production-grade daemon binaries for every
    embedded service attached to releases and accepted passing evidence proving
    each daemon serves real clients on supported targets.
@@ -405,8 +439,8 @@ reviews, and the downloaded release assets. See the
    runs an asynchronous SFTP download, loads the returned text into an
    editable editor and tracks the downloaded SHA-256 baseline. Diff and Save
    preserve the UTF-8 signature, line endings and nonbreaking spaces. Diffs
-   mark unterminated final lines. Save checks the remote file again and
-   prompts on conflicts. The browser resolves
+   mark unterminated final lines. Save checks the remote file and asks
+   before uploading. A decline keeps the editor changes. The browser resolves
    OpenSSH listing paths against the directory it requested. An overwrite approval
    applies to the reviewed bytes. The editor downloads the remote file again
    after approval and requests fresh approval if the bytes change. The final
@@ -417,6 +451,27 @@ reviews, and the downloaded release assets. See the
    authenticated SFTP connection and the exact release package and workflow
    attempt. Full parity requires accepted evidence from supported release
    targets.
+   A local reference check used Authenticode-verified MobaXterm Home 26.6
+   under Wine with a disposable loopback SSH server. Double-clicking the
+   fixture in the authenticated SFTP browser opened MobaTextEditor with
+   the expected text. Saving opened an upload confirmation even though
+   the server file still matched the downloaded baseline. Declining the
+   confirmation preserved the server hash. The approved upload and the
+   standalone MobaDiff window were inconclusive in this Wine run.
+   A second reference check used the same signed portable executable with
+   Mobatek's documented file-comparison command. Offline Windows Sandbox
+   (build 26100) reported a Bad Image error for its x86 system GDI+ DLL
+   before MobaDiff appeared. The direct command with absolute file paths
+   stayed on the startup splash for the 90-second observation window in
+   offline Wine. Standalone MobaDiff behavior remains unverified.
+   The published ROW v1.0.34 wheel matched the release checksum and
+   reported a changed line and missing final newline for the same input
+   pair. Comparing the baseline with itself returned zero diff hunks.
+   Its connected SFTP rehearsal verified explicit conflict prompts and a successful
+   upload through independent server readback.
+   [MobaXterm editor workflow](https://mobaxterm.mobatek.net/features.html)
+   [MobaXterm diff command](https://mobaxterm.mobatek.net/documentation.html)
+
 5. ROW provides a CLI-backed typed macro store and SSH replay workflow. The
    PyQt terminal records submitted lines, printable keys typed into the
    terminal, Tab and Enter. In a connected Moba-style session, choose
@@ -440,6 +495,15 @@ reviews, and the downloaded release assets. See the
    when the saved macro was clicked, including Telnet's CR NUL for Enter. Full
    parity still requires accepted live replay evidence from supported release
    targets.
+   A separate reference check used the Authenticode-verified MobaXterm Home
+   26.6 portable executable in an isolated Wine 10.0 desktop. The synthetic
+   character-mode Telnet peer received the same bytes for recording, replay,
+   and replay on a new connection after restarting the application. It
+   observed a 469 ms pause between the first two recorded keys and about
+   29 ms between those keys on either replay. ROW's timed replay retains
+   recorded delays by default. Choose **Skip recorded pauses** in the
+   confirmation dialog to send the sequence without the recorded waits.
+   [MobaXterm Home release](https://mobaxterm.mobatek.net/download-home-edition.html)
 6. Exact 26.4 SSH-browser behavior: smart-card auth, smart-card management
    contracts, SSH expert certificate selection, MobAgent handoff,
    same-parameter SFTP, smart-card SSH-browser multiplex plans, side-by-side
@@ -505,7 +569,21 @@ reviews, and the downloaded release assets. See the
    mode 1048 share a saved cursor position on each screen. The 26.4 Home
    reference moved from row 3, column 4 to row 8, column 12 and restored
    row 3, column 4. ROW reproduced those coordinates over OpenSSH on Windows
-   ConPTY and Linux PTY. Pipe-backed terminal tabs keep ordinary command
+   ConPTY and Linux PTY. The signed 26.6 Home reference on the isolated
+   character-mode Telnet fixture also passed: DEC 1049 reported row 5,
+   column 9 on entry, row 11, column 21 on the alternate screen, and
+   row 5, column 9 after returning to the primary screen. The peer
+   collected all three cursor status replies without intervening keystrokes.
+   The SHA-256-verified published v1.0.34 wheel and a local wheel built
+   from `27cb9c1` returned the same three positions for those escape
+   sequences over a real OpenSSH PTY on Debian IPv6 loopback. The
+   original comparison used Telnet. This comparison covers the
+   terminal replies and cursor restoration across the two transports.
+   Qt input-method composition appears at the terminal cursor during editing. The terminal
+   sends only committed text to the running session and hides composition during
+   secret prompts. A real IBus Anthy session on Linux verified Japanese conversion,
+   UTF-8 commit, and Escape cancellation.
+   Pipe-backed terminal tabs keep ordinary command
    output in a linear transcript until the child addresses the primary
    screen. They then use the viewport grid for cursor movement and
    restoration. Saved cursor positions and scrolling regions stay

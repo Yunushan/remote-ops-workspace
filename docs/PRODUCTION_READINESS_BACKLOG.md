@@ -214,16 +214,18 @@ Rules:
 
 - [ ] **G1** Merge the release commit to `main`, cut the exact version tag, and
   confirm the exact-SHA `ci` push run is successful.
-  The v1.0.28 candidate is on `main` at `b4f7307`. The release CI verifier
-  accepted push attempt 2. The release tag remains outstanding.
-  [Main push evidence](https://github.com/Yunushan/remote-ops-workspace/actions/runs/45170610904/attempts/2)
+  On 2026-12-11, the [v1.0.34 preview tag](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34)
+  and `main` both resolved to `a8403a8269ef9d34378cd18b4e25df3bda0a94dd`.
+  [Main push attempt 2](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534049997/attempts/2)
+  passed on that commit. Repeat this check for the signed production release.
   Validate: `python scripts/check_python315_ci_evidence.py --repository <owner/repo> --branch main --sha <release-sha>`.
 - [ ] **G2** Enable branch protection (required checks, conversation
   resolution, linear history, no force-push/deletion) and an active tag ruleset
   with no bypass actors; enroll the governance auditor key.
-  The governance checks passed for the protected branch at `b4f7307` and for
-  the rules that would apply to `v1.0.28`. Independent auditor enrollment
-  and a signed audit against the actual release tag remain open.
+  The v1.0.34 governance audit passed. On 2026-12-11, GitHub still reported
+  five required checks on protected `main` and an active rule blocking updates
+  and deletions of `refs/tags/v*` with no bypass actors. Independent auditor
+  enrollment and a signed production tag snapshot remain open.
   [Tag ruleset](https://github.com/Yunushan/remote-ops-workspace/rules/24350907)
   Validate: `python scripts/check_repository_governance.py --repository <owner/repo> --branch main --sha <release-sha> --release-tag <tag>`.
 - [ ] **G3** Run the strict aggregate gate; it must print
@@ -236,17 +238,40 @@ Rules:
 - [ ] **E1 (Production signing, about +6)** Obtain Windows Authenticode and
   macOS Developer ID/notarization credentials and produce release-bound native
   proofs. Configure protected `release` environment secrets (never commit them).
+  On 2026-12-11, neither the repository nor its `release` environment listed
+  any `ROW_WINDOWS_*` or `ROW_MACOS_*` secrets. GitHub marked v1.0.34 as an
+  immutable prerelease. Publish signed builds under a new version tag.
 - [ ] **E2 (Independent compliance approval, about +4)** Enroll a real Ed25519
   public key from an independent compliance authority in
   `configs/release_compliance_policy.json` and sign the exact approval JSON over
   the closed-world runtime/license/consumed-lock evidence bundle.
+
+### No-cost signing availability, checked 2026-12-10
+
+- **Windows direct downloads.** A sponsor must cover timestamped Authenticode
+  for the release EXEs and MSIs. SignPath Foundation requires program approval.
+  OSSign is another free option for qualifying open source projects and has
+  suspended new applications. Recheck its intake before preparing a submission.
+  [SignPath Foundation](https://signpath.org/) · [OSSign](https://ossign.org/)
+- **Windows Store distribution.** Microsoft provides signing for Store MSIX
+  submissions. The existing downloadable MSI and EXE installers require
+  publisher signing even when submitted to the Store. Azure Artifact Signing
+  bills on account creation, and individual public-trust enrollment is limited
+  to the United States and Canada.
+  [Microsoft signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Azure billing](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/)
+- **macOS direct downloads.** Apple issues Developer ID certificates through
+  its developer programs. The fee waiver excludes individual and sole-proprietor
+  applicants. Confirm existing awarded Developer ID access before preparing the
+  Application and Installer certificates and Apple notarization inputs.
+  [Developer ID](https://developer.apple.com/help/glossary/developer-id-certificate/) · [Fee waiver eligibility](https://developer.apple.com/help/account/membership/fee-waivers/)
 
 ## Platform parity (about +7, or re-scope via D1)
 
 - [ ] **P1** Bring real hosts online: native i386 and armhf Linux with a
   separate Linux x64 collector labelled `i386` and `armhf`, and Windows XP SP3
   x86 plus XP x64 with a modern
-  `self-hosted,xp-evidence` collector. Validate:
+  `self-hosted,xp-evidence` collector. GitHub reported zero registered
+  repository runners on 2026-12-11. Validate:
   `python scripts/check_platform_evidence_runner_readiness.py --repository <owner/repo> --require-goal-targets --require-idle`.
 - [ ] **P2** Produce accepted release-bound records for the four protected
   targets (4/4) and the eight strict MobaXterm articles (8/8) per

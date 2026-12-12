@@ -1,6 +1,7 @@
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -59,7 +60,7 @@ def test_connected_session_state_tracks_browser_follow_monitoring_and_banner() -
         follow_terminal_folder=True,
         sftp_listing="-rw-r--r-- 1 operator operator 4096 Jun 06 12:00 app.log\n"
         "drwxr-xr-x 2 operator operator 4096 Jun 06 12:01 nginx",
-        monitoring_output="cpu=12 mem_mb=512/2048 disk_mb=1024/8192 load=0.12 users=2 "
+        monitoring_output="cpu=12 mem_mb=512/2048 disk_mb=1024/8192 load=0.12 connections=2 "
         "processes=158 net_up_mbps=0.02 net_down_mbps=0.03",
     )
 
@@ -160,7 +161,7 @@ def test_connected_session_chrome_uses_target_identity_and_telemetry_segments() 
     profile = ssh_profile()
     state = build_moba_connected_session_state(
         profile,
-        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 users=1 processes=158 "
+        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 connections=1 processes=158 "
         "net_up_mbps=0.01 net_down_mbps=0.01",
     )
     segments = moba_telemetry_segments(state)
@@ -335,7 +336,7 @@ def test_sftp_terminal_folder_route_ties_terminal_checkbox_path_and_rows() -> No
 def test_bottom_telemetry_cells_match_reference_like_status_strip() -> None:
     state = build_moba_connected_session_state(
         ssh_profile(),
-        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 users=1 processes=158 "
+        monitoring_output="cpu=7 mem_mb=410/7680 disk_mb=2867/49152 connections=1 processes=158 "
         "net_up_mbps=0.01 net_down_mbps=0.01",
     )
     cells = moba_telemetry_cells(state)
@@ -357,8 +358,8 @@ def test_bottom_telemetry_cells_match_reference_like_status_strip() -> None:
         "2.8 GB / 48.0 GB",
         "0.01 Mb/s",
         "0.01 Mb/s",
-        "Connections: 1 (port 22)",
-        "2/158",
+        "TCP sockets: 1",
+        "158",
     ]
     assert [cell.width for cell in cells] == [165, 60, 125, 124, 88, 88, 145, 77]
     assert [cell.icon_size for cell in cells] == [12] * 8
@@ -474,6 +475,153 @@ def test_remote_monitoring_script_samples_network_throughput_without_fabricating
     assert "net_down_mbps" in REMOTE_MONITORING_SCRIPT
     assert "sleep 0.2" in REMOTE_MONITORING_SCRIPT
     assert "net_up_mbps=; net_down_mbps=;" in REMOTE_MONITORING_SCRIPT
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires Linux procfs")
+@pytest.mark.parametrize("second_sample", ["1000000/2000000/100.40", ""])
+def test_monitoring_counts_tcp_without_ss_and_uses_elapsed_sample_time(
+    tmp_path: Path, second_sample: str,
+) -> None:
+    awk_path = shutil.which("awk")
+    assert awk_path is not None
+    awk = tmp_path / "awk"
+    awk.write_text(
+        "#!/bin/sh\n"
+        'if [ "$#" -eq 3 ] && [ "$2" = /proc/uptime ] && [ "$3" = /proc/net/dev ]; then\n'
+        '  if [ -e "$ROW_TEST_NET_SAMPLE" ]; then\n'
+        f"    printf '%s' {shlex.quote(second_sample)}\n"
+        "  else\n"
+        '    : > "$ROW_TEST_NET_SAMPLE"\n'
+        "    printf '%s' '0/0/100.00'\n"
+        "  fi\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {shlex.quote(awk_path)} "$@"\n',
+        encoding="utf-8",
+    )
+    ss = tmp_path / "ss"
+    ss.write_text("#!/bin/sh\nexit 127\n", encoding="utf-8")
+    for tool in (awk, ss):
+        tool.chmod(0o700)
+
+    with socket.create_server(("127.0.0.1", 0)):
+        result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+            ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+                "ROW_TEST_NET_SAMPLE": str(tmp_path / "sample"),
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.connection_count is not None and snapshot.connection_count >= 1
+    expected_rates = (20.0, 40.0) if second_sample else (None, None)
+    assert (snapshot.net_up_mbps, snapshot.net_down_mbps) == expected_rates
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires a Linux shell")
+@pytest.mark.parametrize(("exit_code", "expected"), [(0, 1), (1, None)])
+def test_remote_monitoring_reports_processes_only_for_successful_ps(
+    tmp_path: Path, exit_code: int, expected: int | None,
+) -> None:
+    ps = tmp_path / "ps"
+    ps.write_text(
+        f"#!/bin/sh\nprintf 'PID TTY TIME CMD\\n42 ? 00:00:00 sh\\n'\nexit {exit_code}\n",
+        encoding="utf-8",
+    )
+    ps.chmod(0o700)
+
+    result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    assert snapshot.process_count == expected
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="requires a Linux shell")
+@pytest.mark.parametrize("sample", ["missing", "zero", "legacy-memory"])
+def test_remote_monitoring_distinguishes_zero_from_unavailable(
+    tmp_path: Path, sample: str,
+) -> None:
+    awk_path = shutil.which("awk")
+    assert awk_path is not None
+    awk = tmp_path / "awk"
+    awk.write_text(
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        '  /proc/stat)\n'
+        '    if [ "$ROW_TEST_SAMPLE" = missing ]; then exit 2; fi\n'
+        '    if [ -f "$ROW_TEST_METRICS/cpu-sample-seen" ]; then\n'
+        '      printf "200/140"\n'
+        "    else\n"
+        '      : > "$ROW_TEST_METRICS/cpu-sample-seen"; printf "100/40"\n'
+        "    fi\n"
+        "    exit 0;;\n"
+        '  /proc/meminfo|/proc/loadavg|/proc/uptime)\n'
+        '    if [ "$ROW_TEST_SAMPLE" = missing ]; then exit 2; fi\n'
+        f'    exec {shlex.quote(awk_path)} "$1" "$ROW_TEST_METRICS/' + '${2##*/}";;\n'
+        "esac\n"
+        f'exec {shlex.quote(awk_path)} "$@"\n',
+        encoding="utf-8",
+    )
+    who = tmp_path / "who"
+    who.write_text(
+        '#!/bin/sh\nif [ "$ROW_TEST_SAMPLE" = missing ]; then exit 1; fi\n',
+        encoding="utf-8",
+    )
+    for tool in (awk, who):
+        tool.chmod(0o700)
+    (tmp_path / "loadavg").write_text("0.00 0.00 0.00 1/10 1\n", encoding="utf-8")
+    (tmp_path / "uptime").write_text("0.00 0.00\n", encoding="utf-8")
+    available_line = "" if sample == "legacy-memory" else "MemAvailable: 0 kB\n"
+    (tmp_path / "meminfo").write_text(
+        "MemTotal: 4194304 kB\nMemFree: 1048576 kB\nBuffers: 524288 kB\nCached: 524288 kB\n"
+        + available_line,
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(  # nosec B603 B607 - local monitoring fixture
+        ["sh", "-c", REMOTE_MONITORING_SCRIPT],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "ROW_TEST_SAMPLE": sample,
+            "ROW_TEST_METRICS": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=5,
+    )
+
+    snapshot = parse_remote_monitoring_output(result.stdout)
+    assert snapshot is not None
+    if sample == "missing":
+        assert snapshot.cpu_percent is None
+        assert snapshot.memory_total_gb is None and snapshot.memory_used_gb is None
+        assert snapshot.load_average is None
+        assert snapshot.uptime_seconds is None
+        assert snapshot.session_count is None
+    else:
+        assert snapshot.cpu_percent == 0
+        assert snapshot.memory_total_gb == 4
+        assert snapshot.memory_used_gb == (2 if sample == "legacy-memory" else 4)
+        assert snapshot.load_average == "0.00"
+        assert snapshot.uptime_seconds == 0
+        assert snapshot.session_count == 0
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("timeout"), reason="requires Linux timeout")
@@ -595,14 +743,16 @@ def test_sftp_listing_keeps_spaces_that_are_part_of_filenames() -> None:
         assert [row.name for row in rows] == names
 
 
-def test_remote_monitoring_parser_uses_users_as_connection_count() -> None:
-    snapshot = parse_remote_monitoring_output("cpu=7 mem_mb=256/1024 disk_mb=512/4096 users=3 processes=91")
+def test_remote_monitoring_parser_keeps_legacy_users_as_login_sessions() -> None:
+    snapshot = parse_remote_monitoring_output("cpu=7 mem_mb=256/1024 disk_mb=512/4096 load=- users=3 processes=91")
 
     assert snapshot is not None
     assert snapshot.cpu_percent == 7
     assert snapshot.memory_label == "0.2 GB / 1.0 GB"
     assert snapshot.disk_label == "0.5 GB / 4.0 GB"
-    assert snapshot.connection_count == 3
+    assert snapshot.connection_count is None
+    assert snapshot.session_count == 3
+    assert snapshot.load_average is None
     assert snapshot.process_count == 91
     assert snapshot.net_up_mbps is None
     assert snapshot.net_down_mbps is None
@@ -616,7 +766,7 @@ def test_remote_monitoring_parser_rejects_banners_and_partial_records() -> None:
 def test_remote_monitoring_parser_handles_ansi_banners_and_wrapped_metrics() -> None:
     snapshot = parse_remote_monitoring_output(
         "\x1b[32mLast login\x1b[0m\n"
-        "cpu=12 mem_mb=1024/2048 disk_mb=2048/4096 users=2\n"
+        "cpu=12 mem_mb=1024/2048 disk_mb=2048/4096 connections=2\n"
         "processes=44 net_up_mbps=0.25 net_down_mbps=0.50\n"
     )
 
@@ -671,7 +821,7 @@ def test_live_connected_session_default_does_not_fabricate_runtime_evidence() ->
     assert payload["monitoring"]["cpu_percent"] is None
     assert payload["monitoring"]["observed"] is False
     assert payload["telemetry_cells"][1]["display_text"] == "Unavailable"
-    assert payload["telemetry_cells"][6]["display_text"] == "Connections: unavailable"
+    assert payload["telemetry_cells"][6]["display_text"] == "TCP sockets: unavailable"
     assert payload["state_source"] == "live"
     assert payload["connection_phase"] == "connecting"
 

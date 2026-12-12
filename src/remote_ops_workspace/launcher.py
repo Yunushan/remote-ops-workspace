@@ -285,6 +285,9 @@ def _build_ssh_family(profile: Profile, protocol: str) -> LaunchPlan:
         cmd.extend(_ssh_connection_option_args(profile.options, file_transfer=True))
         notes.extend(_ssh_smartcard_notes(profile.options))
         cmd.extend(_ssh_proxy_args(profile, notes))
+        # SFTP uses colons for remote paths, so IPv6 literals need brackets.
+        if ":" in host and not host.startswith("["):
+            target = _target(profile, f"[{host}]")
         cmd.append(target)
         return LaunchPlan(protocol, cmd, notes)
 

@@ -140,6 +140,14 @@ def test_preflight_reports_missing_inputs_together_without_running_commands(monk
     assert len(captured.err.splitlines()) == len(required)
 
 
+@pytest.mark.parametrize("invalid", ["http://updates.example.org", "https://localhost", "https://example.org/path"])
+def test_preflight_checks_every_published_origin_before_audit(tagged_checkout, monkeypatch, invalid, capsys):
+    monkeypatch.setenv("RELEASE_PROFESSIONAL_UPDATE_ORIGINS", f"{ORIGINS} {invalid}")
+    monkeypatch.setattr(gate.subprocess, "run", lambda *_args, **_kwargs: pytest.fail("ran a command"))
+    assert gate.main([]) == 2
+    assert "RELEASE_PROFESSIONAL_UPDATE_ORIGINS" in capsys.readouterr().err
+
+
 def test_preflight_refuses_empty_evidence_and_uses_default_assets_directory(tagged_checkout):
     root, values = tagged_checkout
     default = root / "release-assets"

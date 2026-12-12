@@ -98,10 +98,26 @@ def verify_editor_dialogs(
         if (
             dialog.get("title") != "Remote file changed" or dialog.get("decision") != decision
             or dialog.get("default_is_no") is not True
-            or not str(dialog.get("text", "")).startswith(f"{remote_path} changed after it was opened.")
+            or dialog.get("text") != (
+                f"{remote_path} changed after it was opened. Overwrite the reviewed remote version?"
+            )
             or dialog.get("remote_sha256_at_answer") != digests[snapshot]
         ):
             raise ValueError("overwrite review must decline and recheck the captured remote revisions")
+
+
+def matches_editor_upload(output: object, remote_path: str) -> bool:
+    if not isinstance(output, str):
+        return False
+    try:
+        uploads = [shlex.split(line) for line in output.splitlines() if line.startswith("sftp> put ")]
+    except ValueError:
+        return False
+    # The editor clears its output buffer for each transfer and sends one explicit destination.
+    if len(uploads) != 1 or len(uploads[0]) != 4:
+        return False
+    _, _, source, destination = uploads[0]
+    return bool(source.strip()) and not source.startswith("-") and destination == remote_path
 
 
 def verify_editor_capture(
@@ -154,10 +170,7 @@ def verify_editor_capture(
     if (
         diagnostics.get("status") != f"Saved {remote_path} to the remote host"
         or diagnostics.get("errors") != []
-        or not any(
-            line.startswith("sftp> put ") and shlex.split(line)[-1] == remote_path
-            for line in str(diagnostics.get("sftp_output", "")).splitlines()
-        )
+        or not matches_editor_upload(diagnostics.get("sftp_output"), remote_path)
     ):
         raise ValueError("editor diagnostics must show a successful SFTP upload to the captured remote path")
     login = capture.get("ssh_login")

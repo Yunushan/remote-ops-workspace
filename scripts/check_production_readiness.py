@@ -11,6 +11,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.check_moba_professional_deployment_evidence import (  # noqa: E402
+    approved_update_origins,
+)
 
 IDENTITIES = {
     "RELEASE_TAG": (r"v[0-9]+\.[0-9]+\.[0-9]+", "the exact release tag (vX.Y.Z)"),
@@ -42,8 +48,10 @@ def read_inputs(environment: Mapping[str, str]) -> tuple[dict[str, str], list[st
         for key, (pattern, description) in IDENTITIES.items()
         if re.fullmatch(pattern, inputs.get(key, "")) is None
     ]
-    if not inputs.get("RELEASE_PROFESSIONAL_UPDATE_ORIGINS", "").split():
-        errors.append("RELEASE_PROFESSIONAL_UPDATE_ORIGINS must list the approved HTTPS origins")
+    try:
+        approved_update_origins(inputs.get("RELEASE_PROFESSIONAL_UPDATE_ORIGINS", "").split(), published=True)
+    except ValueError as exc:
+        errors.append(f"RELEASE_PROFESSIONAL_UPDATE_ORIGINS: {exc}")
     for key, description in DIRECTORIES.items():
         value = inputs.get(key, "")
         path = ROOT / value

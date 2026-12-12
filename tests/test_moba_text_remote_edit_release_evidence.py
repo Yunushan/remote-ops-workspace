@@ -158,6 +158,7 @@ def test_review_line_rechecks_editor_capture_and_supplied_release_bytes(editor_e
         ("source", "tested release source"),
         ("diff", "diff must match"),
         ("approval", "decline and recheck"),
+        ("prompt", "decline and recheck"),
         ("decline", "match distinct snapshots"),
         ("readback", "independent server readback"),
         ("auth", "authenticated SFTP session"),
@@ -178,6 +179,8 @@ def test_remote_editor_rejects_hashed_but_incomplete_or_inconsistent_capture(edi
             item.dialogs[0]["detail"] = "unrelated diff"
         if case == "approval":
             item.dialogs[3] = item.dialogs[4]
+        if case == "prompt":
+            item.dialogs[2]["text"] = f"{item.bundle['remote_path']} changed after it was opened."
         if case == "decline":
             item.capture["declined_remote_sha256"] = item.capture["changed_during_approval_remote_sha256"]
         if case == "readback":
@@ -193,3 +196,12 @@ def test_remote_editor_rejects_hashed_but_incomplete_or_inconsistent_capture(edi
     result = editor_gate.validate_remote_editor_release_evidence(path)
     assert not result.passed
     assert any(expected in error for error in result.errors)
+
+
+@pytest.mark.parametrize("output", [
+    None, "sftp> get /tmp/file /remote", "sftp> put /remote", "sftp> put '' /remote",
+    "sftp> put -r /remote", "sftp> put /tmp/file extra /remote", "sftp> put '/tmp/file /remote",
+    "sftp> put /tmp/file /other\nsftp> put /tmp/file /remote",
+])
+def test_upload_requires_one_local_source_and_explicit_destination(output):
+    assert not editor_gate.matches_editor_upload(output, "/remote")

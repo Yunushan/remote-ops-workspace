@@ -10,7 +10,7 @@
     "windows-x64": {"platform": "x86_64-pc-windows-msvc", "input": "gui.in", "source_packages": ["pyftpdlib"], "bootstrap": true, "bootstrap_input": "installer-backends.in"},
     "windows-x86": {"platform": "i686-pc-windows-msvc", "input": "core.in"},
     "windows-arm64": {"platform": "aarch64-pc-windows-msvc", "input": "windows-arm64.in", "source_packages": ["cryptography", "pyftpdlib"], "bootstrap": true},
-    "macos-x64": {"platform": "x86_64-apple-darwin", "input": "windows-arm64.in", "source_packages": ["cryptography", "pyftpdlib"], "bootstrap": true},
+    "macos-x64": {"platform": "x86_64-apple-darwin", "input": "macos-x64.in", "source_packages": ["bcrypt", "cryptography", "pyftpdlib"], "bootstrap": true, "bootstrap_input": "macos-x64-bootstrap.in"},
     "macos-arm64": {"platform": "aarch64-apple-darwin", "input": "gui.in", "source_packages": ["pyftpdlib"], "bootstrap": true, "bootstrap_input": "installer-backends.in"},
     "linux-x86_64": {"platform": "x86_64-manylinux_2_39", "input": "secure.in", "source_packages": ["pyftpdlib"], "bootstrap": true, "bootstrap_input": "installer-backends.in"},
     "linux-aarch64": {"platform": "aarch64-manylinux_2_39", "input": "secure.in", "source_packages": ["pyftpdlib"], "bootstrap": true, "bootstrap_input": "installer-backends.in"},

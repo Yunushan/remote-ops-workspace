@@ -405,6 +405,9 @@ def check_workflow(
         if isinstance(row, dict)
     }
     cryptography_version = package_versions.get("cryptography")
+    bcrypt_version = package_versions.get("bcrypt")
+    if not bcrypt_version or workflow.count(f"assert bcrypt.__version__ == '{bcrypt_version}'") != 3:
+        errors.append("release workflow must assert the pinned bcrypt runtime version on Windows, macOS and Linux")
     if not cryptography_version:
         errors.append("release toolchain must pin cryptography for native release checks")
     if cryptography_version:
@@ -432,8 +435,8 @@ def check_workflow(
         "find_spec('bcrypt') is None": "Windows x86 bcrypt absence assertion",
         "find_spec('cryptography') is None": "Windows x86 backend absence assertion",
         "find_spec('truststore') is None": "Windows x86 truststore absence assertion",
-        '--no-build-isolation --only-binary=:all: --no-binary=cryptography,pyftpdlib --requirement "${{ matrix.lock }}"': (
-            "maintained Intel macOS cryptography source build"
+        '--no-build-isolation --only-binary=:all: --no-binary=bcrypt,cryptography,pyftpdlib --requirement "${{ matrix.lock }}"': (
+            "maintained Intel macOS bcrypt and cryptography source build"
         ),
         f'$ExpectedCryptography = "{cryptography_version}"': (
             "Windows maintained cryptography version assertion"
@@ -443,7 +446,6 @@ def check_workflow(
             "Linux maintained cryptography version assertion"
         ),
         "import bcrypt, cryptography": "bcrypt/cryptography runtime import smoke",
-        "assert bcrypt.__version__ == '5.0.0'": "pinned bcrypt runtime version assertion",
         "backend.openssl_version_text()": "cryptography/OpenSSL runtime import smoke",
     }.items():
         if snippet not in workflow:

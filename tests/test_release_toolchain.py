@@ -374,6 +374,18 @@ def test_release_toolchain_checker_requires_pinned_arm64_build_isolation_policy(
     assert any("deterministic Windows ARM64 cryptography source build" in error for error in errors)
 
 
+def test_release_toolchain_checker_requires_bcrypt_build_and_runtime_checks() -> None:
+    checker = _load_release_toolchain_checker()
+    manifest = json.loads(Path("configs/release_toolchain.json").read_text(encoding="utf-8"))
+    workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    stale = workflow.replace("--no-binary=bcrypt,cryptography,", "--no-binary=cryptography,").replace(
+        "assert bcrypt.__version__ ==", "assert 'stale' ==", 1,
+    )
+    errors = checker.check_workflow(manifest, stale)
+    assert any("pinned bcrypt runtime version" in error for error in errors)
+    assert any("Intel macOS bcrypt and cryptography source build" in error for error in errors)
+
+
 def test_release_toolchain_checker_requires_current_cryptography_version_in_workflow() -> None:
     checker = _load_release_toolchain_checker()
     manifest = json.loads(Path("configs/release_toolchain.json").read_text(encoding="utf-8"))

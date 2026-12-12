@@ -15,6 +15,6 @@ bcrypt==5.1.0
 cryptography==51.0.1
 truststore==0.10.5
 pyftpdlib==2.2.0
-pyOpenSSL==26.4.0
+pyOpenSSL==26.5.1
 pyasyncore==1.0.5
 pyasynchat==1.0.5

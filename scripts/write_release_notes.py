@@ -182,8 +182,13 @@ def write_notes(
             "Use a signed release for production deployment."
         )
 
+    preview_support_lines: list[str] = []
     license_lines: list[str] = []
     if channel == "unsigned-preview":
+        preview_support_lines = [
+            "- Debian preview packages omit the bundled Xvfb runtime, offline MobApt cache, "
+            "and the separate embedded server bundle."
+        ]
         sources = preview_source_archives(source_root, tag=tag)
         pyqt_source = sources["pyqt6_source"]
         qt_source = sources["qt_source"]
@@ -210,6 +215,7 @@ def write_notes(
         "## Support boundaries",
         "",
         "- Native macOS DMG and PKG packages require macOS 14.4 or later.",
+        *preview_support_lines,
         (
             "- The signed promotion registry proves accepted native-host evidence for all "
             "required Linux i386, Linux armhf, and Windows XP x86/x64 targets."

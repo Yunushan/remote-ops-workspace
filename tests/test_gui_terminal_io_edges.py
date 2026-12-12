@@ -664,6 +664,10 @@ def test_terminal_backend_fallback_and_literal_message_box_edges(
     )
     assert isinstance(linux_process, QtLinuxPtyProcess)
     assert warning == ""
+    monitor = gui_processes._background_process(window, interactive_auth=True)
+    assert isinstance(monitor, QtLinuxPtyProcess)
+    assert monitor.parent() is window
+    monitor.deleteLater()
     linux_pipe, warning = backend(
         window, TerminalPanePlan("linux helper", ["python", "-V"], "test"), None,
     )

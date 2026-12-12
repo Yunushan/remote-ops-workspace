@@ -15,6 +15,7 @@ from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Literal
 from unicodedata import category, east_asian_width
 
@@ -584,29 +585,20 @@ class AnsiTerminalTranscript:
             position = offsets[row_start_index]
         fragments: list[AnsiTerminalFragment] = []
         fragment_start = lower
-        fragment_text: list[str] = []
+        parts: list[str] = []
         fragment_style: AnsiTextStyle | None = None
 
-        def append_character(char: str, style: AnsiTextStyle) -> None:
+        def append_span(text: str, span_start: int, style: AnsiTextStyle) -> None:
             nonlocal fragment_start, fragment_style
-            char_position = position
-            if char_position < lower or char_position >= upper:
-                return
-            if fragment_style != style:
-                if fragment_text:
-                    text = "".join(fragment_text)
+            if style != fragment_style:
+                if fragment_style is not None:
                     fragments.append(
-                        AnsiTerminalFragment(
-                            start=fragment_start,
-                            end=fragment_start + len(text),
-                            text=text,
-                            style=fragment_style or ANSI_DEFAULT_STYLE,
-                        )
+                        AnsiTerminalFragment(fragment_start, span_start, "".join(parts), fragment_style)
                     )
-                    fragment_text.clear()
-                fragment_start = char_position
+                    parts.clear()
+                fragment_start = span_start
                 fragment_style = style
-            fragment_text.append(char)
+            parts.append(text)
 
         for row_index in range(row_start_index, len(rows)):
             row, styles = rows[row_index]
@@ -614,33 +606,29 @@ class AnsiTerminalTranscript:
             visible_start = max(0, lower - row_start)
             visible_end = min(len(row), upper - row_start)
             if visible_start < visible_end:
-                position += visible_start
-                for char, style in zip(
-                    row[visible_start:visible_end],
-                    styles[visible_start:visible_end],
-                    strict=True,
-                ):
-                    append_character(char, style)
-                    position += 1
-                position = row_start + len(row)
-            else:
-                position += len(row)
+                visible_styles = styles[visible_start:visible_end]
+                first_style = visible_styles[0]
+                if first_style == visible_styles[-1] and visible_styles.count(first_style) == len(visible_styles):
+                    append_span(row[visible_start:visible_end], row_start + visible_start, first_style)
+                else:
+                    run_start = visible_start
+                    for style, run in groupby(visible_styles):
+                        run_end = run_start + len(list(run))
+                        append_span(row[run_start:run_end], row_start + run_start, style)
+                        run_start = run_end
+            position += len(row)
             if row_index < len(rows) - 1:
-                separator = "\n" if self._alternate_screen else self._row_separator(row_index, len(rows))
-                append_character(separator, ANSI_DEFAULT_STYLE)
+                if lower <= position < upper:
+                    separator = "\n" if self._alternate_screen else self._row_separator(row_index, len(rows))
+                    append_span(separator, position, ANSI_DEFAULT_STYLE)
                 position += 1
             if position >= upper:
                 break
 
-        if fragment_text:
-            text = "".join(fragment_text)
+        if fragment_style is not None:
+            text = "".join(parts)
             fragments.append(
-                AnsiTerminalFragment(
-                    start=fragment_start,
-                    end=fragment_start + len(text),
-                    text=text,
-                    style=fragment_style or ANSI_DEFAULT_STYLE,
-                )
+                AnsiTerminalFragment(fragment_start, fragment_start + len(text), text, fragment_style)
             )
         return tuple(fragments)
 

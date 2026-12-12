@@ -71,7 +71,10 @@ case "$UNAME_ARCH" in
     ;;
 esac
 
-OUT_DIR="$ROOT/$DIST"
+case "$DIST" in
+  /*) OUT_DIR="$DIST" ;;
+  *) OUT_DIR="$ROOT/$DIST" ;;
+esac
 BUILD_DIR="$ROOT/build/native/linux"
 PY_DIST="$BUILD_DIR/pyinstaller-dist"
 PY_WORK="$BUILD_DIR/pyinstaller-work"
@@ -421,8 +424,12 @@ requested_arch = sys.argv[11]
 host_arch = sys.argv[12]
 minimum_glibc = sys.argv[13]
 
-def repo_path(path: Path) -> str:
-    return path.resolve().relative_to(root.resolve()).as_posix()
+def display_path(path: Path) -> str:
+    resolved = path.resolve()
+    checkout = root.resolve()
+    if resolved.is_relative_to(checkout):
+        return resolved.relative_to(checkout).as_posix()
+    return resolved.as_posix()
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -508,5 +515,5 @@ manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
 checksums = out_dir / f"remote-ops-workspace-v{version}-linux-{appimage_arch}-native-SHA256SUMS.txt"
 write_checksums([deb, rpm, appimage, tarball, manifest_path], checksums)
 for path in (deb, rpm, appimage, tarball, manifest_path, checksums):
-    print(f"created {repo_path(path)}")
+    print(f"created {display_path(path)}")
 PY

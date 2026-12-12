@@ -710,9 +710,10 @@ def build_terminal_macro_replay_injection(
     recording: MobaMacroRecording,
     *,
     pane_id: str,
+    skip_pauses: bool = False,
 ) -> MobaMacroTerminalReplayInjection:
     _require_recording_events(recording)
-    steps = _live_replay_steps(recording)
+    steps = _live_replay_steps(recording, skip_pauses=skip_pauses)
     payloads = [step.text + ("\n" if step.enter else "") for step in steps]
     return MobaMacroTerminalReplayInjection(
         schema=MOBA_MACRO_TERMINAL_REPLAY_SCHEMA,
@@ -720,13 +721,14 @@ def build_terminal_macro_replay_injection(
         pane_id=safe.option_value(pane_id, "terminal pane id"),
         event_count=len(recording.events),
         input_sha256=_sha256_text(recording.input_text),
-        total_delay_ms=_total_delay_ms(recording),
+        total_delay_ms=steps[-1].scheduled_after_ms,
         steps=steps,
         injected_payloads=payloads,
         cancel_supported=True,
         notes=[
             "MobaXterm-style live macro replay injects recorded terminal input into the connected pane.",
-            "Each payload is scheduled using the recorded per-event delay metadata.",
+            "Recorded pauses are skipped."
+            if skip_pauses else "Each payload is scheduled using the recorded per-event delay metadata.",
         ],
     )
 
@@ -1095,17 +1097,20 @@ def _require_recording_events(recording: MobaMacroRecording) -> None:
             raise ValueError("macro event delay must not be negative")
 
 
-def _live_replay_steps(recording: MobaMacroRecording) -> list[MobaMacroLiveReplayStep]:
+def _live_replay_steps(
+    recording: MobaMacroRecording, *, skip_pauses: bool = False,
+) -> list[MobaMacroLiveReplayStep]:
     elapsed = 0
     steps: list[MobaMacroLiveReplayStep] = []
     for event in recording.events:
-        elapsed += event.delay_ms
+        delay = 0 if skip_pauses else event.delay_ms
+        elapsed += delay
         steps.append(
             MobaMacroLiveReplayStep(
                 index=event.index,
                 text=event.text,
                 enter=event.enter,
-                delay_ms=event.delay_ms,
+                delay_ms=delay,
                 scheduled_after_ms=elapsed,
             )
         )

@@ -418,6 +418,63 @@ def test_waits_for_missing_then_queued_exact_sha_run_until_success() -> None:
     assert sleeps == [5, 5]
 
 
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+def test_wait_accepts_successful_retry_of_an_observed_pending_run(conclusion) -> None:
+    retrying = _runs(status="queued", conclusion=None)
+    successful = _runs()
+    for response in (retrying, successful):
+        response["workflow_runs"][0]["run_attempt"] = 2
+    responses = iter([
+        _runs(status="in_progress", conclusion=None),
+        _runs(conclusion=conclusion),
+        retrying,
+        successful,
+    ])
+    sleeps: list[float] = []
+
+    run = evidence.wait_for_successful_exact_push_run(
+        lambda: next(responses),
+        repository="example/project",
+        sha=SHA,
+        branch="main",
+        wait_seconds=900,
+        poll_interval_seconds=15,
+        sleep_fn=sleeps.append,
+        monotonic_fn=lambda: sum(sleeps),
+    )
+
+    assert run["run_attempt"] == 2
+    assert sleeps == [15, 15, 15]
+
+
+@pytest.mark.parametrize(("initially_pending", "budget", "expected_wait"), [
+    (False, 900, 0),
+    (True, 900, 315),
+    (True, 17, 17),
+])
+def test_wait_fails_if_failed_ci_is_never_retried(initially_pending, budget, expected_wait) -> None:
+    sleeps: list[float] = []
+
+    def fetch():
+        if initially_pending and not sleeps:
+            return _runs(status="in_progress", conclusion=None)
+        return _runs(conclusion="failure")
+
+    with pytest.raises(RuntimeError, match="conclusion must be success"):
+        evidence.wait_for_successful_exact_push_run(
+            fetch,
+            repository="example/project",
+            sha=SHA,
+            branch="main",
+            wait_seconds=budget,
+            poll_interval_seconds=15,
+            sleep_fn=sleeps.append,
+            monotonic_fn=lambda: sum(sleeps),
+        )
+
+    assert sum(sleeps) == expected_wait
+
+
 def test_wait_for_exact_sha_run_is_bounded_and_fail_closed() -> None:
     clock = [0.0]
 

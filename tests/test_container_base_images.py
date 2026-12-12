@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +10,13 @@ def test_container_base_images_cover_checked_in_dockerfile() -> None:
     checker = _load_checker()
 
     assert checker.check_container_base_images() == []
+
+
+def test_debian_evidence_images_use_a_stable_digest_pinned_python() -> None:
+    for name in ("debian-parity", "debian-server"):
+        path = Path(f"docker/Dockerfile.{name}-evidence")
+        image = _load_checker().FROM_RE.findall(path.read_text(encoding="utf-8"))[0]
+        assert re.fullmatch(r"docker\.io/library/python:3\.\d+\.\d+-slim-trixie@sha256:[0-9a-f]{64}", image), path
 
 
 def test_container_base_images_reject_mutable_tags() -> None:

@@ -39,6 +39,43 @@ def test_native_hardening_rejects_unverified_path_appimagetool() -> None:
     assert "make_linux_native.sh must not execute an unverified PATH appimagetool" in errors
 
 
+@pytest.mark.parametrize("absolute", [False, True])
+def test_linux_native_build_resolves_artifact_directory(tmp_path: Path, absolute: bool) -> None:
+    if sys.platform != "linux" or not all(shutil.which(tool) for tool in ("bash", "file")):
+        pytest.skip("Linux native packaging tools are unavailable")
+
+    checkout = tmp_path / "checkout"
+    scripts = checkout / "scripts"
+    scripts.mkdir(parents=True)
+    script = scripts / "make_linux_native.sh"
+    shutil.copyfile(Path("scripts/make_linux_native.sh"), script)
+    python = tmp_path / "python-stub"
+    python.write_text(
+        '#!/bin/sh\ncase "$1" in\n'
+        "-) echo 1.2.3 ;;\n"
+        "-c) echo 1704067200 ;;\n"
+        "-m) echo 'Reached PyInstaller' >&2; exit 97 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    python.chmod(0o755)
+    dist = (tmp_path if absolute else checkout) / "release output"
+    result = subprocess.run(
+        ["bash", str(script)],
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], "PYTHON_BIN": str(python),
+             "DIST": str(dist if absolute else dist.relative_to(checkout))},
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+
+    assert result.returncode == 97, result.stderr
+    assert result.stderr.strip() == "Reached PyInstaller"
+    assert dist.is_dir()
+
+
 def test_native_pyinstaller_entrypoints_use_launchers() -> None:
     checker = _load_checker()
 

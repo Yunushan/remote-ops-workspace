@@ -1144,7 +1144,7 @@ def create_connected_terminal_class(services: ConnectedGuiServices) -> type[Conn
             """Fit live values into the fixed footer without losing their full tooltip."""
 
             display_text = str(cell.display_text)
-            if display_text in {"Unavailable", "Connections: unavailable"}:
+            if display_text in {"Unavailable", "TCP sockets: unavailable"}:
                 display_text = "N/A"
             return label.fontMetrics().elidedText(
                 display_text,

@@ -32,13 +32,23 @@ def restore_document_format(baseline: str, qt_text: str) -> str:
     """Restore the original signature and paragraph endings hidden by QTextDocument."""
     signature = "\ufeff" if baseline.startswith("\ufeff") else ""
     text = baseline[len(signature):]
+    crlf_count = text.count("\r\n")
+    ending_counts = {
+        "\r\n": crlf_count,
+        "\r": text.count("\r") - crlf_count,
+        "\n": text.count("\n") - crlf_count,
+        "\u2029": text.count("\u2029"),
+    }
+    used_endings = [ending for ending, count in ending_counts.items() if count]
+    if len(used_endings) <= 1:
+        ending = used_endings[0] if used_endings else "\n"
+        return signature + qt_text.replace("\u2029", ending)
+
     parts = re.split(r"(\r\n|[\r\n\u2029])", text)
     lines, endings = parts[::2], parts[1::2]
     if qt_text == "\u2029".join(lines):
         return baseline
-    first_ending = endings[0] if endings else "\n"
-    if len(set(endings)) <= 1:
-        return signature + qt_text.replace("\u2029", first_ending)
+    first_ending = endings[0]
 
     # Keep matching lines' separators in mixed-format files. Replacement
     # lines inherit the replaced separators; new lines use the first style.

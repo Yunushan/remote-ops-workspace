@@ -197,12 +197,11 @@ def _hex_color(value: str, label: str) -> str:
     return color.lower()
 
 
+_UNSUPPORTED_TERMINAL_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
 def _terminal_text(value: str) -> str:
     text = str(value)
-    for char in text:
-        codepoint = ord(char)
-        if codepoint < 32 and char not in {"\n", "\r", "\t"}:
-            raise ValueError("terminal text contains unsupported control characters")
-        if codepoint == 127:
-            raise ValueError("terminal text contains unsupported control characters")
+    if _UNSUPPORTED_TERMINAL_CONTROL.search(text):
+        raise ValueError("terminal text contains unsupported control characters")
     return text

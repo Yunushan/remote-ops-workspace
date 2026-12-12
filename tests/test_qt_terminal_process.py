@@ -67,6 +67,7 @@ class _LifecycleSession:
         self.started = False
         self.shutdown_calls = 0
         self.close_calls: list[tuple[bool, float]] = []
+        self.close_recorded = threading.Event()
         self.kill_calls = 0
         self.writes: list[bytes] = []
         self.close_input_calls = 0
@@ -109,6 +110,12 @@ class _LifecycleSession:
 
     def close(self, *, terminate: bool, timeout: float) -> None:
         self.close_calls.append((terminate, timeout))
+        self.close_recorded.set()
+
+    def assert_closed_once(self, *, terminate: bool) -> None:
+        # The worker can record close after Qt has already emitted finished.
+        assert self.close_recorded.wait(timeout=5), "session close was never recorded"
+        assert self.close_calls == [(terminate, 0.5)]
 
 
 def _arm_lifecycle_session(process, session: _LifecycleSession) -> None:
@@ -149,7 +156,7 @@ def test_stalled_output_eof_transitions_once_and_forces_bounded_cleanup(qt_app) 
 
     assert errors == [qt_core.QProcess.ProcessError.ReadError]
     assert finished == [(0, qt_core.QProcess.ExitStatus.CrashExit)]
-    assert session.close_calls == [(False, 0.5)]
+    session.assert_closed_once(terminate=False)
     assert process.state() == qt_core.QProcess.ProcessState.NotRunning
     assert process._session is None
 
@@ -170,7 +177,7 @@ def test_final_output_is_preserved_when_transport_is_paused(qt_app) -> None:
 
     assert process.readAllStandardOutput() == b"retained terminal tail\r\n"
     assert finished == [(0, qt_core.QProcess.ExitStatus.NormalExit)]
-    assert session.close_calls == [(False, 0.5)]
+    session.assert_closed_once(terminate=False)
     assert process.state() == qt_core.QProcess.ProcessState.NotRunning
     assert process._session is None
 
@@ -194,7 +201,7 @@ def test_shutdown_failure_completes_once_and_allows_a_fresh_start(
 
     assert errors == [qt_core.QProcess.ProcessError.UnknownError]
     assert finished == [(0, qt_core.QProcess.ExitStatus.CrashExit)]
-    assert failed.close_calls == [(False, 0.5)]
+    failed.assert_closed_once(terminate=False)
     assert process.state() == qt_core.QProcess.ProcessState.NotRunning
 
     replacement = _LifecycleSession(poll_result=None)
@@ -332,7 +339,7 @@ def test_abrupt_poll_failure_transitions_once_and_releases_session(qt_app) -> No
 
     assert errors == [qt_core.QProcess.ProcessError.UnknownError]
     assert finished == [(-1, qt_core.QProcess.ExitStatus.CrashExit)]
-    assert session.close_calls == [(True, 0.5)]
+    session.assert_closed_once(terminate=True)
     assert process.state() == qt_core.QProcess.ProcessState.NotRunning
     assert process._session is None
 
@@ -356,7 +363,7 @@ def test_kill_has_a_bounded_fallback_when_exit_poll_stalls(qt_app) -> None:
     assert process._session is None
     assert errors == [qt_core.QProcess.ProcessError.Crashed]
     assert finished == [(-1, qt_core.QProcess.ExitStatus.CrashExit)]
-    assert session.close_calls == [(True, 0.5)]
+    session.assert_closed_once(terminate=True)
 
 
 def test_transient_resize_failure_does_not_fail_live_terminal(qt_app) -> None:

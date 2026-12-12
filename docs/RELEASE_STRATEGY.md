@@ -30,6 +30,10 @@ Release integrity rules:
   GUI packages use GPLv3 for the combined GUI distribution, retain the project's
   0BSD source license, and include Qt LGPLv3 notices, source links, and relinking
   instructions.
+- If the release preflight sees its exact main-branch CI run fail or get
+  cancelled while waiting, retry the failed CI jobs within five minutes to keep
+  that release run going, subject to the remaining preflight timeout. Packaging
+  starts only after the successful attempt supplies all required CI evidence.
 - Source/install bundles and the Python wheel/sdist backend receive deterministic
   archive metadata through `SOURCE_DATE_EPOCH` or a fixed default.
 - Python release build dependencies are constrained by `requirements-release.txt`
@@ -732,6 +736,28 @@ For an exact version tag and the full standard download set, use
 `.github/workflows/versioned-unsigned-release.yml` after the tag is on `main`.
 Its prerelease title and notes explicitly disclose unavailable signing and
 missing accepted evidence. The two preview lanes remain distinct.
+
+### Dispatch and recover an exact-tag preview
+
+1. Confirm the tag resolves to the intended version commit on `main`.
+   In GitHub Actions, open the `ci` push run for that full SHA and wait for
+   it to finish. Use the exact-SHA evidence check in
+   [Verifying](VERIFYING.md) to confirm that the latest attempt includes all
+   required passing jobs and steps.
+2. Dispatch `versioned-unsigned-release.yml` from that version tag. If a
+   required CI job was cancelled by the runner, inspect the job logs and
+   rerun failed jobs on the original `ci` run. If a test or build exposed a
+   source defect, fix it on `main` and prepare a new version tag for the fix.
+3. If release preflight already failed on CI evidence, wait for the exact-SHA
+   verifier to pass, then confirm the tag has no draft or published release.
+   Start a fresh release dispatch from the same tag. GitHub's **Re-run jobs**
+   button for the release workflow creates a second attempt, which the
+   exact-tag workflow rejects. If a draft exists, inspect its numeric release
+   ID and the failed publication job before choosing a recovery path.
+4. Use the successful publication run to verify the asset inventory and
+   checksums on the published prerelease. If the immutable release already
+   exists, use its verified assets. Publishing changed source requires a new
+   version.
 
 ## Phase 4: Linux native packages
 

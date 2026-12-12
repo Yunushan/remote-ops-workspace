@@ -18,8 +18,8 @@
     },
     {
       "path": "src/remote_ops_workspace/assets/workspace.qss",
-      "sha256": "788ebc83e9c39ce3a3f389711d7573a66e9ad8b9bd20ac16221e097c4f845831",
-      "size": 34230
+      "sha256": "357171fee60b1201cd286c0d9598ee67a6d31c59e50d13ab96761a1946165acb",
+      "size": 34090
     },
     {
       "path": "src/remote_ops_workspace/audit.py",
@@ -88,8 +88,8 @@
     },
     {
       "path": "src/remote_ops_workspace/embedded_ftp.py",
-      "sha256": "becd869c1e986f3be73f236a40d7e06204a6f3a67f51a40ae7760810ddd30f8e",
-      "size": 4265
+      "sha256": "22fa7213418df516c1a1f6ebcbe8eb357e027cc2e2368d778068fb0cea7d1f0d",
+      "size": 4351
     },
     {
       "path": "src/remote_ops_workspace/enterprise_policy.py",
@@ -118,17 +118,17 @@
     },
     {
       "path": "src/remote_ops_workspace/gui.py",
-      "sha256": "a0a5c9a555184c2751426981d6fe0f4fc182e878570348fa7cb13b14dfbd0033",
-      "size": 51161
+      "sha256": "79802bcbc6d216f778c333eb6ee0ca075036b98fa7680334fa9a25bc687eae2a",
+      "size": 51432
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",
-      "sha256": "f24762c4dcbe6148d4ceb36c7c05b8ffd9d9ce6566de8632c9327747b7bb6225",
-      "size": 158388
+      "sha256": "c6d8a5257c54212b672190e9c8fb24ce59829e26bd6adf843c6172c2307c7ed8",
+      "size": 158242
     },
     {
       "path": "src/remote_ops_workspace/gui_connected_terminal.py",
-      "sha256": "443407dc7bbe1de8beec8415f824bd94c8e1dc07d76ced316ba9c4e1a2cd3a27",
+      "sha256": "88d7c7aa1cc86d51b4ec9994a9947940ebe534c533a9f4d825b6f6ba4545ba6f",
       "size": 59315
     },
     {
@@ -233,8 +233,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_processes.py",
-      "sha256": "5204fbf6ef4c88863b69a149cd596c4df935fe4dc041c6c4200ec20266b50adc",
-      "size": 3915
+      "sha256": "f6437911a6b31815b8727072410831d9c4facc6f864b4f34ba32f80047e5ca1d",
+      "size": 3912
     },
     {
       "path": "src/remote_ops_workspace/gui_product_workspace.py",
@@ -293,8 +293,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_sftp_editor.py",
-      "sha256": "28077b1f014f2878e210a2a5532fbfb49db79ccf748c54e821cb9326f68e2822",
-      "size": 41528
+      "sha256": "9cb1a6e6129ad14e18eb5bea624b0ab7f2f9677f9433576ffe5ce938a8f3abc0",
+      "size": 41966
     },
     {
       "path": "src/remote_ops_workspace/gui_sidebar.py",
@@ -318,8 +318,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal.py",
-      "sha256": "210354495b0b85c016e3700b10e8ff07def1c9c92b706520e3b7a83d368bd37f",
-      "size": 141695
+      "sha256": "bad81f01c8ec7f15e6078a6d2033885e626402dd0895cca59cc94d56038fa5d1",
+      "size": 146848
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal_grid.py",
@@ -338,13 +338,13 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_toolbars.py",
-      "sha256": "dea9308bbdb7217a752d30cf2993fa88e866456eb28df49222f972f4adee6cf2",
-      "size": 59010
+      "sha256": "6d3a95d59ba4ca6f81f9e041899e14c0f4807dcccfe3586a8c69f725b9da1ca2",
+      "size": 59611
     },
     {
       "path": "src/remote_ops_workspace/gui_values.py",
-      "sha256": "f1756ec92525a2a603c5e61599fb3e0caac9df50002380d517f10842e814eefc",
-      "size": 1978
+      "sha256": "71c24b5d32d0abe61b8531ac4725236691a409dcdb2f88559ed4241981f8d75a",
+      "size": 2313
     },
     {
       "path": "src/remote_ops_workspace/gui_window_chrome.py",
@@ -353,8 +353,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_workspace.py",
-      "sha256": "820a37b68432b982bc138145d742f87fc10f3779a14bfe02e05a04744eb9bc5a",
-      "size": 16127
+      "sha256": "9a4b562194754f7f397dbeafcf7c655df28b253e08a7cb6169bc56ad5fa1358e",
+      "size": 16121
     },
     {
       "path": "src/remote_ops_workspace/gui_workspace_tabs.py",
@@ -368,8 +368,8 @@
     },
     {
       "path": "src/remote_ops_workspace/launcher.py",
-      "sha256": "6148d2536bc8b56b5bd0d6024ef75d2fa3afbec1351e718df1c86bdbe1f17f90",
-      "size": 46724
+      "sha256": "d2dea1e0c41a62179610b5e3279148bb6b9ba5cc9a8103b4a6dc3bdce9af3708",
+      "size": 46905
     },
     {
       "path": "src/remote_ops_workspace/layouts.py",
@@ -388,8 +388,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_connected.py",
-      "sha256": "8402ebe26390dc9eb2ed8c6e3df304c16684ed82ec0ae2a2951e0757bbfb2235",
-      "size": 72287
+      "sha256": "809c4750e0bddb8e0f64f07321497a2e81236eddb55d9dace20466107e080ca4",
+      "size": 73206
     },
     {
       "path": "src/remote_ops_workspace/moba_customizer.py",
@@ -398,8 +398,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_macros.py",
-      "sha256": "719b9714f073c43e4035137a88ead98991ab0473954a16ba2654c9391bc13be3",
-      "size": 45286
+      "sha256": "cd5e3343edc199d3b97c519711dbb82a9de5681399ea207d1a0697dc31a3e362",
+      "size": 45479
     },
     {
       "path": "src/remote_ops_workspace/moba_mobapt.py",
@@ -413,8 +413,8 @@
     },
     {
       "path": "src/remote_ops_workspace/moba_servers.py",
-      "sha256": "5a0c0b0582c9585f5a697a412346a0bbcd3dcafbce6352bfe444391c28abe33e",
-      "size": 80977
+      "sha256": "715f9c82ac0d3adfabd874d89f8b67c0ecf0afefcfcccfe361c93a1a7992e173",
+      "size": 83053
     },
     {
       "path": "src/remote_ops_workspace/moba_smartcards.py",
@@ -473,8 +473,8 @@
     },
     {
       "path": "src/remote_ops_workspace/profile_importers.py",
-      "sha256": "bac6bdb2a66c8e8c8664cee0976ea758964aae5152f20f505584335720ebcb5d",
-      "size": 25844
+      "sha256": "cfef8205c0a4af316b03a17a00ae2a24c0fde6ea25e21ab7fd1704e16be92af7",
+      "size": 25876
     },
     {
       "path": "src/remote_ops_workspace/profile_sharing.py",
@@ -543,13 +543,13 @@
     },
     {
       "path": "src/remote_ops_workspace/terminal_emulation.py",
-      "sha256": "904f835a7916c269350f7e4d2c866f94ea4925950fad98fb5d59e8e4889e9583",
-      "size": 74265
+      "sha256": "1f4cf291402c673a6d6acfaa2f0a908b0c325d99023789b17287d97624026329",
+      "size": 74118
     },
     {
       "path": "src/remote_ops_workspace/terminal_highlighting.py",
-      "sha256": "d6bf2019865e46cb3eed041df91f512d033c2e04f0d5f4583fe3a0474c93ce61",
-      "size": 7167
+      "sha256": "07c6257ba5b160de635c0a010578f59a55002f7e6d55a33496c5b7ea761666cc",
+      "size": 7067
     },
     {
       "path": "src/remote_ops_workspace/terminal_output.py",

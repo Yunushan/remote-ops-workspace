@@ -2086,6 +2086,7 @@ def _write_source_install_bundle(
     required_files = (
         (
             "app.js",
+            "enterprise-policy.json",
             "index.html",
             "manifest.json",
             "styles.css",

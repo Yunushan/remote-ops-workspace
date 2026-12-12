@@ -886,18 +886,23 @@ class SftpTextEditor(QFrame):
             current_digest = self.text_editor_file_sha256(probe)
         finally:
             self.clear_text_editor_probe_file()
-        if current_digest not in (self.text_editor_original_remote_sha256, self.text_editor_approved_remote_sha256):
+        if current_digest != self.text_editor_approved_remote_sha256:
+            remote_changed = current_digest != self.text_editor_original_remote_sha256
+            title = "Remote file changed" if remote_changed else "Upload edited file"
+            message = (
+                f"{self.text_editor_remote_path} changed after it was opened. "
+                "Overwrite the reviewed remote version?"
+                if remote_changed
+                else f"Upload the edits to {self.text_editor_remote_path}?"
+            )
             generation = self.text_editor_generation
             self.text_editor_review_in_progress = True
             try:
                 choice = self._connected_services.literal_message_box(
                     self,
-                    QMessageBox.Icon.Warning,
-                    "Remote file changed",
-                    (
-                        f"{self.text_editor_remote_path} changed after it was opened. "
-                        "Overwrite the reviewed remote version?"
-                    ),
+                    QMessageBox.Icon.Warning if remote_changed else QMessageBox.Icon.Question,
+                    title,
+                    message,
                     buttons=(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No),
                     default_button=QMessageBox.StandardButton.No,
                 )
@@ -907,12 +912,15 @@ class SftpTextEditor(QFrame):
                 return
             if choice != QMessageBox.StandardButton.Yes:
                 self.set_text_editor_runtime_state(
-                    status="conflict",
+                    status="conflict" if remote_changed else "modified",
                     dirty=True,
                     content_loaded=True,
                     operation="idle",
                 )
-                self.show_sftp_status("Text editor save cancelled after remote conflict")
+                self.show_sftp_status(
+                    "Text editor save cancelled after remote conflict"
+                    if remote_changed else "Text editor upload cancelled; edits were kept"
+                )
                 return
             profile = self.profile_for_sftp_action()
             if profile is None:

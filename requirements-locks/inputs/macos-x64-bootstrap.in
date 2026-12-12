@@ -1,0 +1,2 @@
+-r build-backends.in
+setuptools-rust==1.13.0

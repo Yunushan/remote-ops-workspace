@@ -171,17 +171,17 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Hashed ARM64 build bootstrap installation failed" }
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-cache-dir --no-build-isolation --only-binary=:all: --no-binary=cryptography,pyftpdlib --requirement "${{ matrix.lock }}"
             if ($LASTEXITCODE -ne 0) { throw "Hashed ARM64 runtime installation failed" }
-            $ExpectedCryptography = "50.0.2"
+            $ExpectedCryptography = "51.0.1"
             $ExpectedOpenSsl = "OpenSSL 3.6.3"
           } else {
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --requirement "${{ matrix.bootstrap_lock }}"
             if ($LASTEXITCODE -ne 0) { throw "Hashed Windows build bootstrap installation failed" }
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-build-isolation --only-binary=:all: --no-binary=pyftpdlib --requirement "${{ matrix.lock }}"
             if ($LASTEXITCODE -ne 0) { throw "Hashed Windows runtime installation failed" }
-            $ExpectedCryptography = "50.0.2"
+            $ExpectedCryptography = "51.0.1"
           }
           if ($ExpectedCryptography) {
-            python -c "import bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; actual_openssl = backend.openssl_version_text(); assert bcrypt.__version__ == '5.0.0'; assert cryptography.__version__ == '$ExpectedCryptography'; assert not '$ExpectedOpenSsl' or actual_openssl.startswith('$ExpectedOpenSsl'), actual_openssl; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={actual_openssl}')"
+            python -c "import bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; actual_openssl = backend.openssl_version_text(); assert bcrypt.__version__ == '5.1.0'; assert cryptography.__version__ == '$ExpectedCryptography'; assert not '$ExpectedOpenSsl' or actual_openssl.startswith('$ExpectedOpenSsl'), actual_openssl; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={actual_openssl}')"
           } else {
             Write-Host "Windows x86 security backends intentionally unavailable and fail-closed"
           }
@@ -371,16 +371,16 @@ jobs:
         run: |
           if [[ "${{ matrix.arch }}" == "x64" ]]; then
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --requirement "${{ matrix.bootstrap_lock }}"
-            python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-cache-dir --no-build-isolation --only-binary=:all: --no-binary=cryptography,pyftpdlib --requirement "${{ matrix.lock }}"
-            expected_cryptography="50.0.2"
+            python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-cache-dir --no-build-isolation --only-binary=:all: --no-binary=bcrypt,cryptography,pyftpdlib --requirement "${{ matrix.lock }}"
+            expected_cryptography="51.0.1"
           else
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --requirement "${{ matrix.bootstrap_lock }}"
             python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-build-isolation --only-binary=:all: --no-binary=pyftpdlib --requirement "${{ matrix.lock }}"
-            expected_cryptography="50.0.2"
+            expected_cryptography="51.0.1"
           fi
           python -m pip --isolated install --index-url https://pypi.org/simple --no-deps --no-build-isolation ".[desktop,security,package,servers]"
           python -m pip check
-          EXPECTED_CRYPTOGRAPHY="$expected_cryptography" python -c "import os, bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; assert bcrypt.__version__ == '5.0.0'; assert cryptography.__version__ == os.environ['EXPECTED_CRYPTOGRAPHY']; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={backend.openssl_version_text()}')"
+          EXPECTED_CRYPTOGRAPHY="$expected_cryptography" python -c "import os, bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; assert bcrypt.__version__ == '5.1.0'; assert cryptography.__version__ == os.environ['EXPECTED_CRYPTOGRAPHY']; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={backend.openssl_version_text()}')"
       - name: Verify candidate runtime against its dependency lock
         shell: bash
         env:
@@ -508,7 +508,7 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --no-build-isolation --only-binary=:all: --no-binary=pyftpdlib --requirement "${{ matrix.lock }}"
           python -m pip --isolated install --index-url https://pypi.org/simple --no-deps --no-build-isolation ".[security,package,servers]"
           python -m pip check
-          python -c "import bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; assert bcrypt.__version__ == '5.0.0'; assert cryptography.__version__ == '50.0.2'; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={backend.openssl_version_text()}')"
+          python -c "import bcrypt, cryptography; from cryptography.hazmat.backends.openssl.backend import backend; assert bcrypt.__version__ == '5.1.0'; assert cryptography.__version__ == '51.0.1'; print(f'bcrypt={bcrypt.__version__} cryptography={cryptography.__version__} openssl={backend.openssl_version_text()}')"
       - name: Verify candidate runtime against its dependency lock
         shell: bash
         env:

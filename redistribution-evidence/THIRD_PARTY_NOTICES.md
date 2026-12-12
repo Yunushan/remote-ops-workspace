@@ -18,8 +18,8 @@ The native packages use different subsets of these runtime components.
 | PyQt6 | 6.12.1 | GPL-3.0-only |
 | Qt | 6.12.1 | LGPL-3.0-only for the Qt libraries used by this GUI |
 | PyQt6-sip | 13.13.1 | BSD-2-Clause |
-| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause |
-| bcrypt | 5.0.0 | Apache-2.0 |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| bcrypt | 5.1.0 | Apache-2.0 |
 | truststore | 0.10.5 | MIT |
 | PyInstaller | 6.22.3 | GPL-2.0-or-later with the PyInstaller bootloader exception |
 

@@ -25,6 +25,17 @@ def test_complete_modern_locks_are_consumed_without_mutable_resolution() -> None
     assert _checker().check_locks() == []
 
 
+@pytest.mark.parametrize("workflow_name", ["release.yml", "versioned-unsigned-release.yml"])
+def test_intel_macos_bcrypt_build_uses_locked_backend_and_source(workflow_name: str) -> None:
+    checker = _checker()
+    bootstrap = Path("requirements-locks/macos-x64-bootstrap.txt").read_text(encoding="utf-8")
+    assert "setuptools-rust==" in bootstrap
+    workflow = (Path(".github/workflows") / workflow_name).read_text(encoding="utf-8")
+    missing_source = workflow.replace("--no-binary=bcrypt,cryptography,", "--no-binary=cryptography,")
+    errors = checker.check_locks(workflows={workflow_name: missing_source})
+    assert any("macos-native must restrict source builds to bcrypt,cryptography,pyftpdlib" in e for e in errors)
+
+
 @pytest.mark.parametrize("target", ["linux-i386", "linux-armhf"])
 def test_protected_linux_uses_exact_hash_locked_build_inputs(target: str) -> None:
     checker = _checker()

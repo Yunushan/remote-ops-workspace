@@ -316,13 +316,14 @@ def test_ci_workflow_test_matrix_runs_pytest_not_monolithic_verifier() -> None:
 def test_ci_workflow_requires_intel_macos_maintained_security_source_build() -> None:
     checker = _load_checker()
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8").replace(
-        '          python -m pip install --no-cache-dir --no-build-isolation --no-binary=cryptography --constraint requirements-release.txt -e ".[security,dev]"\n',
-        '          python -m pip install -e ".[security,dev]"\n',
-    )
+        "--no-binary=bcrypt,cryptography", "--no-binary=cryptography",
+    ).replace(" setuptools-rust==1.13.0", "").replace('python -c "from bcrypt import kdf"', "")
 
     errors = checker.check_ci_workflow(workflow)
 
-    assert any("maintained Intel macOS cryptography source build" in error for error in errors)
+    assert any("maintained Intel macOS bcrypt and cryptography source build" in error for error in errors)
+    assert any("pinned Intel macOS bcrypt and cryptography build dependencies" in error for error in errors)
+    assert any("Intel macOS bcrypt extension import" in error for error in errors)
 
 
 def test_ci_workflow_requires_bounded_test_matrix_timeout() -> None:

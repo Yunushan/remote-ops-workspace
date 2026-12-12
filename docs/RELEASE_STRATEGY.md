@@ -41,16 +41,16 @@ Release integrity rules:
 - The PEP 517 `build-system` pins `setuptools` and `wheel` to that same
   release toolchain, so downstream sdist builds do not silently select newer
   packaging backends.
-- Modern release targets use maintained `bcrypt==5.0.0` and
-  `cryptography==50.0.2`. Intel macOS builds cryptography from source because
-  upstream no longer publishes its
-  architecture wheel. Windows x86 uses the explicit
+- Modern release targets use maintained `bcrypt==5.1.0` and
+  `cryptography==51.0.1`. Intel macOS builds both packages from source with
+  the hash-locked maturin and setuptools-rust backends because these versions
+  ship macOS wheels only for Apple silicon. Windows x86 uses the explicit
   `requirements-release-compat.txt` profile with bcrypt, cryptography, and
   truststore excluded. Its packaged security status must report the affected
   backends unavailable and fail closed. A Windows x86 build is not Windows XP
   readiness evidence; XP support still requires separate accepted native-host
   records.
-- Windows ARM64 builds `cryptography==50.0.2` from source with pinned
+- Windows ARM64 builds `cryptography==51.0.1` from source with pinned
   `maturin`/CFFI build dependencies and the recorded vcpkg commit, statically
   linked OpenSSL 3.6.3 triplet, and no vendored OpenSSL fallback. The workflow
   asserts the imported cryptography and OpenSSL versions, and Windows release

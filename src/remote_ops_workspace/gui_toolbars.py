@@ -36,7 +36,7 @@ from .gui_designs import (
     gui_design_toolbar_actions,
 )
 from .gui_desktop_icons import desktop_icon
-from .gui_values import _required_gui_value, _widget_style
+from .gui_values import _required_gui_value, _short_native_window, _widget_style
 
 if TYPE_CHECKING:
     from PyQt6.QtGui import QIcon, QShortcut
@@ -1232,6 +1232,9 @@ class WindowToolbars:
         # actual labels were clipped.  Measure the real preferred widths and
         # only paint labels when all of them fit; compact mode retains the
         # full text as the accessible name and tooltip.
+        # Qt can briefly stack controls for both the old and new pane
+        # widths. Switch both Native rows to icons before that reflow.
+        short_native = _short_native_window(window)
         if not is_moba:
             preferred_widths: list[int] = []
             for button in self.main_toolbar_buttons:
@@ -1271,7 +1274,7 @@ class WindowToolbars:
                 + toolbar_spacing * max(0, len(preferred_widths) - 1)
                 + 24
             )
-            labels_fit = available_toolbar_width >= preferred_toolbar_width
+            labels_fit = not short_native and available_toolbar_width >= preferred_toolbar_width
             self.main_toolbar.setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonTextUnderIcon
                 if labels_fit
@@ -1282,8 +1285,7 @@ class WindowToolbars:
                 preferred_widths,
                 strict=True,
             ):
-                minimum_height = max(40, button.minimumHeight())
-                maximum_height = max(minimum_height, button.maximumHeight())
+                minimum_height, maximum_height = (28, 32) if short_native else (46, 58)
                 if labels_fit:
                     button.setToolButtonStyle(
                         Qt.ToolButtonStyle.ToolButtonTextUnderIcon
@@ -1323,7 +1325,8 @@ class WindowToolbars:
             # changes the space available in the toolbar.
             QSizePolicy.Policy.Fixed,
         )
-        compact_auxiliary_labels = window.width() < 1280
+        compact_auxiliary_labels = short_native or window.width() < 1280
+        auxiliary_minimum_height, auxiliary_maximum_height = (28, 32) if short_native else (44, 52)
         for button in self.layout_toolbar_buttons:
             button.setAccessibleName(button.text())
             button.setAccessibleDescription(button.toolTip())
@@ -1341,8 +1344,8 @@ class WindowToolbars:
                 button.setMaximumWidth(16777215)
                 minimum_width = button.sizeHint().width()
                 maximum_width = minimum_width
-            button.setMinimumSize(QSize(minimum_width, 44))
-            button.setMaximumSize(QSize(maximum_width, 52))
+            button.setMinimumSize(QSize(minimum_width, auxiliary_minimum_height))
+            button.setMaximumSize(QSize(maximum_width, auxiliary_maximum_height))
         self.find_button.setAccessibleName(self.find_button.text())
         self.find_button.setAccessibleDescription(self.find_button.toolTip())
         if compact_auxiliary_labels:
@@ -1350,7 +1353,7 @@ class WindowToolbars:
                 Qt.ToolButtonStyle.ToolButtonIconOnly
             )
             self.find_button.setMinimumSize(QSize(44, 0))
-            self.find_button.setMaximumSize(QSize(52, 44))
+            self.find_button.setMaximumSize(QSize(52, 32 if short_native else 44))
         else:
             self.find_button.setToolButtonStyle(
                 Qt.ToolButtonStyle.ToolButtonTextBesideIcon

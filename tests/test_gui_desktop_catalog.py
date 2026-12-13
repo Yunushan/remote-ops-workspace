@@ -105,13 +105,20 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
 
 
 def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
+    from PyQt6.QtCore import Qt
+
     from remote_ops_workspace.terminal import TerminalPanePlan
 
     app, window = desktop
+    # Start on a short screen. Qt uses the previous layout's minimum
+    # height for a single resize requested while the layout is changing.
+    window.resize(744, 440)
+    app.processEvents()
     pane = window.new_terminal_pane(TerminalPanePlan(title="Shell", command=[], source="test"), autostart=False)
     window.add_workspace_tab(pane, "Shell", role="terminal")
     window.set_workspace_tab_index(window.tabs.indexOf(pane))
-    window.resize(744, 440)
+    app.processEvents()
+    assert window.height() == 440
     for preset in ("securecrt", "mobaxterm", "remmina", "native", "termius", "native"):
         window.set_design_preset(preset)
         app.processEvents()
@@ -129,6 +136,20 @@ def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
             assert pane.start_button.icon().cacheKey() == pane.native_action_icons[0].cacheKey()
             assert window.log.isVisible()
             assert window.height() == 440
+            assert pane.output.viewport().height() >= 2 * pane.output.fontMetrics().lineSpacing()
+    # Exercise both layouts when a larger window fits on the display.
+    # Windows caps oversized requests on high-DPI monitors.
+    expanded_height = min(720, max(440, window.screen().availableGeometry().height() - 40))
+    for height in (expanded_height, min(500, expanded_height), 440, expanded_height):
+        window.resize(1024, height)
+        app.processEvents()
+        assert window.height() == height
+        if height < 540:
+            assert pane.start_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+            assert window.main_toolbar_buttons[0].maximumHeight() == 32
+        else:
+            assert pane.start_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+            assert window.main_toolbar_buttons[0].minimumHeight() >= 40
     window.set_design_preset("securecrt")
     window.resize(1024, 720)
     app.processEvents()

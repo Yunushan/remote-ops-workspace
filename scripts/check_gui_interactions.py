@@ -1291,6 +1291,11 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     app.processEvents()
 
     window.set_design_preset("termius")
+    # The shortcut is local to the snippet card on Home. Closing the split
+    # fixture can leave a different tab selected or the Windows shell active.
+    window.set_workspace_tab_index(window.find_tab_by_role("home"))
+    window.raise_()
+    window.activateWindow()
     app.processEvents()
     snippet_activations: list[str] = []
     window.termius_snippet_shortcut.activated.connect(
@@ -1320,15 +1325,18 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     )
     window.termius_snippet_card.setFocus()
     app.processEvents()
+    snippet_had_focus = window.termius_snippet_card.hasFocus()
     QTest.keyClick(window.termius_snippet_card, Qt.Key.Key_Return)
     app.processEvents()
     record(
         "termius-snippet-card-return-triggers-once",
-        snippet_activations == ["activated"]
+        snippet_had_focus
+        and snippet_activations == ["activated"]
         and bool(
             window.termius_snippet_action.property("termiusSnippetRouteLiveTriggered")
         ),
         {
+            "snippet_card_focused": snippet_had_focus,
             "snippet_activations": list(snippet_activations),
             "snippet_triggered": window.termius_snippet_action.property(
                 "termiusSnippetRouteLiveTriggered"

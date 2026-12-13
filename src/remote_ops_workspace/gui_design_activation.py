@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QLineEdit, QSizePolicy, QWidget
 
 from . import gui_preset_properties
 from .gui_designs import (
+    MOBA_LIGHT_STYLESHEET,
     PRODUCT_GUI_PRESET_IDS,
     PRODUCT_REFERENCE_TAB_PRESET_IDS,
     get_gui_design_preset,
@@ -64,6 +65,7 @@ class WindowDesign:
         moba_tab_bar: MobaWorkspaceTabBar
         mremoteng_left_property_grid_panel: QFrame
         profile_list: QTreeWidget
+        root_splitter: QSplitter
         quick_connect: QLineEdit
         remmina_profile_filter: QLineEdit
         remmina_profile_list_chrome: QFrame
@@ -219,7 +221,11 @@ class WindowDesign:
         self.synchronize_terminal_mouse_paste_policy_for_design(preset.id)
         self.main_toolbar.setProperty("productChromePreset", preset.id)
         self.layout_toolbar.setProperty("productChromePreset", preset.id)
-        window.setStyleSheet(preset.stylesheet)
+        window.setProperty("desktopLayout", "" if window.property("guiPreviewSamples") else preset.id)
+        for pane in window.findChildren(TerminalPane):
+            pane.layout_terminal_actions(pane.width())
+        self.configure_menu_bar_for_design(preset)
+        window.setStyleSheet(MOBA_LIGHT_STYLESHEET if is_moba and window.property("mobaLight") else preset.stylesheet)
         for catalog_widget in (window, self.design_select, self.main_toolbar):
             gui_preset_properties.apply_preset_catalog_route_properties(catalog_widget, catalog_route)
             gui_preset_properties.apply_preset_isolation_route_properties(
@@ -261,7 +267,6 @@ class WindowDesign:
                 selection_widget,
                 selection_route,
             )
-        self.configure_menu_bar_for_design(preset)
         self.moba_quick_connect_chrome.setVisible(is_moba)
         self.quick_connect.setVisible(is_moba)
         self.configure_left_panel_header_for_design(preset, is_moba)
@@ -279,16 +284,19 @@ class WindowDesign:
         # disappears when the visual preset changes.
         self.layout_toolbar.setVisible(True)
         reference_document = preset.id in PRODUCT_REFERENCE_TAB_PRESET_IDS
+        desktop = not window.property("guiPreviewSamples") and preset.id != "native"
+        self.root_splitter.setHandleWidth(4 if desktop else 9)
+        self.workspace.setHandleWidth(3 if desktop else 7)
         self.log.setVisible(not is_moba)
         self.log.setProperty("productCompactActivityLog", reference_document)
         if reference_document:
             # The reference products use a thin status/notification edge;
             # the workspace activity feed remains available but must not
             # consume a quarter of the connected document canvas.
-            self.log.setMinimumHeight(70)
-            self.log.setMaximumHeight(70)
+            self.log.setMinimumHeight(24 if desktop else 70)
+            self.log.setMaximumHeight(240 if desktop else 70)
             log_colors = {
-                "securecrt": ("#ededed", "#303030", "#a9a9a9"),
+                "securecrt": ("#303033", "#e4e4e4", "#48484d") if desktop else ("#ededed", "#303030", "#a9a9a9"),
                 "termius": ("#101416", "#d1ddd8", "#303b40"),
                 "remmina": ("#edf1f5", "#334352", "#b7c2cc"),
                 "mremoteng": ("#e8edf2", "#263442", "#aab6c2"),
@@ -345,8 +353,12 @@ class WindowDesign:
             self.workspace.setSizes([max(620, window.height()), 0])
         else:
             log_height = 70 if reference_document else preset.log_height
+            if desktop and preset.id == "mremoteng":
+                log_height = 26
             self.workspace.setSizes([max(420, window.height() - log_height), log_height])
-        self.tabs.setTabPosition(self.tab_position_for_design(preset.tab_position))
+        self.tabs.setTabPosition(self.tab_position_for_design(
+            "north" if preset.id == "termius" and not window.property("guiPreviewSamples") else preset.tab_position
+        ))
         self.tabs.setDocumentMode(preset.document_mode)
         self.configure_workspace_tabs_for_design(is_moba)
         self.apply_interaction_state_tab_status(preset, gui_design_interaction_state(preset.id))
@@ -364,6 +376,7 @@ class WindowDesign:
         self.log.setVisible(not is_moba)
         self.configure_product_connected_chrome()
         self.log.setPlaceholderText(
+            "Notifications" if reference_document else
             f"{preset.description}\n\nLaunch output, dry-run commands and doctor reports appear here."
         )
         self.update_profile_action_states()

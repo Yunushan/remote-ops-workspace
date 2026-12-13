@@ -120,7 +120,7 @@ class ProfileDialog(ScreenBoundedDialog):
             self,
             parent,
             maximum_width=880 if moba else 560,
-            maximum_height=720,
+            maximum_height=610 if moba else 720,
             minimum_width=460,
             minimum_height=420,
         )
@@ -136,6 +136,7 @@ class ProfileDialog(ScreenBoundedDialog):
         root.setSpacing(10)
         title = QLabel(title_text if moba or mremote else "Session profile")
         title.setObjectName("workflowTitle")
+        title.setVisible(not moba)
         subtitle = QLabel(
             "Create or edit a connection profile, including tunnels and protocol options."
         )
@@ -166,7 +167,8 @@ class ProfileDialog(ScreenBoundedDialog):
                 column = QWidget(basic)
                 column_form = QFormLayout(column)
                 column_form.setContentsMargins(0, 0, 0, 0)
-                column_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+                column_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+                column_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
                 field_forms[key] = column_form
                 basic_layout.addWidget(column, stretch)
         if tabbed or moba:
@@ -331,6 +333,7 @@ class ProfileDialog(ScreenBoundedDialog):
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
         self.buttons.setObjectName("profileDialogButtons")
+        self.buttons.setCenterButtons(moba)
         self.save_button = self.services.require_value(
             self.buttons.button(QDialogButtonBox.StandardButton.Save),
             "profile dialog save button",
@@ -350,7 +353,7 @@ class ProfileDialog(ScreenBoundedDialog):
         choices.setObjectName("mobaSessionProtocolChoices")
         layout = QGridLayout(choices)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
+        layout.setSpacing(2)
         group = QButtonGroup(choices)
         actions = (
             ("ssh", "SSH"), ("telnet", "Telnet"), ("rsh", "Rsh"), ("xdmcp", "XDMCP"),
@@ -358,6 +361,7 @@ class ProfileDialog(ScreenBoundedDialog):
             ("serial", "Serial"), ("local-shell", "Shell"), ("https", "Browser"), ("mosh", "Mosh"),
         )
         buttons: dict[str, QToolButton] = {}
+        columns = len(actions) if self.width() >= 810 else 6
         for index, (protocol, label) in enumerate(actions):
             button = QToolButton(choices)
             button.setObjectName(f"mobaSessionProtocol-{protocol}")
@@ -374,7 +378,7 @@ class ProfileDialog(ScreenBoundedDialog):
             button.clicked.connect(lambda _checked=False, name=protocol: selector.setCurrentText(name))
             group.addButton(button)
             buttons[protocol] = button
-            layout.addWidget(button, index // 6, index % 6)
+            layout.addWidget(button, index // columns, index % columns)
 
         def sync_selection(protocol: str) -> None:
             group.setExclusive(False)

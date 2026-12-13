@@ -2713,7 +2713,9 @@ def test_follow_folder_toggle_rail_keyboard_and_populated_dock_edges(
         if hasattr(label, "button")
     ]
     assert labels
-    label = labels[0]
+    # The Tools and Macros captions open modal dialogs. Exercise the
+    # Sessions caption independently of the preset's visual ordering.
+    label = next(item for item in labels if item.property("mobaRailRole") == "sessions")
     clicks: list[str] = []
     label.button.clicked.connect(lambda: clicks.append("click"))
     QTest.keyClick(label, Qt.Key.Key_Return)

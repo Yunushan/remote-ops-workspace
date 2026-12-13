@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import QSize, Qt, QTimer
+from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -25,6 +26,8 @@ from .gui_designs import (
     gui_design_workspace_surface,
 )
 from .gui_dialogs import _literal_label
+from .gui_host_catalog import HostCatalog
+from .gui_moba_appearance import AppearancePicker
 from .gui_values import _widget_style
 from .quick_connect import QuickConnectCandidate
 
@@ -32,7 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from PyQt6.QtGui import QIcon
-    from PyQt6.QtWidgets import QStyle, QTabWidget, QTreeWidget, QTreeWidgetItem
+    from PyQt6.QtWidgets import QMenu, QStyle, QTabWidget, QTreeWidget, QTreeWidgetItem
 
     from .gui_designs import GuiPresetHomeSearchRoute, GuiWorkspaceSurface
     from .models import Profile
@@ -46,6 +49,7 @@ class WindowHome:
         tabs: QTabWidget
         quick_connect: QLineEdit
         profile_list: QTreeWidget
+        profile_browser: QFrame
         securecrt_session_filter: QLineEdit
         termius_host_search: QLineEdit
         remmina_profile_filter: QLineEdit
@@ -57,10 +61,16 @@ class WindowHome:
             self, index: int, *, key: str, icon_key: str, tooltip: str, closeable: bool,
         ) -> None: ...
         def build_product_workflow_evidence(self) -> QFrame: ...
-        def build_mremoteng_start_page(self) -> QFrame: ...
         def build_product_workspace_surface_evidence(self, surface: GuiWorkspaceSurface) -> QFrame: ...
         def connect_selected(self, dry_run: bool) -> None: ...
         def create_profile(self) -> None: ...
+        def refresh_profiles(self) -> None: ...
+        def select_profile(self, name: str) -> None: ...
+        def edit_selected_profile(self) -> None: ...
+        def build_profile_context_menu(self, item: QTreeWidgetItem | None = None) -> QMenu: ...
+        def show_key_manager_status(self, *_args) -> None: ...
+        def show_moba_tunneling_status(self, *_args) -> None: ...
+        def show_moba_macros_status(self, *_args) -> None: ...
         def filter_profile_tree(self, text: str) -> None: ...
         def iter_profile_tree_items(self) -> Iterator[QTreeWidgetItem]: ...
         def selected_profile_name(self) -> str | None: ...
@@ -78,6 +88,8 @@ class WindowHome:
         scroll = getattr(self, "welcome_scroll", None)
         panel = getattr(self, "welcome_panel", None)
         if scroll is None or panel is None or scroll.widget() is None:
+            return
+        if panel.property("fullWidthInventory"):
             return
         content_layout = scroll.widget().layout()
         if content_layout is None:
@@ -177,6 +189,30 @@ class WindowHome:
             widget.setProperty(route.captured_recent_labels_property, recent_labels)
             widget.setProperty(route.captured_recent_count_property, len(recent_labels))
 
+    def add_session_finder(self, box: QWidget, layout: QVBoxLayout) -> QLineEdit:
+        """Offer keyboard search in the current document without opening a session."""
+        search = QLineEdit()
+        search.setObjectName("homeSearch")
+        self.bind_home_profile_filter(search)
+        search.setClearButtonEnabled(True)
+        search.setPlaceholderText("Find a saved connection…")
+        layout.addWidget(search)
+        search.hide()
+
+        def show_search() -> None:
+            search.show()
+            search.setFocus()
+            search.selectAll()
+
+        shortcut = QShortcut(QKeySequence("Ctrl+K"), box)
+        shortcut.activated.connect(show_search)
+        escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), search)
+        escape.setContext(Qt.ShortcutContext.WidgetShortcut)
+        escape.activated.connect(search.clear)
+        escape.activated.connect(search.hide)
+        search.returnPressed.connect(search.hide)
+        return search
+
     def add_welcome_tab(self, *, select: bool | None = None) -> None:
         self._recent_session_buttons: list[QPushButton] = []
         surface = gui_design_workspace_surface(self.current_design_id())
@@ -204,9 +240,8 @@ class WindowHome:
         layout.setContentsMargins(32, 28, 32, 28)
         scroll.setWidget(content)
         root_layout.addWidget(scroll)
-        layout.addStretch(1)
-
         if self.current_design_is_moba():
+            layout.addStretch(1)
             panel = self.build_moba_home_welcome(surface)
             self.welcome_panel = panel
             layout.addWidget(panel, 0, Qt.AlignmentFlag.AlignCenter)
@@ -228,18 +263,47 @@ class WindowHome:
             return
 
         preview = bool(cast(QWidget, self).property("guiPreviewSamples"))
-        if self.current_design_id() == "mremoteng" and not preview:
-            self.welcome_panel = self.build_mremoteng_start_page()
-            layout.addWidget(self.welcome_panel)
-            layout.addStretch(2)
+        design_id = self.current_design_id()
+        if design_id == "termius" and not preview:
+            layout.setContentsMargins(0, 0, 0, 0)
+            self.welcome_panel = HostCatalog(self)
+            layout.addWidget(self.welcome_panel, 1)
             self.add_workspace_tab(
-                box,
-                gui_design_home_tab_label("mremoteng"),
-                select=self.tabs.count() == 0 if select is None else select,
-                role="home",
+                box, gui_design_home_tab_label(design_id),
+                select=self.tabs.count() == 0 if select is None else select, role="home",
             )
-            QTimer.singleShot(0, self.configure_welcome_responsiveness)
             return
+        if design_id in {"mremoteng", "securecrt", "remmina"} and not preview:
+            # Docked clients open with a clear document area. Remmina uses
+            # that same space for the saved profiles, including their context menu.
+            self.welcome_panel = QFrame()
+            self.welcome_panel.setObjectName("welcomePanel")
+            browser = QVBoxLayout(self.welcome_panel)
+            browser.setContentsMargins(0, 0, 0, 0)
+            browser.setSpacing(0)
+            if design_id == "remmina":
+                self.welcome_panel.setProperty("fullWidthInventory", True)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.addWidget(self.welcome_panel, 1)
+                search = self.add_session_finder(box, browser)
+                self.remmina_profile_filter.returnPressed.connect(search.returnPressed)
+                browser.addWidget(self.profile_browser, 1)
+                self.profile_browser.show()
+            else:
+                self.welcome_panel.setProperty("welcomePreferredWidth", 400)
+                layout.addStretch(1)
+                layout.addWidget(self.welcome_panel, 0, Qt.AlignmentFlag.AlignCenter)
+                layout.addStretch(2)
+                if design_id == "securecrt":
+                    self.add_session_finder(box, browser)
+                    self.securecrt_session_filter.setToolTip("Filter sessions or press Ctrl+K on the Start Page to search.")
+            self.add_workspace_tab(
+                box, gui_design_home_tab_label(design_id),
+                select=self.tabs.count() == 0 if select is None else select, role="home",
+            )
+            return
+
+        layout.addStretch(1)
 
         panel = QFrame()
         panel.setObjectName("welcomePanel")
@@ -393,6 +457,9 @@ class WindowHome:
     def home_action_callbacks_for_design(
         self,
     ) -> dict[str, Callable[[], object]]:
+        if self.current_design_is_moba() and not cast(QWidget, self).property("guiPreviewSamples"):
+            self.home_action_operations = {"primary": "open-local-terminal", "secondary": "create-profile"}
+            return {"primary": self.open_local_terminal_tab, "secondary": self.create_profile}
         if self.current_design_id() in {"native", "mobaxterm"}:
             self.home_action_operations = {
                 "primary": "open-local-terminal",
@@ -451,6 +518,8 @@ class WindowHome:
     def build_moba_home_welcome(self, surface: GuiWorkspaceSurface) -> QFrame:
         chrome = gui_design_moba_home_welcome_chrome()
         geometry = gui_design_moba_home_welcome_geometry()
+        window = cast(QWidget, self)
+        preview = bool(window.property("guiPreviewSamples"))
         panel = QFrame()
         panel.setObjectName("mobaHomeWelcomeSurface")
         panel.setProperty("designPreset", "mobaxterm")
@@ -522,6 +591,11 @@ class WindowHome:
         subtitle.setProperty("mobaHomeSubtitleFontSize", geometry.subtitle_font_size)
         subtitle.setProperty("mobaHomeSubtitleYOffset", geometry.subtitle_y_offset)
         subtitle.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        if not preview:
+            subtitle.hide()
+            logo.setFixedSize(64, 64)
+            logo.setPixmap(window.windowIcon().pixmap(62, 62))
+            panel_layout.setSpacing(15)
         title_column.addWidget(title)
         title_column.addWidget(subtitle)
         title_row.addWidget(logo)
@@ -571,6 +645,15 @@ class WindowHome:
         )
         recover_button.setMinimumWidth(geometry.secondary_width)
         recover_button.setFixedHeight(geometry.button_height)
+        if not preview:
+            start_button.setIcon(self.moba_ribbon_icon("local", "#45ca69", size=18))
+            start_button.setProperty("mobaHomeActionIconKey", "local")
+            start_button.setFixedSize(201, 34)
+            recover_button.setText("New session")
+            recover_button.setProperty("mobaHomeActionIconKey", "session")
+            recover_button.setIcon(self.moba_ribbon_icon("session", "#3391ed", size=18))
+            recover_button.setFixedSize(185, 34)
+            action_row.setSpacing(92)
         start_button.clicked.connect(
             lambda _checked=False: self.run_home_action("primary")
         )
@@ -597,6 +680,21 @@ class WindowHome:
         search.setMaximumWidth(chrome.search_width)
         search.setFixedHeight(geometry.search_height)
         search.returnPressed.connect(lambda: self.run_home_search(search.text()))
+        if not preview:
+            picker = AppearancePicker(window)
+            panel_layout.addWidget(picker, 0, Qt.AlignmentFlag.AlignCenter)
+            search.setClearButtonEnabled(True)
+            search.setFixedHeight(28)
+            saved = QFrame()
+            saved.setObjectName("mobaSavedSessions")
+            panel_layout.addWidget(saved)
+            panel_layout = QVBoxLayout(saved)
+            panel_layout.setContentsMargins(0, 0, 0, 0)
+            panel_layout.setSpacing(10)
+            picker.chosen.connect(saved.show)
+            first_run = not self._saved_profile_names and window.property("mobaLight") is None
+            picker.setVisible(first_run)
+            saved.setHidden(first_run)
         panel_layout.addWidget(search, 0, Qt.AlignmentFlag.AlignCenter)
 
         recent_title = QLabel(chrome.recent_title)
@@ -608,7 +706,7 @@ class WindowHome:
         recent_title.setContentsMargins(0, geometry.live_recent_title_top_margin, 0, 0)
         panel_layout.addWidget(recent_title)
 
-        if cast(QWidget, self).property("guiPreviewSamples"):
+        if preview:
             recent_grid = QHBoxLayout()
             recent_grid.setSpacing(geometry.live_recent_column_spacing)
             for column_index, column in enumerate(surface.recent_columns):
@@ -626,6 +724,20 @@ class WindowHome:
             panel_layout.addLayout(recent_grid)
         else:
             self.add_recent_session_buttons(panel_layout)
+            links = QHBoxLayout()
+            links.addStretch(1)
+            themes = QPushButton("Change theme")
+            themes.setObjectName("mobaHomeLink")
+            themes.clicked.connect(saved.hide)
+            themes.clicked.connect(picker.show)
+            links.addWidget(themes)
+            restore = QPushButton("Recover previous sessions")
+            restore.setObjectName("mobaHomeLink")
+            restore.clicked.connect(lambda: self.run_operator_action(self.recover_previous_sessions))
+            links.addWidget(restore)
+            links.addStretch(1)
+            panel_layout.addLayout(links)
+            return panel
 
         footer = _literal_label(surface.footer)
         footer.setObjectName("mobaHomeFooter")

@@ -59,6 +59,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .enterprise_policy import assert_profile_launch_allowed
+from .gui_desktop_icons import desktop_icon
 from .gui_lifecycle import ProcessStopPolicy, ProcessStopResult, stop_process
 from .gui_processes import _terminal_process_backend
 from .gui_ssh_connection import SharedSshConnection, SharedSshConnectionState
@@ -520,6 +521,7 @@ class TerminalPane(QWidget):
         self.title = QLabel(plan.title)
         self.title.setObjectName("terminalTitle")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
+        self.title.setToolTip(_safe_tooltip_html(plan.title))
         self.source = QLabel(plan.source)
         self.source.setObjectName("terminalSource")
         self.source.setTextFormat(Qt.TextFormat.PlainText)
@@ -754,7 +756,7 @@ class TerminalPane(QWidget):
 
         self.header = QFrame()
         self.header.setObjectName("terminalHeader")
-        header_layout = QVBoxLayout(self.header)
+        header_layout = self.header_layout = QVBoxLayout(self.header)
         header_layout.setContentsMargins(8, 6, 8, 6)
         header_layout.setSpacing(5)
         identity_layout = QHBoxLayout()
@@ -776,11 +778,23 @@ class TerminalPane(QWidget):
             self.macro_replay_button,
         ]
         self.action_grid = QGridLayout()
+        self.native_action_icons = [button.icon() for button in self.terminal_action_buttons]
+        self.inline_action_icons = [
+            desktop_icon("play", "#26ae70"),
+            desktop_icon("refresh", "#439dea"),
+            desktop_icon("stop", "#e36058"),
+            desktop_icon("copy", "#389edb"),
+            desktop_icon("clear", "#d8a344"),
+            desktop_icon("record", "#f95353"),
+            desktop_icon("finish", "#28af7b"),
+            desktop_icon("cancel", "#ec756f"),
+            desktop_icon("replay", "#459fe7"),
+        ]
         self.action_grid.setContentsMargins(0, 0, 0, 0)
         self.action_grid.setHorizontalSpacing(5)
         self.action_grid.setVerticalSpacing(4)
         header_layout.addLayout(self.action_grid)
-        self._terminal_action_layout: tuple[int, bool] | None = None
+        self._terminal_action_layout: tuple[int, bool, bool] | None = None
         # Start with a compact layout.  At construction time the pane has no
         # negotiated width yet; assuming a wide pane here makes the action
         # grid's size hint widen the entire application before resizeEvent
@@ -919,12 +933,23 @@ class TerminalPane(QWidget):
         self.terminalGridResized.emit(*pending)
 
     def layout_terminal_actions(self, width: int) -> None:
-        compact = width < 620
-        columns = 9 if width >= 1500 else 5 if width >= 620 else 9 if width >= 360 else 5
-        layout_key = (columns, compact)
+        # Keep session controls next to the title in a product-style window.
+        # A narrow split, a standalone pane and Native retain the stacked grid.
+        window = _required_gui_value(self.window(), "terminal window")
+        inline = width >= 500 and window.property("desktopLayout") not in (None, "", "native")
+        compact = inline or width < 620
+        columns = 9 if inline or width >= 1500 else 5 if width >= 620 else 9 if width >= 360 else 5
+        layout_key = (columns, compact, inline)
         if self._terminal_action_layout == layout_key:
             return
         self._terminal_action_layout = layout_key
+        self.header_layout.setDirection(
+            QVBoxLayout.Direction.LeftToRight if inline else QVBoxLayout.Direction.TopToBottom
+        )
+        self.header_layout.setContentsMargins(*((6, 1, 4, 1) if inline else (8, 6, 8, 6)))
+        self.header_layout.setStretch(0, 1 if inline else 0)
+        self.action_grid.setHorizontalSpacing(1 if inline else 5)
+        self.title.setMaximumWidth(150 if inline else 16777215)
         style = (
             Qt.ToolButtonStyle.ToolButtonIconOnly
             if compact
@@ -933,13 +958,14 @@ class TerminalPane(QWidget):
         for index, button in enumerate(self.terminal_action_buttons):
             self.action_grid.removeWidget(button)
             button.setToolButtonStyle(style)
+            button.setIcon((self.inline_action_icons if inline else self.native_action_icons)[index])
+            button.setSizePolicy(
+                QSizePolicy.Policy.Fixed if inline else QSizePolicy.Policy.Ignored,
+                QSizePolicy.Policy.Preferred,
+            )
             self.action_grid.addWidget(button, index // columns, index % columns)
         self.action_grid.invalidate()
-        header_layout = _required_gui_value(
-            self.header.layout(),
-            "terminal header layout",
-        )
-        header_layout.invalidate()
+        self.header_layout.invalidate()
         self.header.updateGeometry()
         self.updateGeometry()
 

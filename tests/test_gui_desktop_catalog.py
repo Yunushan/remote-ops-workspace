@@ -42,6 +42,36 @@ def save_connections(window):
     window.refresh_profiles()
 
 
+def test_desktop_startup_fits_the_work_area_on_a_scaled_display(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QCoreApplication, QEvent, QRect
+    from PyQt6.QtGui import QScreen
+
+    from remote_ops_workspace.gui import create_main_window
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
+    monkeypatch.setenv("ROW_HOME", str(tmp_path / "scaled-desktop"))
+    # A short work area with a taskbar on the side and reserved space above.
+    work_area = QRect(7, 9, 744, 460)
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _screen: QRect(work_area))
+    app, window = create_main_window(["scaled-desktop"], show=True)
+    try:
+        app.processEvents()
+        assert work_area.contains(window.frameGeometry())
+        for preset in ("mobaxterm", "mremoteng", "mobaxterm", "securecrt", "remmina", "termius", "native"):
+            window.set_design_preset(preset)
+            app.processEvents()
+            assert work_area.contains(window.frameGeometry()), preset
+            assert window.design_select.isVisible()
+            assert window.layout_toolbar.rect().contains(window.design_select.geometry()), preset
+            assert window.statusBar().isVisible()
+            assert window.rect().contains(window.statusBar().geometry())
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
 def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     from PyQt6.QtWidgets import QWidget
 
@@ -72,6 +102,37 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     assert window.left_panel.isVisible() and window.log.isVisible()
     assert window.root_splitter.handleWidth() == 9
     assert not window.workspace_menu_button.isVisible()
+
+
+def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    pane = window.new_terminal_pane(TerminalPanePlan(title="Shell", command=[], source="test"), autostart=False)
+    window.add_workspace_tab(pane, "Shell", role="terminal")
+    window.set_workspace_tab_index(window.tabs.indexOf(pane))
+    window.resize(744, 440)
+    for preset in ("securecrt", "mobaxterm", "remmina", "native", "termius", "native"):
+        window.set_design_preset(preset)
+        app.processEvents()
+        assert window.layout_toolbar.rect().contains(window.design_select.geometry()), preset
+        if preset == "securecrt":
+            assert window.securecrt_host_input.isVisible() and window.securecrt_keyword_input.isVisible()
+            assert window.workspace_menu_button.isVisible()
+            assert not window.import_profile_button.isVisible()
+            window.populate_workspace_menu()
+            assert len(window.workspace_menu_button.menu().actions()) == len(window.main_toolbar_buttons)
+        if preset in {"securecrt", "mobaxterm"}:
+            assert pane.width() < 500
+            assert pane.start_button.icon().cacheKey() == pane.inline_action_icons[0].cacheKey()
+        if preset == "native":
+            assert pane.start_button.icon().cacheKey() == pane.native_action_icons[0].cacheKey()
+            assert window.log.isVisible()
+            assert window.height() == 440
+    window.set_design_preset("securecrt")
+    window.resize(1024, 720)
+    app.processEvents()
+    assert window.import_profile_button.isVisible()
 
 
 def test_switching_presets_releases_permanent_tab_close_buttons(desktop):
@@ -327,14 +388,17 @@ def test_light_profile_sections_keep_readable_labels_on_a_dark_desktop(desktop):
 def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):
     from PyQt6.QtCore import QModelIndex, QRect, Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QLineEdit, QToolButton
+    from PyQt6.QtWidgets import QLineEdit, QToolButton, QTreeWidget
 
     app, window = desktop
     save_connections(window)
     window.set_design_preset("mremoteng")
+    # Some window managers constrain a pre-show resize to the work area.
+    window.resize(1220, 760)
     app.processEvents()
     assert window.mremoteng_tree_tools.isVisible()
-    assert window.mremoteng_left_property_grid_panel.height() > 200
+    dock = window.mremoteng_left_property_grid_panel
+    assert dock.isVisible() and dock.height() > 200
     assert window.log.height() < 40
     tree = window.profile_list
     tree.drawBranches(None, QRect(), QModelIndex())
@@ -344,8 +408,21 @@ def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):
     window.grab()
     tools[1].click()
     assert tree.topLevelItem(0).isExpanded()
+    window.resize(920, 460)
+    app.processEvents()
+    available = tree.viewport().height()
     window.select_profile("Windows")
+    app.processEvents()
     assert window.mremoteng_protocol_label.text() == "RDP"
+    assert tree.viewport().height() >= available - 1
+    assert tree.viewport().rect().intersects(tree.visualItemRect(tree.currentItem()))
+    grid = dock.findChild(QTreeWidget, "mRemoteNgConnectionProperties")
+    grid.setFocus()
+    QTest.keyClick(grid, Qt.Key.Key_End)
+    app.processEvents()
+    assert grid.currentItem().text(0) == "Port"
+    assert grid.currentItem().text(1) == "3391"
+    assert grid.viewport().rect().contains(grid.visualItemRect(grid.currentItem()))
     window.grab()
     window.set_design_preset("securecrt")
     app.processEvents()

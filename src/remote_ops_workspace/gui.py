@@ -246,36 +246,40 @@ def create_main_window(
         )
         dialog.resize(target_width, target_height)
 
-    def _clamp_dialog_frame_to_parent_screen(dialog: QDialog) -> None:
-        screen = _dialog_screen(dialog.parentWidget())
+    def _fit_window_to_screen(widget: QWidget) -> None:
+        """Fit the decorated frame to the parent monitor, or its own on startup."""
+
+        screen = _dialog_screen(widget.parentWidget() or widget)
         if screen is None:
             return
         available = screen.availableGeometry()
-        frame = dialog.frameGeometry()
-        client = dialog.geometry()
+        frame = widget.frameGeometry()
+        client = widget.geometry()
         frame_width = max(0, frame.width() - client.width())
         frame_height = max(0, frame.height() - client.height())
         maximum_client_width = max(1, available.width() - frame_width)
         maximum_client_height = max(1, available.height() - frame_height)
-        if dialog.width() > maximum_client_width or dialog.height() > maximum_client_height:
-            dialog.resize(
-                min(dialog.width(), maximum_client_width),
-                min(dialog.height(), maximum_client_height),
+        if widget.width() > maximum_client_width or widget.height() > maximum_client_height:
+            widget.resize(
+                min(widget.width(), maximum_client_width),
+                min(widget.height(), maximum_client_height),
             )
-        frame = dialog.frameGeometry()
-        left = min(
-            max(frame.left(), available.left()),
-            available.right() - frame.width() + 1,
+        frame = widget.frameGeometry()
+        left = max(
+            available.left(),
+            min(frame.left(), available.right() - frame.width() + 1),
         )
-        top = min(
-            max(frame.top(), available.top()),
-            available.bottom() - frame.height() + 1,
+        top = max(
+            available.top(),
+            min(frame.top(), available.bottom() - frame.height() + 1),
         )
-        dialog.move(dialog.pos() + QPoint(left - frame.left(), top - frame.top()))
+        offset = QPoint(left - frame.left(), top - frame.top())
+        if not offset.isNull():
+            widget.move(widget.pos() + offset)
 
     dialog_services = DialogServices(
         size_for_screen=_size_dialog_for_parent_screen,
-        clamp_to_screen=_clamp_dialog_frame_to_parent_screen,
+        clamp_to_screen=_fit_window_to_screen,
         literal_label=_literal_label,
         require_value=_required_gui_value,
     )
@@ -1136,6 +1140,9 @@ def create_main_window(
     if show:
         window.show()
         if not preview_samples:
+            # Let Qt lay out the toolbars and measure native frame margins
+            # before fitting the initial window. Later resizes are user-owned.
+            QTimer.singleShot(0, lambda: _fit_window_to_screen(window))
             QTimer.singleShot(0, window.server_lifecycle.startup)
     return app, window
 

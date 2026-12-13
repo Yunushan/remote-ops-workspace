@@ -794,7 +794,7 @@ class TerminalPane(QWidget):
         self.action_grid.setHorizontalSpacing(5)
         self.action_grid.setVerticalSpacing(4)
         header_layout.addLayout(self.action_grid)
-        self._terminal_action_layout: tuple[int, bool, bool] | None = None
+        self._terminal_action_layout: tuple[int, bool, bool, bool] | None = None
         # Start with a compact layout.  At construction time the pane has no
         # negotiated width yet; assuming a wide pane here makes the action
         # grid's size hint widen the entire application before resizeEvent
@@ -936,10 +936,11 @@ class TerminalPane(QWidget):
         # Keep session controls next to the title in a product-style window.
         # A narrow split, a standalone pane and Native retain the stacked grid.
         window = _required_gui_value(self.window(), "terminal window")
-        inline = width >= 500 and window.property("desktopLayout") not in (None, "", "native")
+        product = window.property("desktopLayout") not in (None, "", "native")
+        inline = width >= 500 and product
         compact = inline or width < 620
         columns = 9 if inline or width >= 1500 else 5 if width >= 620 else 9 if width >= 360 else 5
-        layout_key = (columns, compact, inline)
+        layout_key = (columns, compact, inline, product)
         if self._terminal_action_layout == layout_key:
             return
         self._terminal_action_layout = layout_key
@@ -958,7 +959,7 @@ class TerminalPane(QWidget):
         for index, button in enumerate(self.terminal_action_buttons):
             self.action_grid.removeWidget(button)
             button.setToolButtonStyle(style)
-            button.setIcon((self.inline_action_icons if inline else self.native_action_icons)[index])
+            button.setIcon((self.inline_action_icons if product else self.native_action_icons)[index])
             button.setSizePolicy(
                 QSizePolicy.Policy.Fixed if inline else QSizePolicy.Policy.Ignored,
                 QSizePolicy.Policy.Preferred,

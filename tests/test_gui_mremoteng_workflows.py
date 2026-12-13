@@ -264,6 +264,9 @@ def test_connections_tree_f2_renames_raw_profile_and_updates_config(workspace, m
     connections = []
     monkeypatch.setattr(window, "connect_selected", lambda _dry_run: connections.append(window.selected_profile_name()))
     window.select_profile("Beta")
+    # A bare X11 display has no window manager to activate the new window.
+    # F2 is scoped to the focused Connections tree.
+    window.activateWindow()
     tree.setFocus()
     app.processEvents()
     original = window.store.get("Beta", resolve=False)

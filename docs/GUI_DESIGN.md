@@ -5,6 +5,13 @@ Termius-style, Remmina-style and mRemoteNG-style views. See the
 [live desktop gallery](desktop-presets/README.md) for Windows screenshots of
 the first launch, session editor and saved profiles in the five product views.
 
+On startup the desktop fits its frame inside the monitor's work area, allowing
+for display scaling and the taskbar. In a SecureCRT-style window narrower than
+940 logical pixels, the toolbar keeps New Session, Properties, Connect and SFTP
+beside the host and keyword fields. Use the workspace menu by the preset picker for
+the full command list. In the mRemoteNG-style Config pane, focus the property
+list and press **End** to reach Port even when only a few rows fit.
+
 The automated parity checks measure the approved reference dimensions for
 operator workflow, chrome, navigation, panes, tabs, sidebars, toolbars,
 session trees, connected sessions, file and monitoring panels, status bars,

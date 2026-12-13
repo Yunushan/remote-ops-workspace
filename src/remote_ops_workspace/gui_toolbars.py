@@ -1142,8 +1142,13 @@ class WindowToolbars:
             available = window_width - 242 - sum(button.width() for button in buttons)
             self.moba_toolbar_spacer.setMinimumWidth(max(0, available))
             return
+        # Keep both SecureCRT input fields and the preset picker out of
+        # Qt's overflow menu. The workspace menu still lists every command.
+        narrow = cast(QMainWindow, self).width() < 940
         for key, button in self.product_toolbar_button_by_key.items():
-            visible = preset_id == "securecrt" or (preset_id == "remmina" and key in {"import", "refresh"})
+            visible = (
+                preset_id == "securecrt" and (not narrow or key in {"new", "edit", "connect", "files"})
+            ) or (preset_id == "remmina" and key in {"import", "refresh"})
             self.set_toolbar_widget_visible(button, visible)
             button.setFixedSize(24, 26)
             button.setIconSize(QSize(16, 16))

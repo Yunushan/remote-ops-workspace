@@ -977,19 +977,32 @@ class QtHiddenProcess(QObject):
             daemon=True,
         ).start()
 
-    def _close_process_async(self, process: subprocess.Popen[bytes]) -> None:
+    def _close_process_async(
+        self, process: subprocess.Popen[bytes], *, has_waiter: bool = False,
+    ) -> None:
         """Terminate a stale child without making tab teardown wait on it."""
 
         def close_process() -> None:
-            if process.stdin is not None:
-                try:
-                    process.stdin.close()
-                except (OSError, ValueError):
-                    pass
-            if process.poll() is None:
-                try:
+            try:
+                if process.poll() is None:
                     process.kill()
-                except OSError:
+            except OSError:
+                pass
+            # Once Qt has accepted a child, its reader threads own the output
+            # streams and its waiter reaps it. A cancelled start has neither.
+            streams = (process.stdin,) if has_waiter else (
+                process.stdin, process.stdout, process.stderr,
+            )
+            for stream in streams:
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except (OSError, ValueError):
+                        pass
+            if not has_waiter:
+                try:
+                    process.wait(timeout=2.0)
+                except (OSError, subprocess.TimeoutExpired):
                     pass
 
         threading.Thread(
@@ -1463,7 +1476,7 @@ class QtHiddenProcess(QObject):
             self._close_process_async(pending_start[1])
         if process is None:
             return
-        self._close_process_async(process)
+        self._close_process_async(process, has_waiter=True)
 
     def _cancel_pending_start(self) -> bool:
         """Cancel a helper process that has not yet reached the Qt thread."""

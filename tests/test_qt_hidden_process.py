@@ -97,13 +97,17 @@ class _FakeProcess:
         self.kill_error = kill_error
         self.terminate_calls = 0
         self.kill_calls = 0
+        self.wait_called = threading.Event()
+        self.wait_timeout = None
 
     def poll(self) -> int | None:
         if self.poll_error is not None:
             raise self.poll_error
         return self.poll_result
 
-    def wait(self) -> int:
+    def wait(self, timeout: float | None = None) -> int:
+        self.wait_timeout = timeout
+        self.wait_called.set()
         if self.wait_error is not None:
             raise self.wait_error
         return self.wait_result
@@ -281,6 +285,57 @@ def test_hidden_process_write_returns_while_child_stops_reading(qt_app) -> None:
         assert process.property("terminalTransportInputQueuedBytes") == len(payload)
     finally:
         process.close()
+
+
+@pytest.mark.parametrize("close_before_spawn_returns", [False, True])
+def test_hidden_start_cancel_reaps_child_and_closes_all_pipes(
+    qt_app, monkeypatch, close_before_spawn_returns,
+) -> None:
+    """A child discarded before Qt takes ownership has no readers or waiter."""
+    real_popen = qt_terminal_process.subprocess.Popen
+    spawned = threading.Event()
+    release = threading.Event()
+    children = []
+
+    def delayed_spawn(*args, **kwargs):
+        child = real_popen(*args, **kwargs)
+        children.append(child)
+        spawned.set()
+        release.wait(10)
+        return child
+
+    monkeypatch.setattr(qt_terminal_process.subprocess, "Popen", delayed_spawn)
+    process = QtHiddenProcess()
+    process.setProgram(sys.executable)
+    process.setArguments(["-c", "import time; time.sleep(30)"])
+    try:
+        process.start()
+        worker = process._start_thread
+        assert spawned.wait(5)
+        child, = children
+        pipes = (child.stdin, child.stdout, child.stderr)
+        assert all(pipe is not None and not pipe.closed for pipe in pipes)
+        if close_before_spawn_returns:
+            process.close()
+        release.set()
+        worker.join(5)
+        assert not worker.is_alive()
+        if not close_before_spawn_returns:
+            assert process._pending_start[1] is child
+            process.kill()
+        # Polling the child here would reap it and mask the bug.
+        _process_events_until(
+            qt_app,
+            lambda: child.returncode is not None and all(pipe.closed for pipe in pipes),
+        )
+        assert process.state() == qt_core.QProcess.ProcessState.NotRunning
+    finally:
+        release.set()
+        process.close()
+        for child in children:
+            with child:
+                if child.poll() is None:
+                    child.kill()
 
 
 def test_hidden_process_kill_releases_paused_reader_and_finishes(qt_app) -> None:
@@ -587,19 +642,29 @@ def test_hidden_process_async_close_tolerates_stream_and_kill_errors() -> None:
         stdin=broken_stream,
         poll_result=None,
         kill_error=OSError("kill failed"),
+        wait_error=OSError("wait failed"),
+        stdout=_FakeStream(),
+        stderr=_FakeStream(),
     )
     process = QtHiddenProcess()
     process._close_process_async(broken)
-    assert broken_stream.closed.wait(1.0)
-    deadline = time.monotonic() + 1.0
-    while broken.kill_calls == 0 and time.monotonic() < deadline:
-        time.sleep(0.01)
+    assert broken.wait_called.wait(1.0)
+    assert broken.wait_timeout == 2.0
+    assert broken_stream.closed.is_set()
+    assert broken.stdout.closed.is_set() and broken.stderr.closed.is_set()
     assert broken.kill_calls == 1
 
     exited = _FakeProcess(stdin=None, poll_result=0)
     process._close_process_async(exited)
-    time.sleep(0.05)
+    assert exited.wait_called.wait(1.0)
     assert exited.kill_calls == 0
+
+    active = _FakeProcess(stdin=_FakeStream(), stdout=_FakeStream(), stderr=_FakeStream())
+    process._close_process_async(active, has_waiter=True)
+    assert active.stdin.closed.wait(1.0)
+    assert active.kill_calls == 1
+    assert not active.stdout.closed.is_set() and not active.stderr.closed.is_set()
+    assert not active.wait_called.is_set()
     process.close()
 
 
@@ -1020,7 +1085,7 @@ def test_hidden_terminate_and_kill_control_edges(monkeypatch) -> None:
     process.finished.connect(lambda code, status: finished.append((code, status)))
     process.errorOccurred.connect(errors.append)
     closed: list[_FakeProcess] = []
-    monkeypatch.setattr(process, "_close_process_async", closed.append)
+    monkeypatch.setattr(process, "_close_process_async", lambda child, **_kwargs: closed.append(child))
 
     pending = _FakeProcess()
     process._generation = 1
@@ -1127,8 +1192,12 @@ def test_hidden_wait_for_finished_startup_timeout_and_completion() -> None:
 
 def test_hidden_close_and_cancel_pending_start_cleanup(monkeypatch) -> None:
     process = QtHiddenProcess()
-    closed: list[_FakeProcess] = []
-    monkeypatch.setattr(process, "_close_process_async", closed.append)
+    closed: list[tuple[_FakeProcess, bool]] = []
+
+    def record_close(child, *, has_waiter=False):
+        closed.append((child, has_waiter))
+
+    monkeypatch.setattr(process, "_close_process_async", record_close)
     assert process._cancel_pending_start() is False
 
     pending = _FakeProcess()
@@ -1138,7 +1207,7 @@ def test_hidden_close_and_cancel_pending_start_cleanup(monkeypatch) -> None:
     process._pending_start_input.extend(b"queued")
     process._pending_start_close_write = True
     assert process._cancel_pending_start() is True
-    assert closed == [pending]
+    assert closed == [(pending, False)]
     assert process.state() == qt_core.QProcess.ProcessState.NotRunning
     assert process._finished_event.is_set()
 
@@ -1149,7 +1218,7 @@ def test_hidden_close_and_cancel_pending_start_cleanup(monkeypatch) -> None:
     process._pending_start = (process._generation, pending_on_close, None)
     process._process = running_on_close
     process.close()
-    assert closed[-2:] == [pending_on_close, running_on_close]
+    assert closed[-2:] == [(pending_on_close, False), (running_on_close, True)]
 
 
 def test_hidden_delete_later_and_conpty_availability(monkeypatch, qt_app) -> None:

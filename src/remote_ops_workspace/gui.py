@@ -558,13 +558,20 @@ def create_main_window(
         def product_toolbar_icon(self, preset_id: str, icon_key: str, *, size: int = 16) -> QIcon:
             """Return the compact glyph used by the native product toolbar.
 
-            Qt's standard icons are deliberately platform-dependent and read as
-            large application buttons.  The reference products use small,
-            monochrome glyphs, so draw those glyphs into a deterministic pixmap
-            and keep the action's text available through its tooltip/accessibility
-            name.
+            Keep the action text available through the tooltip and accessible
+            name. The dark Session Manager needs light glyphs on both its
+            regular and selected toolbar buttons.
             """
             preset = get_gui_design_preset(preset_id)
+            color = preset.colors.primary
+            if preset_id == "securecrt" and not self.property("guiPreviewSamples"):
+                color = {
+                    "session-manager": "#e4b55a", "sftp": "#e4b55a",
+                    "import-session": "#e4b55a", "delete": "#f48b87",
+                    "connect": "#71d381", "open-connection": "#71d381",
+                    "new-session": "#7fdbaf", "transfer": "#6cdad5",
+                    "tools": "#dedce4", "external-tool": "#dedce4",
+                }.get(icon_key, "#87c6fb")
             # Render the tiny product glyphs at the screen scale factor.  A
             # 14px pixmap painted directly at device resolution is visibly
             # soft on 125%/150% Windows displays, which is especially obvious
@@ -590,7 +597,7 @@ def create_main_window(
                     draw_securecrt_toolbar_icon(
                         painter,
                         icon_key,
-                        QColor(preset.colors.primary),
+                        QColor(color),
                         QColor(preset.colors.window),
                         QColor(preset.colors.control_text),
                         QColor(preset.colors.sidebar_muted),

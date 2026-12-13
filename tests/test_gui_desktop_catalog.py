@@ -13,6 +13,8 @@ def desktop(tmp_path, monkeypatch):
         monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setenv("ROW_HOME", str(tmp_path / "profiles"))
     pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
     from remote_ops_workspace.gui import create_main_window
 
     app, window = create_main_window(["test-desktop"], show=False)
@@ -23,6 +25,10 @@ def desktop(tmp_path, monkeypatch):
     yield app, window
     window.close()
     app.processEvents()
+    # Dispose the window and its item delegates while the native Qt event
+    # dispatcher is still running, including when another test reuses the app.
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
 
 
 def save_connections(window):
@@ -114,7 +120,18 @@ def test_moba_home_theme_buttons_rail_and_editor(desktop, monkeypatch):
     dialog.show()
     app.processEvents()
     protocols = dialog.findChild(QWidget, "mobaSessionProtocolChoices")
-    assert protocols.layout().columnCount() in (6, 12)
+    assert protocols.columns in (6, 12)
+    # The editor can move to a smaller display after it has opened. Every
+    # action must remain reachable without horizontal scrolling.
+    for width, count in ((540, 6), (880, 12)):
+        dialog.resize(width, 600)
+        app.processEvents()
+        assert protocols.columns == count
+        assert all(protocols.rect().contains(button.geometry()) for button in protocols.buttons)
+        assert len({button.y() for button in protocols.buttons}) == 12 // count
+    protocols.arrange(335)
+    assert protocols.columns == 4
+    assert all(not dialog.profile_tabs.tabIcon(i).isNull() for i in range(4))
     assert dialog.buttons.centerButtons()
     dialog.reject()
     assert not window.moba_ribbon_icon("unrecognized", "#ff9900", size=16).isNull()
@@ -285,7 +302,9 @@ def test_vault_group_navigation_filter_context_menu_and_open(desktop, monkeypatc
     window.vault_button.click()
     assert window.tab_role(window.tabs.currentIndex()) == "home"
     assert window.findChild(HostCatalog, "hostCatalog") is catalog
+    home = window.tabs.currentWidget()
     window.tabs.removeTab(window.find_tab_by_role("home"))
+    home.deleteLater()
     window.open_host_catalog()
     assert window.tab_role(window.tabs.currentIndex()) == "home"
 

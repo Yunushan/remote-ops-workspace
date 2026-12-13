@@ -926,6 +926,7 @@ class WindowToolbars:
         self.layout_toolbar.setProperty("productChromePreset", preset.id)
         self.layout_toolbar.setMinimumHeight(0)
         self.layout_toolbar.setMaximumHeight(16777215)
+        self.view_label.setMaximumWidth(42 if compact and is_moba else 16777215)
         self.design_select.setMinimumWidth(150)
         self.design_select.setMaximumWidth(180)
         for widget in (self.layout_label, self.layout_select, self.design_select, self.search_input):
@@ -1111,7 +1112,7 @@ class WindowToolbars:
         height = {"mobaxterm": 54, "termius": 44, "remmina": 40}.get(preset_id, 32)
         self.main_toolbar.setFixedHeight(height)
         self.layout_toolbar.setFixedHeight(height)
-        self.set_toolbar_widget_visible(self.view_label, False)
+        self.set_toolbar_widget_visible(self.view_label, moba)
         self.design_select.setFixedSize(132, 24)
         self.search_input.setMaximumWidth(144)
         self.search_input.setMinimumWidth(82)
@@ -1122,13 +1123,23 @@ class WindowToolbars:
             window_width = cast(QMainWindow, self).width()
             buttons = (*self.moba_ribbon_buttons, self.moba_x_server_button, self.moba_exit_button)
             base_width = min(66, max(48, (window_width - 254) // len(buttons)))
-            for button in buttons:
-                label_width = min(68, button.fontMetrics().horizontalAdvance(button.text()) + 10)
-                button.setFixedSize(max(label_width, base_width), 50)
+            widths = [
+                max(base_width, min(68, button.fontMetrics().horizontalAdvance(button.text()) + 10))
+                for button in buttons
+            ]
+            # Some platform fonts have substantially wider fallback metrics.
+            # Keep the picker reachable even if the ribbon has to use icons.
+            scale = min(1.0, (window_width - 230) / sum(widths))
+            for button, width in zip(buttons, widths, strict=True):
+                button.setToolButtonStyle(
+                    Qt.ToolButtonStyle.ToolButtonIconOnly if window_width < 960
+                    else Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+                )
+                button.setFixedSize(max(34, int(width * scale)), 50)
                 button.setIconSize(QSize(26, 26))
             # Reserve the preset selector and toolbar margins, then align
             # X server and Exit against the far end of the remaining space.
-            available = window_width - 208 - sum(button.width() for button in buttons)
+            available = window_width - 242 - sum(button.width() for button in buttons)
             self.moba_toolbar_spacer.setMinimumWidth(max(0, available))
             return
         for key, button in self.product_toolbar_button_by_key.items():

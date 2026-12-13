@@ -49,11 +49,12 @@ class AppearancePicker(QFrame):
         self.owner = window
         self.setMaximumWidth(540)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setContentsMargins(27, 8, 27, 8)
         title = QLabel("Select your favorite theme")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
         choices = QHBoxLayout()
+        choices.setSpacing(62)
         for label, light in (("Light", True), ("Dark", False)):
             button = QToolButton()
             button.setText(label)

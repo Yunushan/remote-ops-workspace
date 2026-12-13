@@ -273,7 +273,8 @@ class SecureCrtWorkspace:
         self.securecrt_session_filter.setPlaceholderText(chrome.filter_placeholder)
         self.securecrt_session_filter.setAccessibleName(chrome.filter_placeholder)
         self.securecrt_session_filter.setToolTip(
-            "Filter saved sessions (Alt+K). Press Enter to select the first match."
+            "Filter saved sessions (Alt+K). Press Enter to select the first match. "
+            "On the Start Page, Ctrl+K opens the session finder."
         )
         self.securecrt_session_filter.setClearButtonEnabled(True)
         self.securecrt_session_filter.setProperty("secureCrtSessionManagerLiveFilterHeight", chrome.live_filter_height)

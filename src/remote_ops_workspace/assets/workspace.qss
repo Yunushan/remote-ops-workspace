@@ -1317,6 +1317,7 @@ QMainWindow[desktopLayout="mobaxterm"] QLabel#mobaHomeTitle {
 QMainWindow[desktopLayout="mobaxterm"] QPushButton#mobaHomeAction,
 QMainWindow[desktopLayout="mobaxterm"] QPushButton#mobaHomePrimaryAction {
   font: 10pt "Segoe UI"; background: #323232; color: #e6e6e6; border: 1px solid #666;
+  padding: 2px 6px; min-height: 26px;
 }
 QMainWindow[desktopLayout="mobaxterm"] QPushButton#mobaHomePrimaryAction {
   border-color: #88a5d5;
@@ -1431,6 +1432,13 @@ QMainWindow[desktopLayout="securecrt"] QSplitter::handle {
 }
 QMainWindow[desktopLayout="securecrt"] QToolBar#layoutToolbar QToolButton {
   background: #404046; color: #e8e8e8; padding: 1px; border: none;
+}
+QMainWindow[desktopLayout="securecrt"] QToolButton#productToolbarButton[interactionState="active"],
+QMainWindow[desktopLayout="securecrt"] QToolButton#productToolbarButton[interactionState="checked"] {
+  background: #37485b; border: 1px solid #4d6b88;
+}
+QMainWindow[desktopLayout="securecrt"] QToolButton#productToolbarButton:enabled:hover {
+  background: #525967; border-color: #808da0;
 }
 QMainWindow[desktopLayout="securecrt"] QMenuBar::item:selected,
 QMainWindow[desktopLayout="securecrt"] QToolBar#layoutToolbar QToolButton:hover { background: #55555d; }
@@ -1574,6 +1582,7 @@ QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QMenuBar#mobaTopMenuBar
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QTabBar#sessionTabBar,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QFrame#mobaAppearance,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QWidget#mobaRail,
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QWidget#mobaRail QToolButton#mobaRailAccent,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QWidget#mobaRail QToolButton,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QStatusBar#statusBar {
   background: #f4f6f9; color: #202830; border-color: #bdc5ce;
@@ -1588,6 +1597,8 @@ QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QLineEdit#homeSearch {
   background: white; color: #1d2837; border-color: #a4b0ba;
 }
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QToolButton#mobaRibbonButton,
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QToolButton#mobaXServerAction,
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QToolButton#mobaExitAction,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QToolBar QLabel,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QStatusBar#statusBar QLabel,
 QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QFrame#mobaHomeWelcomeSurface QLabel,
@@ -1617,10 +1628,21 @@ QDialog[profilePresentation="mobaxterm"] QWidget#mobaSessionProtocolChoices QToo
   border-color: #777; background: #343c44; color: white;
 }
 QDialog[profilePresentation="mobaxterm"] QGroupBox#mobaSessionBasic {
-  margin-top: 8px; padding-top: 5px; border: 1px solid #787878;
+  margin-top: 12px; padding: 8px 10px 5px; border: 1px solid #898989; color: ${control_text};
 }
 QDialog[profilePresentation="mobaxterm"] QGroupBox#mobaSessionBasic::title {
-  subcontrol-origin: margin; subcontrol-position: top left; left: 7px; padding: 0 4px;
+  subcontrol-origin: margin; subcontrol-position: top left; left: 0; padding: 2px 12px;
+  border: 1px solid #898989; border-bottom: none; background: ${pane}; color: ${control_text};
+}
+QDialog[profilePresentation="mobaxterm"] QTabWidget#mobaSessionEditorTabs::pane {
+  border: 1px solid #898989;
+}
+QDialog[profilePresentation="mobaxterm"] QTabWidget#mobaSessionEditorTabs QTabBar::tab {
+  padding: 5px 11px; border: 1px solid #777; border-bottom: none;
+  background: ${control}; color: ${control_text};
+}
+QDialog[profilePresentation="mobaxterm"] QTabWidget#mobaSessionEditorTabs QTabBar::tab:selected {
+  background: ${pane}; border-top: 2px solid ${primary};
 }
 QDialog[profilePresentation="mobaxterm"] QLineEdit,
 QDialog[profilePresentation="mobaxterm"] QComboBox {

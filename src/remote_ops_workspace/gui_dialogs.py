@@ -41,6 +41,7 @@ from .file_transfer import (
     parse_transfer_item_spec,
     preview_local_path,
 )
+from .gui_desktop_icons import desktop_icon
 from .gui_editors import (
     layout_from_editor_data,
     layout_to_editor_data,
@@ -91,6 +92,32 @@ class ScreenBoundedDialog(QDialog):
     def showEvent(self, event: QShowEvent | None) -> None:
         super().showEvent(event)
         QTimer.singleShot(0, lambda: self.services.clamp_to_screen(self))
+
+
+class SessionProtocolGrid(QWidget):
+    """Keep every protocol reachable when the editor's viewport narrows."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("mobaSessionProtocolChoices")
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(2)
+        self.buttons: list[QToolButton] = []
+        self.columns = 0
+
+    def arrange(self, width: int) -> None:
+        columns = 12 if width >= 756 else 6 if width >= 378 else 4
+        if self.columns == columns:
+            return
+        self.columns = columns
+        for index, button in enumerate(self.buttons):
+            self.grid.removeWidget(button)
+            self.grid.addWidget(button, index // columns, index % columns)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.arrange(event.size().width())
 
 
 class ProfileDialog(ScreenBoundedDialog):
@@ -193,6 +220,14 @@ class ProfileDialog(ScreenBoundedDialog):
                 page_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
                 page_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
                 index = self.profile_tabs.addTab(page, section)
+                if moba:
+                    symbol, color = {
+                        "Advanced": ("key", "#efaa43"),
+                        "Terminal": ("terminal", "#539cd7"),
+                        "Network": ("forward", "#24b4aa"),
+                        "Bookmark": ("folder", "#e9b032"),
+                    }[section]
+                    self.profile_tabs.setTabIcon(index, desktop_icon(symbol, color))
                 for key in keys:
                     field_forms[key] = page_form
                     self.profile_tab_indices[key] = index
@@ -260,6 +295,8 @@ class ProfileDialog(ScreenBoundedDialog):
             if moba and isinstance(widget, QComboBox):
                 form.addRow(self.moba_protocol_choices(widget, protocol_icon))
                 label = "All protocols"
+            if moba and key == "host":
+                label = "Remote host"
             field_forms.get(key, form).addRow(label, widget)
 
         if moba:
@@ -340,6 +377,13 @@ class ProfileDialog(ScreenBoundedDialog):
         )
         self.save_button.setObjectName("primaryAction")
         self.save_button.setDefault(True)
+        if moba:
+            self.save_button.setIcon(desktop_icon("finish", "#54da87"))
+            cancel = self.services.require_value(
+                self.buttons.button(QDialogButtonBox.StandardButton.Cancel),
+                "profile dialog cancel button",
+            )
+            cancel.setIcon(desktop_icon("cancel", "#ea685e"))
         self.buttons.accepted.connect(self.submit)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
@@ -349,11 +393,7 @@ class ProfileDialog(ScreenBoundedDialog):
     def moba_protocol_choices(
         self, selector: QComboBox, icon_for: Callable[[str], QIcon] | None,
     ) -> QWidget:
-        choices = QWidget()
-        choices.setObjectName("mobaSessionProtocolChoices")
-        layout = QGridLayout(choices)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(2)
+        choices = SessionProtocolGrid()
         group = QButtonGroup(choices)
         actions = (
             ("ssh", "SSH"), ("telnet", "Telnet"), ("rsh", "Rsh"), ("xdmcp", "XDMCP"),
@@ -361,8 +401,7 @@ class ProfileDialog(ScreenBoundedDialog):
             ("serial", "Serial"), ("local-shell", "Shell"), ("https", "Browser"), ("mosh", "Mosh"),
         )
         buttons: dict[str, QToolButton] = {}
-        columns = len(actions) if self.width() >= 810 else 6
-        for index, (protocol, label) in enumerate(actions):
+        for protocol, label in actions:
             button = QToolButton(choices)
             button.setObjectName(f"mobaSessionProtocol-{protocol}")
             button.setText(label)
@@ -371,14 +410,15 @@ class ProfileDialog(ScreenBoundedDialog):
             button.setCheckable(True)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+            button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             if icon_for is not None:
                 button.setIcon(icon_for(protocol))
                 button.setIconSize(QSize(21, 21))
             button.clicked.connect(lambda _checked=False, name=protocol: selector.setCurrentText(name))
             group.addButton(button)
             buttons[protocol] = button
-            layout.addWidget(button, index // columns, index % columns)
+            choices.buttons.append(button)
+        choices.arrange(self.width() - 44)
 
         def sync_selection(protocol: str) -> None:
             group.setExclusive(False)

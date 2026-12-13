@@ -296,7 +296,6 @@ class WindowHome:
                 layout.addStretch(2)
                 if design_id == "securecrt":
                     self.add_session_finder(box, browser)
-                    self.securecrt_session_filter.setToolTip("Filter sessions or press Ctrl+K on the Start Page to search.")
             self.add_workspace_tab(
                 box, gui_design_home_tab_label(design_id),
                 select=self.tabs.count() == 0 if select is None else select, role="home",

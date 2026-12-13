@@ -126,6 +126,8 @@ def load_release_json(
         with urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
         raise RuntimeError(f"could not read published GitHub release: {exc}") from exc
 
 

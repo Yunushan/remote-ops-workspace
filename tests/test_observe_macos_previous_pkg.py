@@ -2415,6 +2415,7 @@ class NetworkFailureDiagnosticTests(unittest.TestCase):
                 with self.assertRaises(M.urllib.error.HTTPError) as caught:
                     M.fetch(api, 7, FakeBudget(), network_operation="release-api", network_pass="before")
                 self.assertIs(caught.exception, error)
+                self.assertTrue(error.closed)
                 record = M.network_refusal_projection()
             self.assertEqual(opener.open.call_count, 1)
             self.assertEqual(record["network_operation"], "release-api")
@@ -2431,6 +2432,7 @@ class NetworkFailureDiagnosticTests(unittest.TestCase):
 
         for status in (False, 99, 600, "PRIVATE-" * 1000, PrivateValue()):
             error = M.urllib.error.HTTPError("PRIVATE-url", 500, "PRIVATE-message", None, None)
+            self.addCleanup(error.close)
             error.code = status
             with (
                 self.subTest(status_type=type(status).__name__),
@@ -2457,11 +2459,9 @@ class NetworkFailureDiagnosticTests(unittest.TestCase):
         with (
             patch.object(M, "SOURCE_BINDING", {}),
             patch.object(M, "REFUSAL_CONTEXT", context),
+            M.urllib.error.HTTPError("PRIVATE", 403, "PRIVATE", None, None) as failure,
         ):
-            M.network_checkpoint(
-                "release-api", "before",
-                M.urllib.error.HTTPError("PRIVATE", 403, "PRIVATE", None, None),
-            )
+            M.network_checkpoint("release-api", "before", failure)
             self.assertIsNotNone(M.network_refusal_projection())
             M.network_checkpoint("tag-api", "after")
             self.assertEqual(context["observed"], {

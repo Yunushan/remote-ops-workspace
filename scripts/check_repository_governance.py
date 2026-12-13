@@ -637,6 +637,7 @@ def _fetch_github_json(url: str, *, label: str) -> Any:
             with urlopen(request, timeout=30) as response:
                 value = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
+            exc.close()
             raise RuntimeError(f"GitHub {label} request failed: {exc}") from exc
         except (URLError, TimeoutError) as exc:
             gh = shutil.which("gh")

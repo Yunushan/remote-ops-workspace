@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -38,7 +39,12 @@ SOURCE_DISTRIBUTIONS = {
 
 
 def download_locked_source(url: str, digest: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=45) as response:
+    try:
+        response = urllib.request.urlopen(url, timeout=45)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise
+    with response:
         if response.geturl() != url:
             raise ValueError(f"unexpected redirect for {url}")
         data = response.read(MAX_SOURCE_BYTES + 1)

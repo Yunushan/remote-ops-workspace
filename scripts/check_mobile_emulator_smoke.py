@@ -255,6 +255,8 @@ def wait_for_web_url(url: str, timeout_seconds: float = DEFAULT_WEB_READY_TIMEOU
                     return
                 last_error = f"HTTP {response.status}"
         except (OSError, urllib.error.URLError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
             last_error = str(exc)
         time.sleep(1)
     raise SystemExit(f"Web/PWA server did not become reachable at {url}: {last_error}")

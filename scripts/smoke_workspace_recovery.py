@@ -178,6 +178,7 @@ def download_previous_wheel(path: Path) -> None:
                 data = response.read(EXPECTED_WHEEL_SIZE + 1)
             break
         except urllib.error.HTTPError as exc:
+            exc.close()
             if attempt == 2 or exc.code not in {429, 500, 502, 503, 504}:
                 raise
         except (TimeoutError, urllib.error.URLError) as exc:

@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -785,11 +786,11 @@ def test_non_success_response_is_closed_without_reading_body(monkeypatch):
 
 
 def test_approved_redirect_keeps_requests_credential_free_and_closes_old_response(monkeypatch):
-    requests, handlers, closed = [], [], []
+    requests, handlers = [], []
     response = Response([b"ok"])
     error = channel.urllib.error.HTTPError(policy_data()["manifest_url"], 302, "not public",
                                            {"Location": "https://assets.invalid/manifest.json"}, None)
-    error.close = lambda: closed.append(True)
+    error.close = Mock(wraps=error.close)
 
     class Opener:
         def open(self, request, **kwargs):
@@ -805,26 +806,31 @@ def test_approved_redirect_keeps_requests_credential_free_and_closes_old_respons
     monkeypatch.setattr(channel.urllib.request, "build_opener", build)
     assert channel._open_response(policy_data()["manifest_url"], policy_data(), float("inf")) is response
     assert [request.full_url for request, _kwargs in requests] == [policy_data()["manifest_url"], "https://assets.invalid/manifest.json"]
-    assert closed == [True]
+    error.close.assert_called_once_with()
+    assert error.closed
     assert handlers[0].proxies == {} and handlers[1].redirect_request(None) is None
     assert all(set(key.lower() for key in request.headers) == {"user-agent", "accept", "accept-encoding"}
                and request.data is None for request, _kwargs in requests)
 
 
 def test_redirect_limit_refuses_loop_and_closes_every_http_error(monkeypatch):
-    calls, closed = [], []
+    calls, errors = [], []
 
     class Opener:
         def open(self, request, **_kwargs):
             calls.append(request.full_url)
             error = channel.urllib.error.HTTPError(request.full_url, 302, "not public", {"Location": request.full_url}, None)
-            error.close = lambda: closed.append(True)
+            error.close = Mock(wraps=error.close)
+            errors.append(error)
             raise error
 
     monkeypatch.setattr(channel.urllib.request, "build_opener", lambda *_args: Opener())
     with pytest.raises(channel.UpdateError, match="https-response-refused"):
         channel._open_response(policy_data()["manifest_url"], policy_data(), float("inf"))
-    assert len(calls) == 2 and closed == [True, True]
+    assert len(calls) == len(errors) == 2
+    for error in errors:
+        error.close.assert_called_once_with()
+        assert error.closed
 
 
 @pytest.mark.parametrize(("hostname_check", "verify_mode"), [(False, channel.ssl.CERT_REQUIRED), (True, channel.ssl.CERT_NONE)])

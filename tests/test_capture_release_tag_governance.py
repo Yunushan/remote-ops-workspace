@@ -234,7 +234,8 @@ def test_fetch_retries_a_missing_signature_without_mixing_proof_commits(monkeypa
         name, commit = url.split("/contents/")[1].split("?ref=")
         reads.append((name, commit))
         if name == fetch.SIGNATURE and commit == "a" * 40:
-            raise RuntimeError("content unavailable") from HTTPError(url, 404, "Not Found", {}, None)
+            with HTTPError(url, 404, "Not Found", {}, None) as error:
+                raise RuntimeError("content unavailable") from error
         data = (name + commit).encode()
         return {
             "type": "file", "path": name, "encoding": "base64", "size": len(data),
@@ -263,7 +264,8 @@ def test_fetch_keeps_the_proof_deadline_and_propagates_forbidden_reads(monkeypat
     def github(url, _token, *, api_version):
         if "/git/ref/" in url:
             return {"ref": ref, "object": {"type": "commit", "sha": "a" * 40}}, {}
-        raise RuntimeError("content request failed") from HTTPError(url, status, "fixture error", {}, None)
+        with HTTPError(url, status, "fixture error", {}, None) as error:
+            raise RuntimeError("content request failed") from error
 
     monkeypatch.setattr(fetch, "time", SimpleNamespace(monotonic=lambda: next(observations), sleep=waits.append))
     monkeypatch.setattr(fetch, "get_json", github)

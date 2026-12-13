@@ -129,11 +129,14 @@ def test_download_is_bounded_and_hash_checked_before_save(tmp_path, monkeypatch)
 @pytest.mark.parametrize("status, attempts", [(503, 3), (404, 1)])
 def test_download_retries_only_bounded_transient_http_failures(tmp_path, monkeypatch, status, attempts):
     smoke = _load_smoke()
-    calls, waits = [], []
+    calls, waits, failures = [], [], []
 
     def unavailable(url, timeout):
+        assert all(error.closed for error in failures)
         calls.append((url, timeout))
-        raise smoke.urllib.error.HTTPError(url, status, "unavailable", {}, None)
+        error = smoke.urllib.error.HTTPError(url, status, "unavailable", {}, None)
+        failures.append(error)
+        raise error
 
     monkeypatch.setattr(smoke.urllib.request, "urlopen", unavailable)
     monkeypatch.setattr(smoke.time, "sleep", waits.append)
@@ -141,6 +144,7 @@ def test_download_retries_only_bounded_transient_http_failures(tmp_path, monkeyp
     with pytest.raises(smoke.urllib.error.HTTPError):
         smoke.download_previous_wheel(wheel)
     assert len(calls) == attempts
+    assert all(error.closed for error in failures)
     assert calls[0] == (smoke.EXPECTED_WHEEL_URL, 30)
     assert waits == ([1, 2] if attempts == 3 else [])
     assert not wheel.exists()

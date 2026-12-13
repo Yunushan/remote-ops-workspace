@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Iterator
@@ -321,7 +322,12 @@ def fetch_upstream_checksum(key: str, url: str, filename: str) -> str:
         url,
         headers={"User-Agent": "remote-ops-workspace-release-check/1.0"},
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
+    try:
+        response = urllib.request.urlopen(request, timeout=30)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise
+    with response:
         final_url = urlsplit(response.geturl())
         if response.status != 200 or final_url.scheme != "https" or final_url.hostname != urlsplit(url).hostname:
             raise ValueError("upstream checksum request left its pinned HTTPS host")

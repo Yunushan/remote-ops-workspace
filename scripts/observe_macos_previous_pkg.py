@@ -1973,9 +1973,11 @@ def fetch(url, maximum, commands, destination=None, *,
         raise
     finally:
         api_credential = None
-        if api_requested:
+        if api_requested or isinstance(selected_error, urllib.error.HTTPError):
             try:
-                _cleanup_metadata_api_request(request, opened_response, selected_error)
+                _cleanup_metadata_api_request(
+                    request if api_requested else None, opened_response, selected_error,
+                )
             except BaseException:
                 if selected_error is None:
                     raise Refusal("metadata-api-credential-cleanup-failed") from None

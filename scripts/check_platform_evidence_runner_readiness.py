@@ -252,6 +252,8 @@ def fetch_all_runners(fetcher: ApiFetcher) -> tuple[list[dict[str, Any]], list[s
         try:
             payload = fetcher(endpoint)
         except Exception as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
             return [], [fetch_failure(endpoint, exc)]
         page_runners = payload.get("runners")
         total_count = payload.get("total_count")

@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ios-open-url-attempts",
         type=int,
         default=DEFAULT_IOS_OPEN_URL_ATTEMPTS,
-        help="Retry budget for first-boot iOS simulator URL opening.",
+        help="Maximum iOS navigation attempts, including page delivery when a server log is supplied.",
     )
     parser.add_argument(
         "--ios-version",
@@ -191,21 +191,13 @@ def check_ios(
 ) -> int:
     require_tool("xcrun")
     wait_for_web_url(url)
-    if server_log is not None:
-        parsed = urlsplit(url)
-        marker = f"row_ios_probe={secrets.token_hex(16)}"
-        query = f"{parsed.query}&{marker}" if parsed.query else marker
-        url = urlunsplit(parsed._replace(query=query))
-        request_target = f"{parsed.path or '/'}?{query}"
     runtime = latest_ios_runtime(required_version=required_version)
     udid = create_ios_simulator(runtime["identifier"])
     try:
         run(["xcrun", "simctl", "boot", udid], check=False)
         run(["xcrun", "simctl", "bootstatus", udid, "-b"])
         warm_ios_browser(udid)
-        open_ios_url(udid, url, attempts=open_url_attempts)
-        if server_log is not None:
-            wait_for_ios_page_request(server_log, request_target)
+        open_ios_url(udid, url, attempts=open_url_attempts, server_log=server_log)
         time.sleep(5)
         target = out_dir / "ios-simulator-web-pwa.png"
         capture_ios_screenshot(udid, target)
@@ -216,6 +208,10 @@ def check_ios(
     finally:
         run(["xcrun", "simctl", "shutdown", udid], check=False)
         run(["xcrun", "simctl", "delete", udid], check=False)
+
+
+class IOSPageRequestTimeout(SystemExit):
+    """Safari accepted a navigation but never fetched its exact page."""
 
 
 def wait_for_ios_page_request(
@@ -230,7 +226,7 @@ def wait_for_ios_page_request(
                     print("iOS simulator Web/PWA page request returned HTTP 200")
                     return
             time.sleep(0.5)
-    raise SystemExit("iOS simulator did not receive HTTP 200 for the Web/PWA page")
+    raise IOSPageRequestTimeout("iOS simulator did not receive HTTP 200 for the Web/PWA page")
 
 
 def capture_ios_screenshot(udid: str, target: Path) -> None:
@@ -255,6 +251,8 @@ def wait_for_web_url(url: str, timeout_seconds: float = DEFAULT_WEB_READY_TIMEOU
                     return
                 last_error = f"HTTP {response.status}"
         except (OSError, urllib.error.URLError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
             last_error = str(exc)
         time.sleep(1)
     raise SystemExit(f"Web/PWA server did not become reachable at {url}: {last_error}")
@@ -271,15 +269,32 @@ def open_ios_url(
     *,
     attempts: int = DEFAULT_IOS_OPEN_URL_ATTEMPTS,
     retry_delay_seconds: float = DEFAULT_IOS_OPEN_URL_RETRY_DELAY_SECONDS,
+    server_log: Path | None = None,
 ) -> None:
     if attempts < 1:
         raise SystemExit("--ios-open-url-attempts must be at least 1")
     last_error = ""
     for attempt in range(1, attempts + 1):
-        result = run(["xcrun", "simctl", "openurl", udid, url], check=False)
-        if result.returncode == 0:
+        destination = url
+        if server_log is not None:
+            # A late response from an earlier attempt must not qualify this one.
+            parsed = urlsplit(url)
+            marker = f"row_ios_probe={secrets.token_hex(16)}"
+            query = f"{parsed.query}&{marker}" if parsed.query else marker
+            destination = urlunsplit(parsed._replace(query=query))
+            request_target = f"{parsed.path or '/'}?{query}"
+        result = run(["xcrun", "simctl", "openurl", udid, destination], check=False)
+        if result.returncode != 0:
+            last_error = result.stderr.strip()
+        elif server_log is None:
             return
-        last_error = result.stderr.strip()
+        else:
+            try:
+                wait_for_ios_page_request(server_log, request_target)
+            except IOSPageRequestTimeout as exc:
+                last_error = str(exc)
+            else:
+                return
         print(
             f"iOS simulator openurl attempt {attempt}/{attempts} failed: {last_error}",
             file=sys.stderr,

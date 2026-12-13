@@ -322,7 +322,8 @@ class GitHubClient:
                     ) from None
                 except urllib.error.URLError:
                     raise RuntimeError("GitHub artifact download failed to connect") from None
-            detail = exc.read(2000).decode("utf-8", errors="replace")
+            with exc:
+                detail = exc.read(2000).decode("utf-8", errors="replace")
             raise RuntimeError(f"GitHub API {url} failed with HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise RuntimeError(f"GitHub API {url} failed: {exc.reason}") from exc

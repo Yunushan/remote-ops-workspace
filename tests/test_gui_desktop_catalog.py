@@ -42,6 +42,36 @@ def save_connections(window):
     window.refresh_profiles()
 
 
+def test_desktop_startup_fits_the_work_area_on_a_scaled_display(tmp_path, monkeypatch):
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QCoreApplication, QEvent, QRect
+    from PyQt6.QtGui import QScreen
+
+    from remote_ops_workspace.gui import create_main_window
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
+    monkeypatch.setenv("ROW_HOME", str(tmp_path / "scaled-desktop"))
+    # A short work area with a taskbar on the side and reserved space above.
+    work_area = QRect(7, 9, 744, 460)
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _screen: QRect(work_area))
+    app, window = create_main_window(["scaled-desktop"], show=True)
+    try:
+        app.processEvents()
+        assert work_area.contains(window.frameGeometry())
+        for preset in ("mobaxterm", "mremoteng", "mobaxterm", "securecrt", "remmina", "termius", "native"):
+            window.set_design_preset(preset)
+            app.processEvents()
+            assert work_area.contains(window.frameGeometry()), preset
+            assert window.design_select.isVisible()
+            assert window.layout_toolbar.rect().contains(window.design_select.geometry()), preset
+            assert window.statusBar().isVisible()
+            assert window.rect().contains(window.statusBar().geometry())
+    finally:
+        window.close()
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
 def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     from PyQt6.QtWidgets import QWidget
 
@@ -72,6 +102,60 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     assert window.left_panel.isVisible() and window.log.isVisible()
     assert window.root_splitter.handleWidth() == 9
     assert not window.workspace_menu_button.isVisible()
+
+
+def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
+    from PyQt6.QtCore import QEventLoop, Qt
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    # Start on a short screen. Qt uses the previous layout's minimum
+    # height for a single resize requested while the layout is changing.
+    window.resize(744, 440)
+    app.processEvents()
+    pane = window.new_terminal_pane(TerminalPanePlan(title="Shell", command=[], source="test"), autostart=False)
+    window.add_workspace_tab(pane, "Shell", role="terminal")
+    window.set_workspace_tab_index(window.tabs.indexOf(pane))
+    app.processEvents()
+    assert window.height() == 440
+    for preset in ("securecrt", "mobaxterm", "remmina", "native", "termius", "native"):
+        window.set_design_preset(preset)
+        app.processEvents()
+        assert window.layout_toolbar.rect().contains(window.design_select.geometry()), preset
+        if preset == "securecrt":
+            assert window.securecrt_host_input.isVisible() and window.securecrt_keyword_input.isVisible()
+            assert window.workspace_menu_button.isVisible()
+            assert not window.import_profile_button.isVisible()
+            window.populate_workspace_menu()
+            assert len(window.workspace_menu_button.menu().actions()) == len(window.main_toolbar_buttons)
+        if preset in {"securecrt", "mobaxterm"}:
+            assert pane.width() < 500
+            assert pane.start_button.icon().cacheKey() == pane.inline_action_icons[0].cacheKey()
+        if preset == "native":
+            assert pane.start_button.icon().cacheKey() == pane.native_action_icons[0].cacheKey()
+            assert window.log.isVisible()
+            assert window.height() == 440
+            assert pane.output.viewport().height() >= 2 * pane.output.fontMetrics().lineSpacing()
+    # Exercise both layouts when a larger window fits on the display.
+    # Windows caps oversized requests on high-DPI monitors.
+    expanded_height = min(720, max(440, window.screen().availableGeometry().height() - 40))
+    for height in (expanded_height, min(500, expanded_height), 440, expanded_height):
+        window.resize(1024, height)
+        # Drain layout requests posted by the splitter and toolbars while
+        # resizing, so the next resize uses the new minimum height.
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 100)
+        assert window.height() == height
+        if height < 540:
+            assert pane.start_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+            assert window.main_toolbar_buttons[0].maximumHeight() == 32
+        else:
+            assert pane.start_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+            assert window.main_toolbar_buttons[0].minimumHeight() >= 40
+    window.set_design_preset("securecrt")
+    window.resize(1024, 720)
+    app.processEvents()
+    assert window.import_profile_button.isVisible()
 
 
 def test_switching_presets_releases_permanent_tab_close_buttons(desktop):
@@ -327,14 +411,17 @@ def test_light_profile_sections_keep_readable_labels_on_a_dark_desktop(desktop):
 def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):
     from PyQt6.QtCore import QModelIndex, QRect, Qt
     from PyQt6.QtTest import QTest
-    from PyQt6.QtWidgets import QLineEdit, QToolButton
+    from PyQt6.QtWidgets import QLineEdit, QToolButton, QTreeWidget
 
     app, window = desktop
     save_connections(window)
     window.set_design_preset("mremoteng")
+    # Some window managers constrain a pre-show resize to the work area.
+    window.resize(1220, 760)
     app.processEvents()
     assert window.mremoteng_tree_tools.isVisible()
-    assert window.mremoteng_left_property_grid_panel.height() > 200
+    dock = window.mremoteng_left_property_grid_panel
+    assert dock.isVisible() and dock.height() > 200
     assert window.log.height() < 40
     tree = window.profile_list
     tree.drawBranches(None, QRect(), QModelIndex())
@@ -344,8 +431,21 @@ def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):
     window.grab()
     tools[1].click()
     assert tree.topLevelItem(0).isExpanded()
+    window.resize(920, 460)
+    app.processEvents()
+    available = tree.viewport().height()
     window.select_profile("Windows")
+    app.processEvents()
     assert window.mremoteng_protocol_label.text() == "RDP"
+    assert tree.viewport().height() >= available - 1
+    assert tree.viewport().rect().intersects(tree.visualItemRect(tree.currentItem()))
+    grid = dock.findChild(QTreeWidget, "mRemoteNgConnectionProperties")
+    grid.setFocus()
+    QTest.keyClick(grid, Qt.Key.Key_End)
+    app.processEvents()
+    assert grid.currentItem().text(0) == "Port"
+    assert grid.currentItem().text(1) == "3391"
+    assert grid.viewport().rect().contains(grid.visualItemRect(grid.currentItem()))
     window.grab()
     window.set_design_preset("securecrt")
     app.processEvents()
@@ -590,7 +690,20 @@ def test_connected_controls_follow_the_preset_and_keep_real_tabs_reachable(deskt
     window.set_design_preset("native")
     app.processEvents()
     assert pane.header_layout.direction() == QVBoxLayout.Direction.TopToBottom
-    assert pane.copy_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    # Let the log take up the height change so the pane gets no resize
+    # event. The window must still update the actions at the threshold.
+    pane.setFixedHeight(235)
+    for height, style in (
+        (540, Qt.ToolButtonStyle.ToolButtonTextBesideIcon),
+        (530, Qt.ToolButtonStyle.ToolButtonIconOnly),
+        (540, Qt.ToolButtonStyle.ToolButtonTextBesideIcon),
+    ):
+        window.resize(1220, height)
+        app.processEvents()
+        assert window.height() == height
+        for button in pane.terminal_action_buttons:
+            assert button.toolButtonStyle() == style
+            assert button.isVisible() and pane.header.rect().contains(button.geometry())
     window.set_design_preset("remmina")
     window.close_tab(window.tabs.indexOf(pane))
     app.processEvents()

@@ -303,7 +303,8 @@ def get_json(url: str, token: str | None, *, api_version: str) -> tuple[Any, Any
     try:
         response = opener.open(request, timeout=60)
     except urllib.error.HTTPError as exc:
-        detail = exc.read(2000).decode("utf-8", errors="replace")
+        with exc:
+            detail = exc.read(2000).decode("utf-8", errors="replace")
         raise RuntimeError(f"GitHub API {url} failed with HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"GitHub API {url} failed: {exc.reason}") from exc

@@ -217,8 +217,8 @@ Rules:
   On 2026-12-11, the [v1.0.34 preview tag](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34)
   and `main` both resolved to `a8403a8269ef9d34378cd18b4e25df3bda0a94dd`.
   [Main push attempt 2](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534049997/attempts/2)
-  passed on that commit. On 2026-12-13, [main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48970199310)
-  passed the exact-commit check at `ec50386`. The preview tag still identifies
+  passed on that commit. On 2026-12-13, [main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816)
+  passed the exact-commit check at `5ced3be`. The preview tag still identifies
   `a8403a8`. Repeat this check for the signed production release.
   Validate: `python scripts/check_python315_ci_evidence.py --repository <owner/repo> --branch main --sha <release-sha>`.
 - [ ] **G2** Enable branch protection (required checks, conversation

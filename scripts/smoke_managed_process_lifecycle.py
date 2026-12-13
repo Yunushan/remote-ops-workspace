@@ -18,6 +18,16 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY / "src"))
 
 
+def verify_http_proof(url: str, expected: bytes) -> None:
+    try:
+        with urllib.request.urlopen(url, timeout=1) as response:
+            if response.read() != expected:
+                raise AssertionError("managed HTTP child returned unexpected content")
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise
+
+
 def main() -> int:
     from remote_ops_workspace.moba_servers import (
         build_moba_server_plan,
@@ -89,8 +99,7 @@ def main() -> int:
             deadline = time.monotonic() + 10
             while True:
                 try:
-                    with urllib.request.urlopen(url, timeout=1) as response:
-                        assert response.read() == content
+                    verify_http_proof(url, content)
                     break
                 except (urllib.error.URLError, TimeoutError):
                     assert process.poll() is None
@@ -129,8 +138,7 @@ def main() -> int:
             else:
                 raise AssertionError("stale process identity was accepted")
             assert stale_path.read_bytes() == prior and process.poll() is None
-            with urllib.request.urlopen(url, timeout=1) as response:
-                assert response.read() == content
+            verify_http_proof(url, content)
 
             stopped = stop_moba_server("http", state_dir=state_dir)
             assert stopped.pid is None and stopped.state == "stopped" and not stopped.running

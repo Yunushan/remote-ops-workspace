@@ -19,6 +19,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import uuid
 import zipfile
@@ -254,6 +255,14 @@ def runner_gate(sha: str) -> None:
     assert_no_preexisting_installations()
 
 
+def _open_release_response(request: str | urllib.request.Request, *, timeout: int):
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise
+
+
 def api_json(path: str) -> dict:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -266,7 +275,7 @@ def api_json(path: str) -> dict:
     request = urllib.request.Request(
         "https://api.github.com/repos/" + REPO + "/" + path, headers=headers
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with _open_release_response(request, timeout=60) as response:
         raw = response.read(2 * 1024 * 1024 + 1)
     if len(raw) > 2 * 1024 * 1024:
         raise ValueError("release metadata exceeds bound")
@@ -318,7 +327,7 @@ def previous_assets(pins: dict, output: Path) -> dict[str, Path]:
         destination = output / name
         # No authorization header is sent to a redirected asset endpoint.
         with (
-            urllib.request.urlopen(row["browser_download_url"], timeout=120) as response,
+            _open_release_response(row["browser_download_url"], timeout=120) as response,
             destination.open("xb") as stream,
         ):
             total = 0

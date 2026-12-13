@@ -633,22 +633,10 @@ def test_state_lock_resets_inherited_thread_state() -> None:
         os.close(peer)
 
 
-@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires POSIX fork")
-def test_state_lock_at_fork_hook_closes_the_child_descriptor(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    opened: list[int] = []
-    original_open = state_lock_module._open_lock_file
-
-    def recording_open(path: Path, *, shared: bool = False) -> int:
-        descriptor = original_open(path, shared=shared)
-        opened.append(descriptor)
-        return descriptor
-
-    monkeypatch.setattr(state_lock_module, "_open_lock_file", recording_open)
-    with exclusive_file_lock(tmp_path / "forked.json", timeout_seconds=1):
-        inherited = opened[-1]
+def _check_forked_lock(path: Path) -> None:
+    with exclusive_file_lock(path, timeout_seconds=1):
+        (inherited,) = state_lock_module._active_lock_descriptors
+        os.fstat(inherited)
         child_pid = os.fork()
         if child_pid == 0:  # pragma: no cover - assertions execute in child
             try:
@@ -669,6 +657,25 @@ def test_state_lock_at_fork_hook_closes_the_child_descriptor(
 
     assert waited_pid == child_pid
     assert os.waitstatus_to_exitcode(status) == 0
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires POSIX fork")
+def test_state_lock_at_fork_hook_closes_the_child_descriptor(tmp_path: Path) -> None:
+    # Qt and other tests may have started threads in the pytest process.
+    # Run the real fork in a fresh, single-threaded interpreter.
+    process = multiprocessing.get_context("spawn").Process(
+        target=_check_forked_lock, args=(tmp_path / "forked.json",)
+    )
+    process.start()
+    try:
+        process.join(timeout=30)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=5)
+            pytest.fail("state lock fork check timed out")
+        assert process.exitcode == 0
+    finally:
+        process.close()
 
 
 @contextmanager

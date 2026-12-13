@@ -4969,23 +4969,17 @@ def test_github_request_without_token(monkeypatch) -> None:
 
 def test_fetch_json_rate_limit_error_mentions_authenticated_live_audit(monkeypatch) -> None:
     checker = _load_checker()
+    url = "https://api.github.com/repos/example/remote-ops-workspace/releases/tags/v1.0.2"
+    failure = HTTPError(url, 403, "rate limit exceeded", {}, None)
 
     def fake_urlopen(*_args: Any, **_kwargs: Any) -> Any:
-        raise HTTPError(
-            "https://api.github.com/repos/example/remote-ops-workspace/releases/tags/v1.0.2",
-            403,
-            "rate limit exceeded",
-            {},
-            None,
-        )
+        raise failure
 
     monkeypatch.setattr(checker, "urlopen", fake_urlopen)
 
-    data, errors = checker.fetch_json(
-        "https://api.github.com/repos/example/remote-ops-workspace/releases/tags/v1.0.2",
-        timeout=1.0,
-    )
+    data, errors = checker.fetch_json(url, timeout=1.0)
 
+    assert failure.closed
     assert data is None
     assert len(errors) == 1
     assert "GitHub API rate limit exceeded during live release evidence audit" in errors[0]
@@ -5064,23 +5058,17 @@ def test_fetch_bytes_uses_gh_for_python_tls_transport_failures(monkeypatch) -> N
 
 def test_fetch_bytes_rate_limit_error_mentions_authenticated_live_audit(monkeypatch) -> None:
     checker = _load_checker()
+    url = "https://api.github.com/repos/example/remote-ops-workspace/actions/artifacts/1/zip"
+    failure = HTTPError(url, 403, "Forbidden", {"x-ratelimit-remaining": "0"}, None)
 
     def fake_urlopen(*_args: Any, **_kwargs: Any) -> Any:
-        raise HTTPError(
-            "https://api.github.com/repos/example/remote-ops-workspace/actions/artifacts/1/zip",
-            403,
-            "Forbidden",
-            {"x-ratelimit-remaining": "0"},
-            None,
-        )
+        raise failure
 
     monkeypatch.setattr(checker, "urlopen", fake_urlopen)
 
-    data, errors = checker.fetch_bytes(
-        "https://api.github.com/repos/example/remote-ops-workspace/actions/artifacts/1/zip",
-        timeout=1.0,
-    )
+    data, errors = checker.fetch_bytes(url, timeout=1.0)
 
+    assert failure.closed
     assert data is None
     assert len(errors) == 1
     assert "GitHub API rate limit exceeded during live release evidence audit" in errors[0]

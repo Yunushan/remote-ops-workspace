@@ -306,15 +306,15 @@ def test_runner_readiness_rejects_invalid_inputs_without_fetching() -> None:
 
 def test_runner_readiness_reports_permission_problem() -> None:
     checker = _load_checker()
+    forbidden = HTTPError("url", 403, "Forbidden", None, None)
     _, errors = checker.check_platform_evidence_runner_readiness(
         repository="example/remote-ops-workspace",
         targets=("linux-i386",),
         require_idle=False,
-        fetcher=FakeFetcher(
-            {"actions/runners?per_page=100&page=1": HTTPError("url", 403, "Forbidden", None, None)}
-        ),
+        fetcher=FakeFetcher({"actions/runners?per_page=100&page=1": forbidden}),
     )
 
+    assert forbidden.closed
     assert errors == [
         "cannot read GitHub runner inventory at actions/runners?per_page=100&page=1: 403; "
         "set GH_TOKEN or GITHUB_TOKEN with repository administration read access"

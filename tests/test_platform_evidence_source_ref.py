@@ -39,7 +39,8 @@ def test_source_ref_rejects_workflow_missing_from_release_tag() -> None:
     checker = _load_checker()
     responses = _valid_responses()
     endpoint = f"contents/.github/workflows/xp-native-evidence.yml?ref={'a' * 40}"
-    responses[endpoint] = HTTPError(endpoint, 404, "Not Found", None, None)
+    missing = HTTPError(endpoint, 404, "Not Found", None, None)
+    responses[endpoint] = missing
 
     report, errors = checker.check_platform_evidence_source_ref(
         repository="example/remote-ops-workspace",
@@ -48,6 +49,7 @@ def test_source_ref_rejects_workflow_missing_from_release_tag() -> None:
         fetcher=FakeFetcher(responses),
     )
 
+    assert missing.closed
     assert report["ready"] is False
     assert errors == [
         "v1.0.3 does not contain required workflow .github/workflows/xp-native-evidence.yml; "

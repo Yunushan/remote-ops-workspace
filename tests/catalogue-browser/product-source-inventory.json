@@ -118,8 +118,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui.py",
-      "sha256": "beaca317ce920d1a51a6492864e3f505445e0de52d84e3a8f9e514a91c14aefa",
-      "size": 52827
+      "sha256": "2a4a9c1d2f274b2cbc46ede13c0c0e893adc4866aba8aef07fdfd78fbffdd394",
+      "size": 53576
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",
@@ -133,8 +133,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_design_activation.py",
-      "sha256": "79884298354385c8d59ed2051705c7842d12b31db348cf66350abbddd2f0be58",
-      "size": 20266
+      "sha256": "448c2e069c745c070b2cfdced8105ec09e7f695fd67824085ceb3ebc36825227",
+      "size": 20683
     },
     {
       "path": "src/remote_ops_workspace/gui_designs.py",
@@ -208,8 +208,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_mremoteng.py",
-      "sha256": "94561bae6d69892891d01789764e61da438e4578456887259781fce30f03fbe0",
-      "size": 55411
+      "sha256": "16e536e2519332d3a70f6be3609fb68f9854870248accac89d39d542d3684424",
+      "size": 55789
     },
     {
       "path": "src/remote_ops_workspace/gui_operator_workflows.py",
@@ -338,8 +338,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal.py",
-      "sha256": "a419d53790317508e1bd18fbd2b59afc4684d2f68e1a726d6ba4a1cfd8a8cc2f",
-      "size": 148476
+      "sha256": "350615a25f848f9ddca4e5bb5cfd79926737223e43fd8ddbcf26aced886d9f74",
+      "size": 148546
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal_grid.py",
@@ -358,13 +358,13 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_toolbars.py",
-      "sha256": "c1137e8d862deab70fd3020cce03287c62cc67e0d6dee66ec8d4267bc1bc89b9",
-      "size": 70475
+      "sha256": "27ff43dd4ac7b48542e7881a220cc21ea36bca06a24d0b2b01853c57fdaeaaf7",
+      "size": 71139
     },
     {
       "path": "src/remote_ops_workspace/gui_values.py",
-      "sha256": "71c24b5d32d0abe61b8531ac4725236691a409dcdb2f88559ed4241981f8d75a",
-      "size": 2313
+      "sha256": "4d9414032ea1041ff494be67ffe024c526a38ebc61f858279a41bd648b8f2442",
+      "size": 2583
     },
     {
       "path": "src/remote_ops_workspace/gui_window_chrome.py",
@@ -513,8 +513,8 @@
     },
     {
       "path": "src/remote_ops_workspace/qt_terminal_process.py",
-      "sha256": "397c869d1bc6a68cddc54e37a5a7036df708e66d08dfdfc39fa54c0cb9b2271b",
-      "size": 59786
+      "sha256": "da4dcc754fe3fa110c0a29adea94fb42a4e7ccc9bf8fc715c3c32a98319ea9ae",
+      "size": 60357
     },
     {
       "path": "src/remote_ops_workspace/quick_connect.py",

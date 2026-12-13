@@ -295,10 +295,12 @@ def fetch_failure(
     release_tag: str,
     path: str | None = None,
 ) -> str:
-    if isinstance(exc, HTTPError) and exc.code == 404:
-        if path is not None:
-            return f"{release_tag} path {path} was not found"
-        return f"release tag {release_tag} was not found"
+    if isinstance(exc, HTTPError):
+        exc.close()
+        if exc.code == 404:
+            if path is not None:
+                return f"{release_tag} path {path} was not found"
+            return f"release tag {release_tag} was not found"
     message = f"failed to fetch GitHub API endpoint {endpoint}: {exc}"
     if isinstance(exc, HTTPError) and exc.code == 403:
         remaining = exc.headers.get("x-ratelimit-remaining") if exc.headers else None

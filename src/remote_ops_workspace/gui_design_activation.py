@@ -267,6 +267,10 @@ class WindowDesign:
                 selection_widget,
                 selection_route,
             )
+        # The rail and Config dock have independent minimum heights. Let
+        # Qt remove the outgoing one before measuring the incoming sidebar.
+        if not is_moba:
+            self.moba_rail.hide()
         self.moba_quick_connect_chrome.setVisible(is_moba)
         self.quick_connect.setVisible(is_moba)
         self.configure_left_panel_header_for_design(preset, is_moba)
@@ -276,7 +280,8 @@ class WindowDesign:
         )
         if preset.id == "remmina":
             self.filter_remmina_profile_rows(self.remmina_profile_filter.text())
-        self.moba_rail.setVisible(is_moba)
+        if is_moba:
+            self.moba_rail.show()
         self.update_quick_connect_suggestions()
         # The style selector is a shared utility surface, including in
         # MobaXterm mode. Product-specific layout actions are filtered in
@@ -310,7 +315,9 @@ class WindowDesign:
                 "font-size: 8pt; }"
             )
         else:
-            self.log.setMinimumHeight(0)
+            # A zero minimum lets QTextEdit impose its full size hint.
+            # Keep a line of activity visible on short Native desktops.
+            self.log.setMinimumHeight(24 if window.property("desktopLayout") == "native" else 0)
             self.log.setMaximumHeight(16777215)
             self.log.setStyleSheet("")
         self.refresh_profiles()

@@ -387,6 +387,11 @@ class MRemoteNgWorkspace:
         if preview:
             grid.setMaximumHeight(178)
         else:
+            # Keep the two sidebar panes balanced when Config replaces its
+            # empty prompt. The property list can scroll instead of pushing
+            # the selected connection out of sight on a short display.
+            grid.setMinimumHeight(grid.minimumSizeHint().height())
+            grid.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
             self.mremoteng_protocol_label.setToolTip("Selected connection protocol")
 
         def update_config(current: QTreeWidgetItem | None) -> None:

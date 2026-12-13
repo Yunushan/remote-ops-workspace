@@ -37,7 +37,23 @@ It is intentionally built as an **adapter-first foundation**: the repo includes 
 
 ## Visual Overview
 
-Generated README media lives in [`artifacts/readme`](artifacts/readme) and is built from the same tracked static GUI preview assets used by [`docs/GUI_DESIGN.md`](docs/GUI_DESIGN.md). They show the shipped workspace surfaces and feature flows in a deterministic gallery, while `python scripts/check_real_gui_render.py --timeout-seconds 240 --out-dir artifacts/gui-real` captures the real PyQt6 window when the desktop extra is installed.
+These Windows screenshots show the same nine sample connections in two layouts.
+Use the list on the top toolbar to switch views while keeping your sessions open.
+The redesigned layouts are available from source on `main`. The v1.0.34 preview predates them.
+
+| MobaXterm-style | mRemoteNG-style |
+| --- | --- |
+| ![Session ribbon, sidebar and home screen](docs/desktop-presets/saved-sessions.png) | ![Connections tree and Config pane](docs/desktop-presets/mremoteng.png) |
+
+[View all five layouts and their session editors](docs/desktop-presets/README.md),
+including SecureCRT-style, Remmina-style and Termius-style.
+
+<details>
+<summary>Workflow diagrams and instructions for reproducing the previews</summary>
+
+The animations and contact sheet below illustrate workflows using the
+[static test layouts](docs/GUI_DESIGN.md). For screenshots from the running
+desktop, see the [gallery](docs/desktop-presets/README.md).
 
 <p align="center">
   <img src="artifacts/readme/gui-preset-tour.gif" alt="Animated tour of Remote Ops Workspace GUI presets including Native, MobaXterm-style, SecureCRT-style, Termius-style, Remmina-style and mRemoteNG-style" width="100%">
@@ -51,7 +67,8 @@ Generated README media lives in [`artifacts/readme`](artifacts/readme) and is bu
   <img src="artifacts/gui-design-previews/all-gui-designs-contact-sheet.png" alt="All GUI design presets contact sheet" width="100%">
 </p>
 
-Regenerate the README media and GUI previews with:
+With the desktop and development dependencies installed, run these checks
+to regenerate the diagrams and capture the PyQt6 windows.
 
 ```bash
 python scripts/render_gui_design_previews.py
@@ -59,6 +76,8 @@ python scripts/render_readme_media.py
 python scripts/check_readme_media.py
 python scripts/check_real_gui_render.py
 ```
+
+</details>
 
 ---
 

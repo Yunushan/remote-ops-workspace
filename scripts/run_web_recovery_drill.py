@@ -116,6 +116,8 @@ def wait_for_health(url: str, timeout_seconds: int) -> dict[str, Any]:
                     }
                 last_error = f"status={response.status} body_size={len(body)}"
         except (HTTPError, URLError, TimeoutError, OSError) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
             last_error = str(exc)
         time.sleep(1)
     raise DrillError(f"health endpoint {url!r} was not ready within {timeout_seconds}s: {last_error}")

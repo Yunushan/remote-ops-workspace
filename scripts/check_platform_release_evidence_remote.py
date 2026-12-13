@@ -1393,6 +1393,7 @@ def fetch_json(url: str, *, timeout: float) -> tuple[dict[str, Any] | None, list
         with urlopen(request, timeout=timeout) as response:
             data = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
+        exc.close()
         return None, [fetch_error_message(url, exc)]
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         return None, [f"GitHub API response was not JSON: {exc}"]
@@ -1427,6 +1428,7 @@ def fetch_bytes(url: str, *, timeout: float) -> tuple[bytes | None, list[str]]:
         with urlopen(request, timeout=timeout) as response:
             return response.read(), []
     except HTTPError as exc:
+        exc.close()
         return None, [fetch_error_message(url, exc)]
     except (URLError, TimeoutError, ssl.SSLError) as exc:
         return _fetch_transport_fallback(url, timeout=timeout, original_error=exc)

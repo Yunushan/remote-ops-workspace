@@ -11,6 +11,11 @@ if TYPE_CHECKING:
 _GuiValue = TypeVar("_GuiValue")
 
 
+def _short_native_window(window: QWidget, *, height: int | None = None) -> bool:
+    """Reserve space for the terminal on low-height, scaled desktops."""
+    return window.property("desktopLayout") == "native" and (window.height() if height is None else height) < 540
+
+
 def _safe_tooltip_html(text: str) -> str:
     """Render arbitrary launch/profile text literally inside a Qt tooltip."""
 

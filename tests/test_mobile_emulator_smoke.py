@@ -58,6 +58,55 @@ def test_open_ios_url_reports_exhausted_attempts(monkeypatch) -> None:
         raise AssertionError("open_ios_url should fail when every attempt times out")
 
 
+def test_ios_open_retries_an_accepted_navigation_without_page_delivery(monkeypatch, tmp_path) -> None:
+    smoke = _load_smoke()
+    log = tmp_path / "web-server.log"
+    log.touch()
+    urls = []
+    markers = iter(["first", "second"])
+    monkeypatch.setattr(smoke.secrets, "token_hex", lambda _size: next(markers))
+    times = iter([0.0, 0.0, 60.0, 60.0, 60.0])
+    monkeypatch.setattr(smoke.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(smoke.time, "sleep", lambda _seconds: None)
+
+    def run(args, *, check=True):
+        if args[2] == "openurl":
+            urls.append(args[-1])
+            if len(urls) == 2:
+                log.write_text('"GET /home?q=1&row_ios_probe=second HTTP/1.1" 200 -\n', encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(smoke, "run", run)
+    smoke.open_ios_url("device", "http://localhost/home?q=1#page", attempts=2, server_log=log)
+    assert urls == [
+        "http://localhost/home?q=1&row_ios_probe=first#page",
+        "http://localhost/home?q=1&row_ios_probe=second#page",
+    ]
+
+
+def test_ios_open_does_not_accept_an_earlier_attempts_page_request(monkeypatch, tmp_path) -> None:
+    import pytest
+
+    smoke = _load_smoke()
+    log = tmp_path / "web-server.log"
+    log.touch()
+    markers = iter(["old", "new"])
+    monkeypatch.setattr(smoke.secrets, "token_hex", lambda _size: next(markers))
+    times = iter([0.0, 0.0, 60.0, 60.0, 60.0, 120.0])
+    monkeypatch.setattr(smoke.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(smoke.time, "sleep", lambda _seconds: None)
+
+    def run(args, *, check=True):
+        if args[2] == "openurl" and args[-1].endswith("=new"):
+            log.write_text('"GET /?row_ios_probe=old HTTP/1.1" 200 -\n', encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(smoke, "run", run)
+    with pytest.raises(SystemExit, match="after 2 attempts.*did not receive HTTP 200"):
+        smoke.open_ios_url("device", "http://localhost", attempts=2, server_log=log)
+    assert "row_ios_probe=old" in log.read_text(encoding="utf-8")
+
+
 def test_ios_page_request_requires_success_for_the_exact_probe(monkeypatch, tmp_path) -> None:
     smoke = _load_smoke()
     log = tmp_path / "web-server.log"

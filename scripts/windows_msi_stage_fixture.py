@@ -130,10 +130,10 @@ def require_same_inputs(result: dict, staged: dict, previous: dict, candidate: d
     require(result["target"] == TARGET and result["authenticode_and_timestamp_checked"] is True,
             "managed MSI command did not verify the Windows x64 platform signature and timestamp")
     for role, source in (("previous", previous), ("candidate", candidate)):
-        msi = result[f"{role}_msi"]
-        require(result[f"{role}_stage"] == staged[role]
-                and msi["asset"] == source["name_on_release"]
+        msi = result.get(f"{role}_msi")
+        require(isinstance(msi, dict) and result.get(f"{role}_stage") == staged[role]
+                and msi.get("asset") == source["name_on_release"]
                 and msi.get("gui_launcher_payload_sha256") == source.get("gui_launcher_payload_sha256")
-                and all(msi[key] == source[key] for key in
+                and all(msi.get(key) == source[key] for key in
                         ("sha256", "size_bytes", "version", "product_code", "package_code", "launcher_payload_sha256")),
                 f"managed MSI command used different {role} inputs")

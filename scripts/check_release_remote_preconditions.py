@@ -171,7 +171,9 @@ def require_pre_tag(api_root: str, repository: str, tag: str, sha: str) -> None:
     runner_token = require_token("ROW_PLATFORM_RUNNER_INVENTORY_TOKEN")
     run_release_check(
         "check_platform_evidence_runner_readiness.py", "--repository", repository,
-        "--require-goal-targets", "--require-idle", env={**os.environ, "GH_TOKEN": runner_token},
+        "--require-goal-targets", "--require-idle",
+        *(arg for environment in NATIVE_PARITY_ENVIRONMENTS for arg in ("--target", environment)),
+        env={**os.environ, "GH_TOKEN": runner_token},
     )
     require_unused_namespace(api_root, repository, tag, namespace_token, require_push=True)
     check_remote_pre_tag_refs(repository, tag, sha)

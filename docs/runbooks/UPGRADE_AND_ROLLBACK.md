@@ -451,7 +451,8 @@ the independently verified immutable releases or sealed candidate inventories.
 
 ```bash
 python -I scripts/check_signed_windows_msi_upgrade.py \
-  --receipt "$receipt_path" --workflow-sha "$workflow_sha" --require-automatic-update \
+  --receipt "$receipt_path" --workflow-sha "$workflow_sha" \
+  --require-automatic-update --require-current-receipt \
   --previous "$previous_tag" "$previous_sha" "$previous_msi_sha256" \
   --candidate "$candidate_tag" "$candidate_sha" "$candidate_msi_sha256"
 ```
@@ -461,7 +462,10 @@ the initial download and offline retry, rollback, and encrypted-workspace recove
 binds the receipt bytes to the GitHub-hosted attestation and checks the outcome
 of the specific workflow attempt. Current receipts bind the installed console
 and GUI launchers to the verified MSI during preflight, initial update,
-offline retry, and rollback.
+offline retry, and rollback. The current receipt must also show one MSI per
+stage and nonempty workspace inventories before and after the upgrade.
+For historical investigations only, omit `--require-current-receipt` to
+inspect older evidence under its original launcher contract.
 [GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify) ·
 [Workflow attempt API](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)
 

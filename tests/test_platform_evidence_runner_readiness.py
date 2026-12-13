@@ -91,6 +91,34 @@ def test_runner_readiness_accepts_all_goal_targets_with_idle_runners() -> None:
     assert report["target_readiness"]["windows-xp-native-x64"]["idle_runners"] == 1
 
 
+def test_pre_tag_checks_native_parity_runners_alongside_all_platforms(monkeypatch, capsys) -> None:
+    checker = _load_checker()
+    runners = [
+        _runner("online", False, "self-hosted", "linux", "x64", "i386", "armhf"),
+        _runner("online", False, "self-hosted", "windows", "xp-evidence"),
+    ]
+    monkeypatch.setattr(checker, "runner_api_fetcher", lambda **kwargs: FakeFetcher({
+        "actions/runners?per_page=100&page=1": _runner_page(*runners),
+    }))
+    args = ["--repository", "example/project", "--require-goal-targets", "--require-idle"]
+    assert checker.main(args) == 0
+    capsys.readouterr()
+    for name, workflow in (("smartcard-evidence", "smartcard-browser"), ("transport-evidence", "transport-terminal")):
+        source = Path(f".github/workflows/{workflow}-evidence.yml").read_text(encoding="utf-8")
+        assert f"runs-on: [self-hosted, linux, x64, {name}]" in source
+        args.extend(["--target", name])
+    assert checker.main(args) == 1
+    missing = capsys.readouterr().err
+    assert "smartcard-evidence requires" in missing and "transport-evidence requires" in missing
+    runners.append(_runner("online", False, "self-hosted", "linux", "x64", "smartcard-evidence"))
+    runners.append(_runner("online", True, "self-hosted", "linux", "x64", "transport-evidence"))
+    assert checker.main(args) == 1
+    assert "none are idle" in capsys.readouterr().err
+    runners[-1] = _runner("online", False, "self-hosted", "linux", "x64", "transport-evidence")
+    assert checker.main(args) == 0
+    assert "targets=6/6" in capsys.readouterr().out
+
+
 def test_runner_readiness_rejects_missing_or_offline_target_runners() -> None:
     checker = _load_checker()
     report, errors = checker.check_platform_evidence_runner_readiness(

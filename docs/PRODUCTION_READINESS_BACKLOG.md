@@ -217,12 +217,14 @@ Rules:
   On 2026-12-11, the [v1.0.34 preview tag](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34)
   and `main` both resolved to `a8403a8269ef9d34378cd18b4e25df3bda0a94dd`.
   [Main push attempt 2](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48534049997/attempts/2)
-  passed on that commit. Repeat this check for the signed production release.
+  passed on that commit. On 2026-12-13, [main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48970199310)
+  passed the exact-commit check at `ec50386`. The preview tag still identifies
+  `a8403a8`. Repeat this check for the signed production release.
   Validate: `python scripts/check_python315_ci_evidence.py --repository <owner/repo> --branch main --sha <release-sha>`.
 - [ ] **G2** Enable branch protection (required checks, conversation
   resolution, linear history, no force-push/deletion) and an active tag ruleset
   with no bypass actors; enroll the governance auditor key.
-  The v1.0.34 governance audit passed. On 2026-12-11, GitHub still reported
+  The v1.0.34 governance audit passed. On 2026-12-13, GitHub still reported
   five required checks on protected `main` and an active rule blocking updates
   and deletions of `refs/tags/v*` with no bypass actors. Independent auditor
   enrollment and a signed production tag snapshot remain open.
@@ -271,8 +273,9 @@ Rules:
   separate Linux x64 collector labelled `i386` and `armhf`, and Windows XP SP3
   x86 plus XP x64 with a modern
   `self-hosted,xp-evidence` collector. GitHub reported zero registered
-  repository runners on 2026-12-11. Validate:
-  `python scripts/check_platform_evidence_runner_readiness.py --repository <owner/repo> --require-goal-targets --require-idle`.
+  repository runners on 2026-12-13. The pre-tag audit also requires idle
+  Linux x64 runners for the smart-card and native terminal capture jobs.
+  [Check all six runner requirements](runbooks/RELEASE_PROMOTION.md).
 - [ ] **P2** Produce accepted release-bound records for the four protected
   targets (4/4) and the eight strict MobaXterm articles (8/8) per
   `configs/platform_parity_promotion.json` and

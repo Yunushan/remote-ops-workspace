@@ -52,11 +52,12 @@ def completed_receipt() -> dict:
                "https_requests": ["/previous/manifest.json", f"/previous/{old['name_on_release']}",
                                   "/candidate/manifest.json", f"/candidate/{new['name_on_release']}"],
                "feed_closed_before_retry": True}
-    observations = {"target": "windows-x64", "authenticode_and_timestamp_checked": True}
+    observations = {"target": "windows-x64", "authenticode_and_timestamp_checked": True, "install_permitted": False}
     for role, item, token in (("previous", old, "a"), ("candidate", new, "b")):
         staging[role] = {"phase": "authenticated-staged", "version": item["version"],
                          "selected_target": "windows-x64", "selected_files": [item["name_on_release"]],
-                         "artifact_total_bytes": item["size_bytes"], "whole_declared_asset_set_verified": True,
+                         "artifact_count": 1, "artifact_total_bytes": item["size_bytes"],
+                         "whole_declared_asset_set_verified": True,
                          "authenticity_checked": True, "windows_dacl_metadata_verified": True,
                          "install_permitted": False, "manifest_sha256": token * 64,
                          "trust_policy_sha256": token * 64, "transaction_id": token * 64}
@@ -83,8 +84,12 @@ def completed_receipt() -> dict:
                           "installed_gui_launcher_sha256": new["gui_launcher_payload_sha256"]},
         "managed_retry": {**observations, "phase": "msi-already-applied", "installed_launcher_sha256": "2" * 64,
                           "installed_gui_launcher_sha256": new["gui_launcher_payload_sha256"]},
-        "workspace_recovery": {"encrypted_backup_sha256": "3" * 64, "pre_upgrade_inventory": {"sha256": "4" * 64},
-                               "upgraded_inventory": {"sha256": "5" * 64}, "restored_matches_pre_upgrade": True,
+        "workspace_recovery": {"encrypted_backup_sha256": "3" * 64,
+                               "pre_upgrade_inventory": {"sha256": "4" * 64, "file_count": 4,
+                                                         "directory_count": 3, "total_bytes": 1024},
+                               "upgraded_inventory": {"sha256": "5" * 64, "file_count": 4,
+                                                      "directory_count": 3, "total_bytes": 1420},
+                               "restored_matches_pre_upgrade": True,
                                "upgraded_workspace_unchanged": True, "predecessor_decrypted_restored_vault": True},
     }
 
@@ -106,10 +111,17 @@ def coordinates(path: Path) -> list[str]:
     (("managed_staging", "https_requests"), ["/previous/manifest.json"], "one-command download"),
     (("managed_staging", "feed_closed_before_retry"), False, "one-command download"),
     (("managed_staging", "candidate", "windows_dacl_metadata_verified"), False, "authenticated private staging"),
+    (("managed_staging", "candidate", "artifact_count"), True, "one staged candidate MSI"),
+    (("managed_staging", "previous", "artifact_count"), 2, "one staged previous MSI"),
+    (("managed_staging", "previous", "artifact_total_bytes"), 58000000.0, "integer byte count"),
+    (("managed_apply", "previous_msi"), None, "used different previous inputs"),
     (("managed_preflight", "candidate_msi", "sha256"), "0" * 64, "used different candidate inputs"),
     (("rollback_disabled_upgrade", "workspace_preserved"), False, "rollback-disabled refusal"),
     (("cancellation", "previous_launcher_absent_at_cancel"), False, "cancellation after predecessor removal"),
     (("managed_retry", "installer_exit_code"), 0, "no-op retry was not demonstrated"),
+    (("managed_preflight", "installer_exit_code"), 0, "managed preflight"),
+    (("managed_retry", "install_permitted"), True, "inconsistent installation permission"),
+    (("managed_apply", "refusal"), "msi-installer-call-failed", "refusal evidence"),
     (("previous_reinstalled", "package_code"), "different package", "registration differs"),
     (("previous_reinstalled", "gui_launcher_sha256"), "0" * 64, "registration differs"),
     (("managed_retry", "candidate_msi", "gui_launcher_payload_sha256"), "0" * 64, "used different candidate inputs"),
@@ -117,6 +129,10 @@ def coordinates(path: Path) -> list[str]:
     (("managed_apply", "installed_gui_launcher_sha256"), "0" * 64, "did not observe the GUI launchers"),
     (("managed_retry", "installed_gui_launcher_sha256"), "0" * 64, "did not observe the GUI launchers"),
     (("workspace_recovery", "predecessor_decrypted_restored_vault"), False, "workspace recovery"),
+    (("workspace_recovery", "pre_upgrade_inventory"), {"sha256": "4" * 64}, "workspace recovery inventories"),
+    (("workspace_recovery", "upgraded_inventory", "file_count"), True, "workspace recovery inventories"),
+    (("workspace_recovery", "pre_upgrade_inventory", "directory_count"), 0, "workspace recovery inventories"),
+    (("workspace_recovery", "upgraded_inventory", "total_bytes"), -1, "workspace recovery inventories"),
 ])
 def test_refuses_incomplete_or_mismatched_claims_before_network(
     completed_receipt, keys, value, refusal, tmp_path, monkeypatch, capsys,
@@ -145,7 +161,7 @@ def test_old_receipt_cannot_claim_automatic_download(completed_receipt, tmp_path
 
 
 @pytest.mark.parametrize("schema", [review.AUTOMATIC_UPDATE_SCHEMA, review.GUI_PAYLOAD_SCHEMA])
-def test_legacy_automatic_receipt_keeps_its_original_launcher_contract(completed_receipt, schema):
+def test_legacy_automatic_receipt_keeps_its_original_launcher_contract(completed_receipt, schema, tmp_path, capsys):
     completed_receipt["schema"] = schema
     for phase in ("managed_preflight", "managed_apply", "managed_retry"):
         completed_receipt[phase].pop("previous_gui_launcher_sha256", None)
@@ -159,6 +175,10 @@ def test_legacy_automatic_receipt_keeps_its_original_launcher_contract(completed
             del completed_receipt[field]["gui_launcher_sha256"]
     assert review.check_receipt(completed_receipt, WORKFLOW_COMMIT, PREVIOUS, CANDIDATE,
                                 require_automatic_update=True) == RUN
+    path = tmp_path / "legacy.json"
+    path.write_text(json.dumps(completed_receipt), encoding="utf-8")
+    assert review.main([*coordinates(path), "--require-automatic-update", "--require-current-receipt"]) == 1
+    assert "managed GUI launcher observations" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("defect", [
@@ -222,7 +242,7 @@ def test_requires_exact_receipt_attestation_and_successful_exact_attempt(
 
     monkeypatch.setattr(PROVENANCE, "run_gh_json", attestation)
     monkeypatch.setattr(review, "run_gh_json", run_attempt)
-    status = review.main(coordinates(receipt))
+    status = review.main([*coordinates(receipt), "--require-automatic-update", "--require-current-receipt"])
     output = capsys.readouterr()
     if defect == "valid":
         assert status == 0 and RUN.url in output.out and digest in output.out

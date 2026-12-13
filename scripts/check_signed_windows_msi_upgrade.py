@@ -109,6 +109,10 @@ def check_staging(report: dict, previous: dict, candidate: dict) -> dict:
                 "receipt is missing the one-command download and offline retry observations")
     for role, msi in (("previous", previous), ("candidate", candidate)):
         result = object_field(stage, role)
+        if report["schema"] == SCHEMA:
+            require(type(result.get("artifact_count")) is int and result["artifact_count"] == 1
+                    and type(result.get("artifact_total_bytes")) is int,
+                    f"expected one staged {role} MSI with an integer byte count")
         require((result.get("phase"), result.get("version"), result.get("selected_target"),
                  result.get("selected_files"), result.get("artifact_total_bytes"))
                 == ("authenticated-staged", msi["version"], TARGET, [msi["name_on_release"]], msi["size_bytes"])
@@ -153,6 +157,11 @@ def check_recovery(report: dict, previous: dict, candidate: dict) -> None:
             "installed or restored registration differs from the verified package")
     recovered = object_field(report, "workspace_recovery")
     before, after = (object_field(recovered, field) for field in ("pre_upgrade_inventory", "upgraded_inventory"))
+    if report["schema"] == SCHEMA:
+        # Both trees contain the seeded profile, vault and opaque plugin fixture.
+        require(all(type(row.get(key)) is int and row[key] > 0
+                    for row in (before, after) for key in ("file_count", "directory_count", "total_bytes")),
+                "workspace recovery inventories must record nonempty files, directories and bytes")
     require(has_digest(recovered.get("encrypted_backup_sha256"))
             and all(has_digest(row.get("sha256")) for row in (before, after)) and before["sha256"] != after["sha256"]
             and all(recovered.get(key) is True for key in
@@ -187,10 +196,14 @@ def check_receipt(report: dict, workflow_sha: str, previous_ref: PackageReferenc
     preflight, apply, retry = (object_field(report, name) for name in ("managed_preflight", "managed_apply", "managed_retry"))
     for result in (preflight, apply, retry):
         require_same_inputs(result, stages, previous, candidate)
+        if report["schema"] == SCHEMA:
+            require(result.get("install_permitted") is False and "refusal" not in result,
+                    "managed command has inconsistent installation permission or refusal evidence")
     previous_launcher = previous["launcher_payload_sha256"]
     candidate_launcher = candidate["launcher_payload_sha256"]
     require((preflight.get("phase"), preflight.get("previous_launcher_sha256"))
             == ("msi-preflight-passed", previous_launcher)
+            and "installer_exit_code" not in preflight
             and type(apply.get("installer_exit_code")) is int
             and (apply.get("phase"), apply["installer_exit_code"], apply.get("previous_launcher_sha256"),
                  apply.get("installed_launcher_sha256")) == ("msi-applied", 0, previous_launcher, candidate_launcher)
@@ -223,12 +236,15 @@ def require_successful_attempt(invocation: RunInvocation, workflow_sha: str) -> 
 
 
 def verify_receipt(path: Path, workflow_sha: str, previous: PackageReference,
-                   candidate: PackageReference, *, require_automatic_update: bool = False) -> tuple[RunInvocation, str]:
+                   candidate: PackageReference, *, require_automatic_update: bool = False,
+                   require_current_receipt: bool = False) -> tuple[RunInvocation, str]:
     with path.open("rb") as stream:
         raw = stream.read(MAX_RECEIPT_BYTES + 1)
     require(0 < len(raw) <= MAX_RECEIPT_BYTES, "receipt exceeds the JSON byte limit or is empty")
     report = json.loads(raw)
     require(isinstance(report, dict), "receipt must be a JSON object")
+    require(not require_current_receipt or report.get("schema") == SCHEMA,
+            f"current MSI qualification requires {SCHEMA} with managed GUI launcher observations")
     invocation = check_receipt(
         report, workflow_sha, previous, candidate, require_automatic_update=require_automatic_update,
     )
@@ -256,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workflow-sha", required=True, help="reviewed main-branch commit of the workflow")
     parser.add_argument("--require-automatic-update", action="store_true",
                         help="require the one-command download from empty stages and the offline retry")
+    parser.add_argument("--require-current-receipt", action="store_true",
+                        help="require the current qualification schema including managed GUI launcher observations")
     for name in ("previous", "candidate"):
         parser.add_argument(f"--{name}", nargs=3, required=True, metavar=("TAG", "COMMIT", "MSI_SHA256"))
     args = parser.parse_args(argv)
@@ -264,6 +282,7 @@ def main(argv: list[str] | None = None) -> int:
             args.receipt, normalize_sha(args.workflow_sha),
             PackageReference.parse(args.previous), PackageReference.parse(args.candidate),
             require_automatic_update=args.require_automatic_update,
+            require_current_receipt=args.require_current_receipt,
         )
     except (KeyError, OSError, RuntimeError, ValueError) as exc:
         print(f"Windows MSI upgrade receipt: {exc}", file=sys.stderr)

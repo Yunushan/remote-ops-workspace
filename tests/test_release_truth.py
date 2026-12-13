@@ -49,6 +49,23 @@ def test_release_truth_baseline_passes() -> None:
     assert checker.main() == 0
 
 
+@pytest.mark.parametrize("readme", ["README.md", "README.tr.md"])
+def test_release_badges_link_to_published_previews_in_both_languages(monkeypatch, readme: str) -> None:
+    checker = load_script("check_release_truth")
+    original_read = checker.read
+
+    def outdated_badge(path: str) -> str:
+        content = original_read(path)
+        if path == readme:
+            return content.replace("downloads-unsigned%20previews-orange", "published%20preview-v1.0.28-orange")
+        return content
+
+    monkeypatch.setattr(checker, "read", outdated_badge)
+    errors = checker.check_release_docs()
+    assert len(errors) == 1
+    assert errors[0].startswith(f"{readme} missing release badge: [![unsigned previews]")
+
+
 def test_release_docs_follow_project_version_and_reject_stale_asset_arches(monkeypatch) -> None:
     checker = load_script("check_release_truth")
     version_errors: list[str] = []

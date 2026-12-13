@@ -74,6 +74,34 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     assert not window.workspace_menu_button.isVisible()
 
 
+def test_switching_presets_releases_permanent_tab_close_buttons(desktop):
+    from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+    from PyQt6.QtWidgets import QAbstractButton, QTabBar, QWidget
+
+    app, window = desktop
+    tab_bar = window.tabs.tabBar()
+    page = QWidget()
+    window.add_workspace_tab(page, "Keep open", role="document")
+
+    def button_count():
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return len(tab_bar.findChildren(QAbstractButton, options=Qt.FindChildOption.FindDirectChildrenOnly))
+
+    window.set_design_preset("native")
+    baseline = button_count()
+    for preset in ("mobaxterm", "termius", "mobaxterm", "native"):
+        window.set_design_preset(preset)
+        assert button_count() == baseline
+        index = window.tabs.indexOf(page)
+        assert index >= 0
+        assert any(tab_bar.tabButton(index, side) is not None for side in QTabBar.ButtonPosition)
+        for role in ("home", "new-session"):
+            special = window.find_tab_by_role(role)
+            if special >= 0:
+                assert all(tab_bar.tabButton(special, side) is None for side in QTabBar.ButtonPosition)
+
+
 def test_moba_home_theme_buttons_rail_and_editor(desktop, monkeypatch):
     from PyQt6.QtWidgets import QPushButton, QToolButton, QWidget
 

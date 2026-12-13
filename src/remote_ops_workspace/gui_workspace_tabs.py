@@ -289,6 +289,16 @@ class WorkspaceTabs:
         self.clear_deleted_tab_object_names(widget)
         widget.deleteLater()
 
+    def _remove_tab_buttons(self, index: int) -> None:
+        # Qt hides a replaced button but keeps it parented to the tab bar.
+        # Home and + are rebuilt on preset changes and never reuse these buttons.
+        tab_bar = self.moba_tab_bar
+        for position in QTabBar.ButtonPosition:
+            button = tab_bar.tabButton(index, position)
+            if button is not None:
+                tab_bar.setTabButton(index, position, None)
+                button.deleteLater()
+
     def refresh_special_tab_buttons(self) -> None:
         tab_bar = self.moba_tab_bar
         for role in ["home", "new-session"]:
@@ -296,8 +306,7 @@ class WorkspaceTabs:
             if index < 0:
                 continue
             self.tabs.setTabText(index, "+" if role == "new-session" else self.tabs.tabText(index))
-            for position in [QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide]:
-                tab_bar.setTabButton(index, position, None)
+            self._remove_tab_buttons(index)
         new_index = self.find_tab_by_role("new-session")
         if new_index >= 0 and new_index != self.tabs.count() - 1:
             widget = _required_gui_value(
@@ -319,8 +328,6 @@ class WorkspaceTabs:
                 tooltip="Open a new local terminal",
                 closeable=False,
             )
-            for position in [QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide]:
-                tab_bar.setTabButton(new_index, position, None)
         tab_bar.stabilize_special_tabs()
 
     def apply_moba_tab_chrome(
@@ -399,8 +406,7 @@ class WorkspaceTabs:
         self.tabs.setTabIcon(index, self.moba_ribbon_icon(icon_key, "#d6a72d", size=18))
         self.set_literal_tab_tooltip(index, tooltip)
         if not closeable:
-            for position in [QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide]:
-                tab_bar.setTabButton(index, position, None)
+            self._remove_tab_buttons(index)
         tab_bar.updateGeometry()
 
     def set_terminal_tab_paint_frozen(self, frozen: bool) -> None:

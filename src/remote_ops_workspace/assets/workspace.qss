@@ -1651,3 +1651,62 @@ QDialog[profilePresentation="mobaxterm"] QComboBox {
 QDialog[profilePresentation="mobaxterm"] QDialogButtonBox QPushButton {
   min-width: 76px; border-radius: 0; padding: 4px;
 }
+
+/* Keep open sessions in the same palette as the surrounding desktop. */
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QLabel#terminalCommand,
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QLabel#paneStatus[state="starting"],
+QMainWindow[desktopLayout="mobaxterm"][mobaLight="true"] QLabel#paneStatus[state="stopping"] {
+  color: #795500; border-color: #ac8119;
+}
+QMainWindow[desktopLayout="securecrt"] QSplitter#workspace,
+QMainWindow[desktopLayout="securecrt"] QTabWidget#sessionTabs,
+QMainWindow[desktopLayout="securecrt"] QFrame#terminalCommandRow,
+QMainWindow[desktopLayout="securecrt"] QFrame#terminalHeader {
+  background: #2d2d31; border-color: #45454b;
+}
+QMainWindow[desktopLayout="securecrt"] QLabel#terminalTitle { color: #fff; }
+QMainWindow[desktopLayout="securecrt"] QLabel#terminalSource { color: #c0c0cb; }
+QMainWindow[desktopLayout="securecrt"] QLabel#terminalCommand { color: #8dd6ed; }
+QMainWindow[desktopLayout="securecrt"] QToolButton#terminalAction {
+  background: #35353a; border-color: #505058;
+}
+QMainWindow[desktopLayout="securecrt"] QToolButton#terminalAction:enabled:hover {
+  background: #505058; border-color: #7e9bbc;
+}
+QMainWindow[desktopLayout="securecrt"] QLabel#paneStatus[state="ready"] {
+  color: #92dcbd; border-color: #4e9181;
+}
+QMainWindow[desktopLayout="securecrt"] QLabel#paneStatus[state="starting"],
+QMainWindow[desktopLayout="securecrt"] QLabel#paneStatus[state="stopping"] {
+  color: #91d4f5; border-color: #518fb6;
+}
+QMainWindow[desktopLayout="securecrt"] QLabel#paneStatus[state="error"],
+QMainWindow[desktopLayout="securecrt"] QLabel#paneStatus[state="blocked"] {
+  color: #ffaca8; border-color: #c55951;
+}
+QMainWindow[desktopLayout="remmina"] QSplitter#workspace,
+QMainWindow[desktopLayout="remmina"] QTabWidget#sessionTabs,
+QMainWindow[desktopLayout="remmina"] QTabBar#sessionTabBar { background: #efeeec; }
+QMainWindow[desktopLayout="mremoteng"] QSplitter#workspace,
+QMainWindow[desktopLayout="mremoteng"] QTabWidget#sessionTabs { background: #e4e4e4; }
+QMainWindow[desktopLayout="termius"] QSplitter#workspace,
+QMainWindow[desktopLayout="termius"] QTabWidget#sessionTabs,
+QMainWindow[desktopLayout="termius"] QTabBar#sessionTabBar,
+QMainWindow[desktopLayout="termius"] QFrame#terminalCommandRow,
+QMainWindow[desktopLayout="termius"] QFrame#terminalHeader {
+  background: #1d2030; border-color: #31354a;
+}
+QMainWindow[desktopLayout="termius"] QTabBar#sessionTabBar::tab {
+  background: #24283c; color: #c8cce2; border: none; padding: 5px 12px; margin: 0 2px 3px;
+  border-radius: 6px;
+}
+QMainWindow[desktopLayout="termius"] QTabBar#sessionTabBar::tab:selected {
+  background: #383d56; color: #fff;
+}
+QMainWindow[desktopLayout="termius"] QToolButton#terminalAction {
+  background: #292d41; border-color: #353b58;
+}
+QMainWindow[desktopLayout="termius"] QToolButton#terminalAction:enabled:hover,
+QMainWindow[desktopLayout="termius"] QTabBar#sessionTabBar::tab:hover {
+  background: #383d56; color: #fff; border-color: #747ea9;
+}

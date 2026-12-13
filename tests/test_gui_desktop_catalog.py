@@ -102,6 +102,50 @@ def test_switching_presets_releases_permanent_tab_close_buttons(desktop):
                 assert all(tab_bar.tabButton(special, side) is None for side in QTabBar.ButtonPosition)
 
 
+def test_session_tab_close_mark_stays_visible_and_clickable(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QTabBar, QToolButton
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    pane = window.new_terminal_pane(TerminalPanePlan(title="Shell", command=[], source="test"), autostart=False)
+    window.add_workspace_tab(pane, "Shell", role="terminal")
+    bar = window.tabs.tabBar()
+
+    def verify_mark():
+        app.processEvents()
+        index = window.tabs.indexOf(pane)
+        button = next(b for side in QTabBar.ButtonPosition if (b := bar.tabButton(index, side)) is not None)
+        assert button.isVisible()
+        # Use the composed tab background and exclude the tab border. A native
+        # white close mark on a white tab can pass a simple visibility check.
+        button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+        image = bar.grab(button.geometry().adjusted(2, 2, -2, -2)).toImage()
+        levels = [image.pixelColor(x, y).lightness() for x in range(image.width()) for y in range(image.height())]
+        contrast = max(levels) - min(levels)
+        assert contrast > 65, window.current_design_id()
+        assert button.accessibleName() == "Close tab"
+        return button
+
+    for preset in ("mremoteng", "remmina", "securecrt", "termius", "mobaxterm"):
+        window.set_design_preset(preset)
+        verify_mark()
+        if preset == "securecrt":
+            assert pane.title.palette().windowText().color().lightness() > 180
+    window.findChild(QToolButton, "mobaThemeLight").click()
+    button = verify_mark()
+    assert pane.command_preview.palette().windowText().color().lightness() < 100
+    button.setDown(True)
+    assert not button.grab().isNull()
+    button.setDown(False)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert window.tabs.indexOf(pane) == -1
+    assert window.find_tab_by_role("home") >= 0
+    assert window.find_tab_by_role("new-session") >= 0
+
+
 def test_moba_home_theme_buttons_rail_and_editor(desktop, monkeypatch):
     from PyQt6.QtWidgets import QPushButton, QToolButton, QWidget
 

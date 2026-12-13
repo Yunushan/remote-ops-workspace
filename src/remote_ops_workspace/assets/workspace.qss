@@ -1695,7 +1695,7 @@ QDialog#workflowDialog[profilePresentation="termius"] QWidget#profileFormBody {
 }
 QDialog#workflowDialog QGroupBox#hostSection {
   background: #212436; color: #eef0ff; border: 1px solid #30344a;
-  border-radius: 10px; padding: 26px 3px 4px;
+  border-radius: 7px; padding: 26px 3px 4px;
 }
 QDialog#workflowDialog QGroupBox#hostSection::title {
   subcontrol-origin: margin; subcontrol-position: top left; color: #c4cbff;

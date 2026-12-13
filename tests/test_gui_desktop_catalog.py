@@ -1,0 +1,598 @@
+"""Exercise the normal saved-profile desktop, separately from the sample render fixtures."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+
+@pytest.fixture
+def desktop(tmp_path, monkeypatch):
+    if "QT_QPA_PLATFORM" not in os.environ:
+        monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("ROW_HOME", str(tmp_path / "profiles"))
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    from remote_ops_workspace.gui import create_main_window
+
+    app, window = create_main_window(["test-desktop"], show=False)
+    window.resize(1220, 760)
+    window.show()
+    window.activateWindow()
+    app.processEvents()
+    yield app, window
+    window.close()
+    app.processEvents()
+    # Dispose the window and its item delegates while the native Qt event
+    # dispatcher is still running, including when another test reuses the app.
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
+def save_connections(window):
+    from remote_ops_workspace.models import Profile
+
+    window.store.save([
+        Profile(name="Shell & tools", protocol="ssh", host="shell.test", group="Linux"),
+        Profile(name="Transfer", protocol="sftp", host="files.test", group="Linux"),
+        Profile(name="Windows", protocol="rdp", host="rdp.test", port=3391, group="Office"),
+    ])
+    window.refresh_profiles()
+
+
+def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
+    from PyQt6.QtWidgets import QWidget
+
+    app, window = desktop
+    calls = []
+    monkeypatch.setitem(window.product_toolbar_callbacks, "refresh", lambda: calls.append("refresh"))
+    for design in ("remmina", "termius", "securecrt", "mremoteng", "mobaxterm"):
+        window.set_design_preset(design)
+        window.resize(1024, 720)
+        app.processEvents()
+        assert window.main_toolbar.y() == window.layout_toolbar.y()
+        assert window.main_toolbar.height() == window.layout_toolbar.height()
+        assert window.design_select.isVisible()
+        assert window.layout_toolbar.rect().contains(window.design_select.geometry())
+        assert not window.layout_toolbar_buttons[0].isVisible()
+        if design != "mobaxterm":
+            window.populate_workspace_menu()
+            actions = window.workspace_menu_button.menu().actions()
+            assert len(actions) == len(window.main_toolbar_buttons)
+            refresh = actions[window.main_toolbar_buttons.index(window.refresh_button)]
+            refresh.trigger()
+        assert not window.log.isVisible() or design == "mremoteng"
+        assert window.findChild(QWidget, "productWorkspaceSurface") is None
+    assert calls == ["refresh"] * 4
+    window.set_design_preset("native")
+    app.processEvents()
+    assert window.toolBarBreak(window.layout_toolbar)
+    assert window.left_panel.isVisible() and window.log.isVisible()
+    assert window.root_splitter.handleWidth() == 9
+    assert not window.workspace_menu_button.isVisible()
+
+
+def test_switching_presets_releases_permanent_tab_close_buttons(desktop):
+    from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+    from PyQt6.QtWidgets import QAbstractButton, QTabBar, QWidget
+
+    app, window = desktop
+    tab_bar = window.tabs.tabBar()
+    page = QWidget()
+    window.add_workspace_tab(page, "Keep open", role="document")
+
+    def button_count():
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return len(tab_bar.findChildren(QAbstractButton, options=Qt.FindChildOption.FindDirectChildrenOnly))
+
+    window.set_design_preset("native")
+    baseline = button_count()
+    for preset in ("mobaxterm", "termius", "mobaxterm", "native"):
+        window.set_design_preset(preset)
+        assert button_count() == baseline
+        index = window.tabs.indexOf(page)
+        assert index >= 0
+        assert any(tab_bar.tabButton(index, side) is not None for side in QTabBar.ButtonPosition)
+        for role in ("home", "new-session"):
+            special = window.find_tab_by_role(role)
+            if special >= 0:
+                assert all(tab_bar.tabButton(special, side) is None for side in QTabBar.ButtonPosition)
+
+
+def test_session_tab_close_mark_stays_visible_and_clickable(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QTabBar, QToolButton
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    pane = window.new_terminal_pane(TerminalPanePlan(title="Shell", command=[], source="test"), autostart=False)
+    window.add_workspace_tab(pane, "Shell", role="terminal")
+    bar = window.tabs.tabBar()
+
+    def verify_mark():
+        app.processEvents()
+        index = window.tabs.indexOf(pane)
+        button = next(b for side in QTabBar.ButtonPosition if (b := bar.tabButton(index, side)) is not None)
+        assert button.isVisible()
+        # Use the composed tab background and exclude the tab border. A native
+        # white close mark on a white tab can pass a simple visibility check.
+        button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+        image = bar.grab(button.geometry().adjusted(2, 2, -2, -2)).toImage()
+        levels = [image.pixelColor(x, y).lightness() for x in range(image.width()) for y in range(image.height())]
+        contrast = max(levels) - min(levels)
+        assert contrast > 65, window.current_design_id()
+        assert button.accessibleName() == "Close tab"
+        return button
+
+    for preset in ("mremoteng", "remmina", "securecrt", "termius", "mobaxterm"):
+        window.set_design_preset(preset)
+        verify_mark()
+        if preset == "securecrt":
+            assert pane.title.palette().windowText().color().lightness() > 180
+    window.findChild(QToolButton, "mobaThemeLight").click()
+    button = verify_mark()
+    assert pane.command_preview.palette().windowText().color().lightness() < 100
+    button.setDown(True)
+    assert not button.grab().isNull()
+    button.setDown(False)
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    assert window.tabs.indexOf(pane) == -1
+    assert window.find_tab_by_role("home") >= 0
+    assert window.find_tab_by_role("new-session") >= 0
+
+
+def test_moba_home_theme_buttons_rail_and_editor(desktop, monkeypatch):
+    from PyQt6.QtWidgets import QPushButton, QToolButton, QWidget
+
+    from remote_ops_workspace.gui_designs import MOBA_LIGHT_STYLESHEET, get_gui_design_preset
+
+    app, window = desktop
+    window.set_design_preset("mobaxterm")
+    app.processEvents()
+    chooser = window.findChild(QWidget, "mobaAppearance")
+    assert chooser.isVisible()
+    assert window.home_secondary_action.text() == "New session"
+    assert window.home_secondary_action.property("homeActionOperation") == "create-profile"
+    calls = []
+    monkeypatch.setitem(window.home_action_callbacks, "secondary", lambda: calls.append("new"))
+    window.home_secondary_action.click()
+    window.findChild(QToolButton, "mobaThemeLight").click()
+    assert window.styleSheet() == MOBA_LIGHT_STYLESHEET
+    assert not chooser.isVisible()
+    save_connections(window)
+    window.select_profile("Shell & tools")
+    window.grab()
+    window.set_design_preset("native")
+    window.set_design_preset("mobaxterm")
+    app.processEvents()
+    assert window.styleSheet() == MOBA_LIGHT_STYLESHEET
+    assert not window.findChild(QWidget, "mobaAppearance").isVisible()
+    change, recovery = window.findChildren(QPushButton, "mobaHomeLink")
+    change.click()
+    assert window.findChild(QWidget, "mobaAppearance").isVisible()
+    window.findChild(QToolButton, "mobaThemeDark").click()
+    assert window.styleSheet() == get_gui_design_preset("mobaxterm").stylesheet
+    monkeypatch.setattr(window, "recover_previous_sessions", lambda: calls.append("restore"))
+    recovery.click()
+    assert calls == ["new", "restore"]
+    rail_menu = window.build_moba_rail_context_menu()
+    captions = next(action for action in rail_menu.actions() if action.text() == "Show sidebar labels")
+    captions.trigger()
+    assert all(label.isVisible() for label in window.findChildren(QWidget, "mobaRailLabel"))
+    captions.trigger()
+    assert all(not label.isVisible() for label in window.findChildren(QWidget, "mobaRailLabel"))
+    assert window.moba_rail.width() == 35
+    assert window.moba_rail_buttons[0].property("mobaRailRole") == "favorites"
+    dialog = window.create_profile_dialog()
+    dialog.show()
+    app.processEvents()
+    protocols = dialog.findChild(QWidget, "mobaSessionProtocolChoices")
+    assert protocols.columns in (6, 12)
+    # The editor can move to a smaller display after it has opened. Every
+    # action must remain reachable without horizontal scrolling.
+    for width, count in ((540, 6), (880, 12)):
+        dialog.resize(width, 600)
+        app.processEvents()
+        assert protocols.columns == count
+        assert all(protocols.rect().contains(button.geometry()) for button in protocols.buttons)
+        assert len({button.y() for button in protocols.buttons}) == 12 // count
+        rows = [
+            dialog.fields[key].mapTo(dialog, dialog.fields[key].rect().topLeft()).y()
+            for key in ("host", "username", "port")
+        ]
+        assert max(rows) - min(rows) <= 1
+    protocols.arrange(335)
+    assert protocols.columns == 4
+    assert all(not dialog.profile_tabs.tabIcon(i).isNull() for i in range(4))
+    assert dialog.buttons.centerButtons()
+    dialog.reject()
+    assert not window.moba_ribbon_icon("unrecognized", "#ff9900", size=16).isNull()
+
+
+def test_session_options_keyboard_compact_layout_and_validation(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from remote_ops_workspace.gui_session_options import SessionOptions
+
+    app, window = desktop
+    window.set_design_preset("securecrt")
+    dialog = window.create_profile_dialog()
+    dialog.show()
+    app.processEvents()
+    editor = dialog.findChild(SessionOptions)
+    assert editor.tree.isVisible() and not editor.compact.isVisible()
+    assert editor.title.text() == "Connection"
+    assert set(dialog.fields) == set(editor.field_indices) - {"protocol_defaults"}
+    assert editor.pages.currentWidget().isAncestorOf(dialog.fields["host"])
+    QTest.keyClick(editor.tree, Qt.Key.Key_Down)
+    assert editor.pages.currentWidget().isAncestorOf(dialog.fields["credential_ref"])
+    editor.tree.setCurrentItem(None)
+    editor.tree.collapseAll()
+    dialog.fields["name"].setText("Gateway")
+    dialog.fields["host"].setText("gateway.example.invalid")
+    dialog.fields["tunnels"].setPlainText("invalid")
+    dialog.submit()
+    app.processEvents()
+    assert dialog.validation_error.isVisible()
+    assert editor.tree.currentItem().text(0) == "Port Forwarding"
+    assert editor.tree.currentItem().parent().isExpanded()
+    assert dialog.fields["tunnels"].isVisible()
+    dialog.fields["tunnels"].clear()
+    dialog.resize(460, 500)
+    app.processEvents()
+    assert editor.compact.isVisible() and not editor.tree.isVisible()
+    assert not editor.title.isVisible()
+    assert editor.compact.currentText() == "Port Forwarding"
+    editor.compact.setCurrentText("Session")
+    assert dialog.fields["group"].isVisible()
+    dialog.fields["group"].setText("Servers")
+    dialog.resize(760, 520)
+    app.processEvents()
+    assert editor.tree.isVisible() and editor.tree.currentItem().text(0) == "Session"
+    assert editor.title.isVisible() and editor.title.text() == "Session"
+    dialog.submit()
+    assert dialog.profile().group == "Servers"
+    assert dialog.profile().host == "gateway.example.invalid"
+    dialog.deleteLater()
+
+
+def test_vault_editor_groups_saved_host_fields_without_changing_the_store(desktop):
+    from PyQt6.QtWidgets import QGroupBox
+
+    app, window = desktop
+    save_connections(window)
+    window.set_design_preset("termius")
+    dialog = window.create_profile_dialog()
+    assert dialog.windowTitle() == "New Host"
+    assert dialog.fields["host"].accessibleName() == "Address"
+    assert dialog.fields["name"].accessibleName() == "Label"
+    assert list(dialog.fields)[:4] == ["name", "host", "group", "tags"]
+    assert [box.title() for box in dialog.findChildren(QGroupBox, "hostSection")] == [
+        "General", "Connection", "Credentials", "Advanced",
+    ]
+    dialog.fields["name"].setText("New server")
+    dialog.fields["host"].setText("server.example.invalid")
+    dialog.submit()
+    assert dialog.profile().host == "server.example.invalid"
+    dialog.deleteLater()
+    saved = window.store.get("Shell & tools")
+    edit = window.create_profile_dialog(saved)
+    edit.show()
+    app.processEvents()
+    assert edit.windowTitle() == "Edit Host" and edit.profile() == saved
+    edit.fields["host"].setText("temporary.example.invalid")
+    edit.reject()
+    assert window.store.get("Shell & tools") == saved
+    edit.deleteLater()
+
+
+def test_light_profile_sections_keep_readable_labels_on_a_dark_desktop(desktop):
+    from PyQt6.QtGui import QColor, QPalette
+    from PyQt6.QtWidgets import QGroupBox
+
+    app, window = desktop
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#252525"))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor("#fafafa"))
+    for preset in ("mremoteng", "remmina"):
+        window.set_design_preset(preset)
+        dialog = window.create_profile_dialog()
+        dialog.setPalette(palette)
+        dialog.show()
+        app.processEvents()
+        if preset == "mremoteng":
+            sections = dialog.findChildren(QGroupBox, "connectionPropertySection")
+            assert len(sections) == 4
+            for group in sections:
+                assert group.palette().windowText().color().lightness() < 85
+                assert group.palette().window().color().lightness() > 200
+        else:
+            for index in range(dialog.profile_tabs.count()):
+                dialog.profile_tabs.setCurrentIndex(index)
+                app.processEvents()
+                page = dialog.profile_tabs.currentWidget()
+                label = page.layout().itemAt(0).widget()
+                assert label.palette().windowText().color().lightness() < 85
+                assert page.grab().toImage().pixelColor(3, 3).lightness() > 200
+        dialog.reject()
+        dialog.deleteLater()
+
+
+def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):
+    from PyQt6.QtCore import QModelIndex, QRect, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QLineEdit, QToolButton
+
+    app, window = desktop
+    save_connections(window)
+    window.set_design_preset("mremoteng")
+    app.processEvents()
+    assert window.mremoteng_tree_tools.isVisible()
+    assert window.mremoteng_left_property_grid_panel.height() > 200
+    assert window.log.height() < 40
+    tree = window.profile_list
+    tree.drawBranches(None, QRect(), QModelIndex())
+    tools = window.mremoteng_tree_tools.findChildren(QToolButton, "mRemoteNgTreeAction")
+    tools[2].click()
+    assert not tree.topLevelItem(0).isExpanded()
+    window.grab()
+    tools[1].click()
+    assert tree.topLevelItem(0).isExpanded()
+    window.select_profile("Windows")
+    assert window.mremoteng_protocol_label.text() == "RDP"
+    window.grab()
+    window.set_design_preset("securecrt")
+    app.processEvents()
+    assert not window.mremoteng_tree_tools.isVisible()
+    assert not window.log.isVisible()
+    tree.collapseAll()
+    window.grab()
+    tree.expandAll()
+    window.grab()
+    home = window.tabs.currentWidget()
+    query = home.findChild(QLineEdit, "homeSearch")
+    assert not query.isVisible()
+    QTest.keyClick(window, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
+    assert query.isVisible()
+    QTest.keyClicks(query, "shell.test")
+    QTest.keyClick(query, Qt.Key.Key_Return)
+    assert not query.isVisible()
+    assert window.selected_profile_name() == "Shell & tools"
+    assert not window.all_terminal_panes()
+    window.log.append("Result")
+    app.processEvents()
+    assert window.log.isVisible()
+    window.log.clear()
+    assert not window.log.isVisible()
+
+
+def test_remmina_protocol_filter_and_inventory_survive_switches(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+
+    app, window = desktop
+    save_connections(window)
+    tree = window.profile_list
+    for design in ("native", "termius", "mremoteng", "mobaxterm"):
+        window.set_design_preset("remmina")
+        app.processEvents()
+        assert not window.left_panel.isVisible()
+        assert tree.width() > window.width() * 0.9
+        assert tree.columnCount() == 5
+        assert [tree.headerItem().text(i) for i in range(5)] == ["Name", "Group", "Server", "Plugin", "Port"]
+        combo = window.remmina_protocol_filter
+        combo.setCurrentIndex(combo.findData("rdp"))
+        window.refresh_profiles()
+        assert combo.currentData() == "rdp"
+        visible = [row for row in window.iter_profile_tree_items() if not row.isHidden()]
+        assert len(visible) == 1
+        assert [visible[0].text(i) for i in range(5)] == ["Windows", "Office", "rdp.test", "RDP", "3391"]
+        window.remmina_profile_filter.setText("test")
+        QTest.keyClick(window.remmina_profile_filter, Qt.Key.Key_Return)
+        assert window.selected_profile_name() == "Windows"
+        combo.setCurrentIndex(combo.findData("ssh"))
+        assert window.selected_profile_name() is None
+        assert [row.text(0) for row in window.iter_profile_tree_items() if not row.isHidden()] == ["Shell & tools"]
+        combo.setCurrentIndex(0)
+        window.remmina_profile_filter.clear()
+        assert tree.rootIsDecorated()
+        window.set_design_preset(design)
+        app.processEvents()
+        assert tree.columnCount() == 1 and tree.isHeaderHidden()
+        assert tree.objectName() == "profileTree"
+        assert window.left_panel.isAncestorOf(tree)
+    assert len(window.findChildren(QWidget, "profileBrowser")) == 1
+    assert not window.all_terminal_panes()
+
+
+def test_vault_group_navigation_filter_context_menu_and_open(desktop, monkeypatch):
+    from unittest.mock import Mock
+
+    from PyQt6.QtCore import QModelIndex, QPoint, Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QStyleOptionViewItem, QWidget
+
+    from remote_ops_workspace.gui_host_catalog import HostCatalog
+
+    app, window = desktop
+    window.set_design_preset("termius")
+    app.processEvents()
+    catalog = window.findChild(HostCatalog, "hostCatalog")
+    assert catalog.empty.text() == "Create a host to get started."
+    assert not window.left_panel.isVisible()
+    save_connections(window)
+    app.processEvents()
+    assert catalog.groups.count() == 2
+    assert catalog.hosts.count() == 3
+    assert catalog.groups.item(0).text() == "Linux"
+    assert catalog.groups.item(1).data(Qt.ItemDataRole.UserRole)[0] == "1 host"
+    assert not catalog.edit.isEnabled()
+    assert not catalog.empty.isVisible()
+    catalog.hosts.itemDelegate().paint(None, QStyleOptionViewItem(), QModelIndex())
+    initial_width = catalog.hosts.gridSize().width()
+    window.resize(1024, 680)
+    app.processEvents()
+    assert catalog.hosts.gridSize().width() != initial_width
+    assert window.grab().width() >= 1024
+    QTest.mouseClick(
+        catalog.groups.viewport(), Qt.MouseButton.LeftButton,
+        pos=catalog.groups.visualItemRect(catalog.groups.item(0)).center(),
+    )
+    app.processEvents()
+    assert catalog.back.isVisible()
+    assert catalog.host_title.text() == "Linux"
+    assert catalog.hosts.count() == 2
+    assert window.selected_profile_name() is None
+    catalog.search.setText("office")
+    assert catalog.hosts.count() == 0
+    assert catalog.empty.text() == "No matching hosts"
+    catalog.back.click()
+    assert not catalog.search.text() and catalog.hosts.count() == 3
+    catalog.search.setText("files.test")
+    QTest.keyClick(catalog.search, Qt.Key.Key_Return)
+    assert window.selected_profile_name() == "Transfer"
+    assert not window.all_terminal_panes()
+    assert catalog.edit.isEnabled()
+    assert catalog.hosts.currentItem().text() == "Transfer"
+    window.grab()
+    catalog.search.clear()
+    catalog.select("")
+    assert catalog.hosts.currentItem().text() == "Transfer"
+    opened = []
+    monkeypatch.setattr(window, "connect_selected", lambda dry: opened.append((window.selected_profile_name(), dry)))
+    card = catalog.by_name["Shell & tools"]
+    catalog.hosts.itemActivated.emit(card)
+    assert opened == [("Shell & tools", False)]
+    with monkeypatch.context() as scope:
+        scope.setattr(window, "select_profile", lambda _name: None)
+        catalog.open_host(catalog.by_name["Windows"])
+        assert len(opened) == 1
+    menu = Mock()
+    monkeypatch.setattr(window, "build_profile_context_menu", lambda: menu)
+    catalog.context_menu(QPoint(-1, -1))
+    menu.exec.assert_not_called()
+    catalog.context_menu(catalog.hosts.visualItemRect(catalog.by_name["Windows"]).center())
+    assert window.selected_profile_name() == "Windows"
+    menu.exec.assert_called_once()
+    menu.deleteLater.assert_called_once()
+    window.add_workspace_tab(QWidget(), "Second tab", role="terminal")
+    app.processEvents()
+    assert window.tabs.tabBar().isVisible()
+    window.vault_button.click()
+    assert window.tab_role(window.tabs.currentIndex()) == "home"
+    assert window.findChild(HostCatalog, "hostCatalog") is catalog
+    home = window.tabs.currentWidget()
+    window.tabs.removeTab(window.find_tab_by_role("home"))
+    home.deleteLater()
+    window.open_host_catalog()
+    assert window.tab_role(window.tabs.currentIndex()) == "home"
+
+
+def test_profile_tree_exposes_collapsed_and_expanded_groups(desktop):
+    app, window = desktop
+    save_connections(window)
+    for preset in ("mobaxterm", "mremoteng", "securecrt", "remmina"):
+        window.set_design_preset(preset)
+        tree = window.profile_list
+        app.processEvents()
+        tree.collapseAll()
+        tree.grab()
+        tree.expandAll()
+        tree.grab()
+        assert tree.topLevelItem(0).isExpanded()
+
+
+def test_vault_keyboard_navigation_and_document_search(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QWidget
+
+    from remote_ops_workspace.gui_host_catalog import HostCatalog
+    from remote_ops_workspace.models import Profile
+
+    app, window = desktop
+    window.store.save([
+        Profile(name=f"Host {index:03}", protocol="ssh", host=f"host{index}.test", group="")
+        for index in range(80)
+    ])
+    window.set_design_preset("termius")
+    app.processEvents()
+    catalog = window.findChild(HostCatalog, "hostCatalog")
+    assert catalog.groups.count() == 0
+    assert catalog.hosts.count() == 80
+    catalog.focus_match()
+    assert window.selected_profile_name() is None
+    catalog.hosts.setFocus()
+    QTest.keyClick(window, Qt.Key.Key_F, Qt.KeyboardModifier.ControlModifier)
+    assert catalog.search.hasFocus()
+    catalog.hosts.setCurrentRow(79)
+    app.processEvents()
+    assert window.selected_profile_name() == "Host 079"
+    assert catalog.scroll_area.verticalScrollBar().value() > 0
+    catalog.hosts.setCurrentRow(-1)
+    catalog.reveal_row(-1)
+    window.add_workspace_tab(QWidget(), "Console", role="terminal")
+    app.processEvents()
+    assert window.search_input.isVisible()
+    window.focus_workspace_search()
+    assert window.search_input.hasFocus()
+    window.vault_button.click()
+    app.processEvents()
+    assert not window.search_input.isVisible()
+    window.set_design_preset("remmina")
+    app.processEvents()
+    window.focus_workspace_search()
+    assert window.remmina_profile_filter.hasFocus()
+    window.set_design_preset("native")
+    app.processEvents()
+    window.focus_workspace_search()
+    assert window.search_input.hasFocus()
+
+
+def test_connected_controls_follow_the_preset_and_keep_real_tabs_reachable(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QVBoxLayout
+
+    from remote_ops_workspace.gui_designs import gui_design_preset_reference_tab_route
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    window.set_design_preset("termius")
+    # A real session may share a title with a sample. It still needs the tab bar.
+    route = gui_design_preset_reference_tab_route("termius")
+    plan = TerminalPanePlan(title=route.active_tab_label, command=[], source="test")
+    pane = window.new_terminal_pane(plan, autostart=False)
+    window.add_workspace_tab(pane, plan.title, role=route.reference_tab_role)
+    for preset in ("termius", "mremoteng", "securecrt", "remmina", "mobaxterm"):
+        window.set_design_preset(preset)
+        window.set_workspace_tab_index(window.tabs.indexOf(pane))
+        app.processEvents()
+        assert window.main_toolbar.isVisible()
+        assert window.tabs.tabBar().isVisible()
+        assert not window.property("termiusConnectedChromeActive")
+        assert pane.header_layout.direction() == QVBoxLayout.Direction.LeftToRight
+        assert pane.header.height() < 48
+        for button in pane.terminal_action_buttons:
+            assert button.isVisible() and button.accessibleName() and button.toolTip()
+            assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+            assert pane.header.rect().contains(button.geometry())
+    pane.layout_terminal_actions(330)
+    assert pane.header_layout.direction() == QVBoxLayout.Direction.TopToBottom
+    pane.layout_terminal_actions(pane.width())
+    window.set_design_preset("native")
+    app.processEvents()
+    assert pane.header_layout.direction() == QVBoxLayout.Direction.TopToBottom
+    assert pane.copy_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    window.set_design_preset("remmina")
+    window.close_tab(window.tabs.indexOf(pane))
+    app.processEvents()
+    assert window.profile_list.isVisible()
+    assert not window.tabs.tabBar().isVisible()

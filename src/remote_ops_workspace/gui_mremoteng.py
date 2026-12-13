@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPlainTextEdit,
-    QPushButton,
     QSizePolicy,
     QStyledItemDelegate,
     QToolButton,
@@ -287,11 +286,13 @@ class MRemoteNgWorkspace:
         panel.setProperty("mRemoteNgDockViewVisible", True)
         self.mremoteng_property_grid_panel = panel
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(5, 3, 5, 3)
-        layout.setSpacing(2)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         heading = QHBoxLayout()
-        heading.addWidget(QLabel("Config"))
-        heading.addStretch()
+        heading.setSpacing(0)
+        config_title = QLabel("Config")
+        config_title.setObjectName("mRemoteNgConfigTitle")
+        heading.addWidget(config_title, 1)
         edit = QToolButton()
         edit.setText("Edit…")
         edit.setObjectName("mRemoteNgEditConnection")
@@ -313,6 +314,12 @@ class MRemoteNgWorkspace:
             label: QTreeWidgetItem(grid, [label])
             for label in ("Display", "Connection", "Protocol")
         }
+        grid.setIndentation(12)
+        for category in sections.values():
+            category.setFirstColumnSpanned(True)
+            font = category.font(0)
+            font.setBold(True)
+            category.setFont(0, font)
         property_help = QLabel()
         property_help.setObjectName("mRemoteNgConfigPropertyHelp")
         property_help.setWordWrap(True)
@@ -336,7 +343,7 @@ class MRemoteNgWorkspace:
             rows.append((row, field))
         grid.expandAll()
         grid.setCurrentItem(rows[0][0], 1)
-        grid.resizeColumnToContents(0)
+        grid.setColumnWidth(0, 108)
         refresh_timer = QTimer(grid)
         refresh_timer.setSingleShot(True)
         renames: dict[str, str] = {}
@@ -369,14 +376,17 @@ class MRemoteNgWorkspace:
             lambda row, column: grid.editItem(row, 1)
             if column == 1 and row.data(1, Qt.ItemDataRole.UserRole) is not None else None
         )
-        grid.setMaximumHeight(178)
-        layout.addWidget(grid)
+        layout.addWidget(grid, 1)
         layout.addWidget(property_help)
         empty = QLabel("Select a connection to view its properties.")
+        empty.setObjectName("mRemoteNgConfigEmpty")
+        empty.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         empty.setWordWrap(True)
-        layout.addWidget(empty)
+        layout.addWidget(empty, 1)
         preview = bool(self.property("guiPreviewSamples"))
-        if not preview:
+        if preview:
+            grid.setMaximumHeight(178)
+        else:
             self.mremoteng_protocol_label.setToolTip("Selected connection protocol")
 
         def update_config(current: QTreeWidgetItem | None) -> None:
@@ -419,21 +429,6 @@ class MRemoteNgWorkspace:
         refresh_timer.timeout.connect(refresh)
         self.profile_list.currentItemChanged.connect(update_config)
         update_config(self.profile_list.currentItem())
-        return panel
-
-    def build_mremoteng_start_page(self) -> QFrame:
-        panel = QFrame()
-        panel.setObjectName("welcomePanel")
-        panel.setProperty("welcomePreferredWidth", 620)
-        panel.setProperty("welcomeMaximumWidth", 1060)
-        layout = QVBoxLayout(panel)
-        layout.addWidget(self.build_mremoteng_document_controls_evidence())
-        instructions = QLabel("Double-click a saved connection in the Connections tree to open a session.")
-        instructions.setWordWrap(True)
-        layout.addWidget(instructions)
-        new_connection = QPushButton("New connection…")
-        new_connection.clicked.connect(self.create_profile)
-        layout.addWidget(new_connection, 0, Qt.AlignmentFlag.AlignLeft)
         return panel
 
     def build_mremoteng_runtime_document_surface(
@@ -780,11 +775,27 @@ class MRemoteNgWorkspace:
         layout.setSpacing(chrome.live_spacing)
 
         preview = bool(self.property("guiPreviewSamples"))
-        title = QLabel(chrome.title if preview else "Connection")
-        title.setObjectName("mRemoteNgDocumentTitle")
-        title.setMinimumWidth(chrome.title_width)
-        title.setMaximumWidth(chrome.title_width)
-        layout.addWidget(title)
+        if preview:
+            title = QLabel(chrome.title)
+            title.setObjectName("mRemoteNgDocumentTitle")
+            title.setFixedWidth(chrome.title_width)
+            layout.addWidget(title)
+        else:
+            layout.setContentsMargins(2, 1, 2, 1)
+            layout.setSpacing(1)
+            for label, symbol, callback in (
+                ("New connection", "✚", self.create_profile),
+                ("Expand connections", "⊞", self.profile_list.expandAll),
+                ("Collapse connections", "⊟", self.profile_list.collapseAll),
+            ):
+                tool = QToolButton()
+                tool.setAccessibleName(label)
+                tool.setToolTip(label)
+                tool.setText(symbol)
+                tool.setObjectName("mRemoteNgTreeAction")
+                tool.setFixedSize(24, 22)
+                tool.clicked.connect(callback)
+                layout.addWidget(tool)
         self.mremoteng_document_control_buttons = {}
         for control in gui_design_mremoteng_document_controls():
             button = QToolButton()
@@ -840,6 +851,11 @@ class MRemoteNgWorkspace:
             button.setMinimumWidth(control.live_min_width)
             button.setMinimumHeight(control.live_button_height)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            if not preview:
+                button.setAccessibleName(control.label)
+                button.setFixedSize(24, 22)
+                button.setIconSize(QSize(16, 16))
+                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             button.clicked.connect(
                 lambda checked=False, key=control.key: self.handle_mremoteng_document_control(
                     key,

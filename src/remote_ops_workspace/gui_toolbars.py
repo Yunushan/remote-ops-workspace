@@ -35,11 +35,12 @@ from .gui_designs import (
     gui_design_securecrt_top_chrome,
     gui_design_toolbar_actions,
 )
+from .gui_desktop_icons import desktop_icon
 from .gui_values import _required_gui_value, _widget_style
 
 if TYPE_CHECKING:
     from PyQt6.QtGui import QIcon, QShortcut
-    from PyQt6.QtWidgets import QStyle
+    from PyQt6.QtWidgets import QStyle, QTabWidget, QTextEdit
 
     from .gui_macro_controls import TerminalMacroControls
     from .gui_terminal import TerminalPane
@@ -51,6 +52,9 @@ class WindowToolbars:
     if TYPE_CHECKING:
         securecrt_host_shortcut: QShortcut
         securecrt_keyword_shortcut: QShortcut
+        remmina_profile_filter: QLineEdit
+        tabs: QTabWidget
+        log: QTextEdit
 
         def active_terminal_pane(self) -> TerminalPane | None: ...
         def moba_macro_controls(self) -> TerminalMacroControls: ...
@@ -62,6 +66,9 @@ class WindowToolbars:
             status: str | None = None,
         ) -> None: ...
         def connect_selected(self, dry_run: bool) -> None: ...
+        def find_tab_by_role(self, role: str) -> int: ...
+        def set_workspace_tab_index(self, index: int) -> None: ...
+        def add_welcome_tab(self, *, select: bool | None = None) -> None: ...
         def create_layout(self) -> None: ...
         def create_profile(self) -> None: ...
         def current_design_id(self) -> str: ...
@@ -300,13 +307,54 @@ class WindowToolbars:
         self.mremoteng_protocol_label = QLabel("RDP")
         self.mremoteng_protocol_label.setObjectName("mRemoteNgProtocolLabel")
         self.mremoteng_protocol_label.setToolTip("mRemoteNG active protocol")
+        self.connect_caption = QLabel("Connect:")
+        self.connect_caption.setObjectName("connectCaption")
+        self.connect_caption.setBuddy(self.mremoteng_connect_input)
+        self.connect_go = self.toolbar_button("Open", "SP_ArrowForward", "Open matching saved connection")
+        self.connect_go.setText("➜")
+        self.connect_go.setAccessibleName("Open matching saved connection")
+        self.connect_go.setObjectName("connectionGo")
+        self.connect_go.clicked.connect(self.mremoteng_connect_input.returnPressed.emit)
         for connection_widget in (
             self.securecrt_host_input,
             self.securecrt_keyword_input,
+            self.connect_caption,
             self.mremoteng_connect_input,
+            self.connect_go,
             self.mremoteng_protocol_label,
         ):
             self.add_toolbar_widget(self.main_toolbar, connection_widget)
+        self.vault_button = self.toolbar_button("Vaults", "SP_DirIcon", "Return to the host catalog")
+        self.vault_button.setObjectName("vaultsButton")
+        self.vault_button.setIcon(desktop_icon("vault"))
+        self.vault_button.clicked.connect(self.open_host_catalog)
+        self.sftp_button = self.toolbar_button("SFTP", "SP_DirOpenIcon", "Open files for the selected host")
+        self.sftp_button.setObjectName("vaultSftpButton")
+        self.sftp_button.setIcon(desktop_icon("folder"))
+        self.sftp_button.clicked.connect(self.open_files_selected)
+        self.local_button = self.toolbar_button("+", "SP_FileIcon", "Open a local terminal")
+        self.local_button.setObjectName("newTerminalButton")
+        self.local_button.clicked.connect(self.open_local_terminal_tab)
+        self.remmina_new = QToolButton()
+        self.remmina_new.setObjectName("remminaNewProfile")
+        self.remmina_new.setIcon(desktop_icon("add", "#252525"))
+        self.remmina_new.setToolTip("Create a connection profile")
+        self.remmina_new.setAccessibleName("New connection profile")
+        self.remmina_new.clicked.connect(self.create_profile)
+        self.remmina_search = QToolButton()
+        self.remmina_search.setObjectName("remminaSearchProfiles")
+        self.remmina_search.setIcon(desktop_icon("search", "#252525"))
+        self.remmina_search.setToolTip("Focus the saved profile search")
+        self.remmina_search.setAccessibleName("Search profiles")
+        self.remmina_search.clicked.connect(self.focus_remmina_search)
+        self.client_title = QLabel("Remote Desktop Client")
+        self.client_title.setObjectName("clientTitle")
+        self.client_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.client_title.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        for desktop_widget in (
+            self.vault_button, self.sftp_button, self.local_button, self.remmina_new, self.remmina_search,
+        ):
+            self.add_toolbar_widget(self.main_toolbar, desktop_widget)
         self.view_label = QLabel("View")
         self.view_label.setObjectName("toolbarLabel")
         self.layout_label = QLabel("Layout")
@@ -322,12 +370,72 @@ class WindowToolbars:
             self.add_toolbar_widget(self.layout_toolbar, button)
         self.add_toolbar_widget(self.layout_toolbar, self.open_layout_button)
         self.layout_toolbar_buttons.append(self.open_layout_button)
+        self.strip_spacer = QWidget()
+        self.strip_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.add_toolbar_widget(self.layout_toolbar, self.strip_spacer)
+        self.add_toolbar_widget(self.layout_toolbar, self.client_title)
+        self.title_spacer = QWidget()
+        self.title_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.add_toolbar_widget(self.layout_toolbar, self.title_spacer)
         self.layout_toolbar.addSeparator()
         self.add_toolbar_widget(self.layout_toolbar, self.view_label)
         self.add_toolbar_widget(self.layout_toolbar, self.design_select)
         self.layout_toolbar.addSeparator()
         self.add_toolbar_widget(self.layout_toolbar, self.search_input)
         self.add_toolbar_widget(self.layout_toolbar, self.find_button)
+        self.workspace_menu_button = QToolButton()
+        self.workspace_menu_button.setObjectName("workspaceMenuButton")
+        self.workspace_menu_button.setText("☰")
+        self.workspace_menu_button.setToolTip("Workspace actions")
+        self.workspace_menu_button.setAccessibleName("Workspace actions")
+        self.workspace_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.workspace_menu_button)
+        menu.aboutToShow.connect(self.populate_workspace_menu)
+        self.workspace_menu_button.setMenu(menu)
+        self.add_toolbar_widget(self.layout_toolbar, self.workspace_menu_button)
+
+    def open_host_catalog(self) -> None:
+        index = self.find_tab_by_role("home")
+        if index < 0:
+            self.add_welcome_tab(select=True)
+        else:
+            self.set_workspace_tab_index(index)
+
+    def focus_remmina_search(self) -> None:
+        self.open_host_catalog()
+        self.remmina_profile_filter.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.remmina_profile_filter.selectAll()
+
+    def update_document_search(self) -> None:
+        if self.current_design_id() not in {"termius", "remmina"} or cast(QWidget, self).property("guiPreviewSamples"):
+            return
+        visible = self.tabs.currentIndex() != self.find_tab_by_role("home") or not self.log.isHidden()
+        if visible != self.toolbar_widget_action(self.search_input).isVisible():
+            self.set_toolbar_widget_visible(self.search_input, visible)
+            self.set_toolbar_widget_visible(self.find_button, visible)
+
+    def focus_workspace_search(self) -> None:
+        if self.current_design_id() in {"termius", "remmina"} and self.search_input.isHidden():
+            if self.current_design_id() == "remmina":
+                self.focus_remmina_search()
+            else:
+                home = _required_gui_value(self.tabs.currentWidget(), "host vault")
+                search = _required_gui_value(home.findChild(QLineEdit, "homeSearch"), "host finder")
+                search.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                search.selectAll()
+            return
+        self.search_input.setFocus()
+
+    def populate_workspace_menu(self) -> None:
+        """Keep every shared command reachable when a preset uses a shorter toolbar."""
+        menu = _required_gui_value(self.workspace_menu_button.menu(), "workspace menu")
+        menu.clear()
+        for button in self.main_toolbar_buttons:
+            action = QAction(button.icon(), button.text(), menu)
+            action.setEnabled(button.isEnabled())
+            action.setToolTip(button.toolTip())
+            action.triggered.connect(button.click)
+            menu.addAction(action)
 
     def bind_toolbar_actions(self) -> None:
         self.product_toolbar_callbacks = {
@@ -795,12 +903,34 @@ class WindowToolbars:
         is_securecrt = preset.id == "securecrt"
         is_mremoteng = preset.id == "mremoteng"
         is_product_reference = preset.id in PRODUCT_REFERENCE_TAB_PRESET_IDS
+        window = cast(QMainWindow, self)
+        compact = preset.id != "native" and not window.property("guiPreviewSamples")
+        for action in self.layout_toolbar.actions():
+            if action.isSeparator():
+                action.setVisible(not compact)
+        if compact:
+            window.removeToolBarBreak(self.layout_toolbar)
+        elif not window.toolBarBreak(self.layout_toolbar):
+            window.insertToolBarBreak(self.layout_toolbar)
+        self.set_toolbar_widget_visible(self.strip_spacer, compact and not is_moba)
+        self.set_toolbar_widget_visible(self.workspace_menu_button, compact and not is_moba)
+        for component in (self.client_title, self.title_spacer, self.remmina_new, self.remmina_search):
+            self.set_toolbar_widget_visible(component, compact and preset.id == "remmina")
+        for extra in (self.connect_caption, self.connect_go):
+            self.set_toolbar_widget_visible(extra, compact and is_mremoteng)
+        for button in (self.vault_button, self.sftp_button, self.local_button):
+            self.set_toolbar_widget_visible(button, compact and preset.id == "termius")
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.local_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.main_toolbar.setProperty("productChromePreset", preset.id)
         self.layout_toolbar.setProperty("productChromePreset", preset.id)
         self.layout_toolbar.setMinimumHeight(0)
         self.layout_toolbar.setMaximumHeight(16777215)
+        self.view_label.setMaximumWidth(42 if compact and is_moba else 16777215)
+        self.design_select.setMinimumWidth(150)
+        self.design_select.setMaximumWidth(180)
         for widget in (self.layout_label, self.layout_select, self.design_select, self.search_input):
-            self.set_toolbar_widget_visible(widget, True)
+            self.set_toolbar_widget_visible(widget, not compact or widget is self.design_select)
             widget.setMinimumHeight(0)
             widget.setMaximumHeight(16777215)
         self.main_toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -816,7 +946,7 @@ class WindowToolbars:
             button.setMaximumSize(QSize(16777215, 16777215))
             self.set_toolbar_widget_visible(
                 button,
-                not is_moba,
+                not is_moba and (not compact or button in self.main_toolbar_buttons),
             )
         for button in self.layout_toolbar_buttons:
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
@@ -973,6 +1103,54 @@ class WindowToolbars:
             main_toolbar_style = _widget_style(self.main_toolbar)
             main_toolbar_style.unpolish(self.main_toolbar)
             main_toolbar_style.polish(self.main_toolbar)
+        if compact:
+            self.configure_desktop_strip(preset.id)
+
+    def configure_desktop_strip(self, preset_id: str) -> None:
+        """Share the top row with the persistent preset picker and terminal finder."""
+        moba = preset_id == "mobaxterm"
+        height = {"mobaxterm": 54, "termius": 44, "remmina": 40}.get(preset_id, 32)
+        self.main_toolbar.setFixedHeight(height)
+        self.layout_toolbar.setFixedHeight(height)
+        self.set_toolbar_widget_visible(self.view_label, moba)
+        self.design_select.setFixedSize(132, 24)
+        self.search_input.setMaximumWidth(144)
+        self.search_input.setMinimumWidth(82)
+        self.update_document_search()
+        if moba:
+            self.set_toolbar_widget_visible(self.search_input, False)
+            self.set_toolbar_widget_visible(self.find_button, False)
+            window_width = cast(QMainWindow, self).width()
+            buttons = (*self.moba_ribbon_buttons, self.moba_x_server_button, self.moba_exit_button)
+            base_width = min(66, max(48, (window_width - 254) // len(buttons)))
+            widths = [
+                max(base_width, min(68, button.fontMetrics().horizontalAdvance(button.text()) + 10))
+                for button in buttons
+            ]
+            # Some platform fonts have substantially wider fallback metrics.
+            # Keep the picker reachable even if the ribbon has to use icons.
+            scale = min(1.0, (window_width - 230) / sum(widths))
+            for button, width in zip(buttons, widths, strict=True):
+                button.setToolButtonStyle(
+                    Qt.ToolButtonStyle.ToolButtonIconOnly if window_width < 960
+                    else Qt.ToolButtonStyle.ToolButtonTextUnderIcon
+                )
+                button.setFixedSize(max(34, int(width * scale)), 50)
+                button.setIconSize(QSize(26, 26))
+            # Reserve the preset selector and toolbar margins, then align
+            # X server and Exit against the far end of the remaining space.
+            available = window_width - 242 - sum(button.width() for button in buttons)
+            self.moba_toolbar_spacer.setMinimumWidth(max(0, available))
+            return
+        for key, button in self.product_toolbar_button_by_key.items():
+            visible = preset_id == "securecrt" or (preset_id == "remmina" and key in {"import", "refresh"})
+            self.set_toolbar_widget_visible(button, visible)
+            button.setFixedSize(24, 26)
+            button.setIconSize(QSize(16, 16))
+        self.mremoteng_connect_input.setFixedSize(230, 23)
+        self.mremoteng_connect_input.setPlaceholderText("Connection name or server")
+        self.connect_go.setFixedSize(24, 24)
+        self.connect_go.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
 
     def configure_responsive_layout_toolbar(self) -> None:
         """Keep every layout/search control directly reachable at the 1024px boundary."""
@@ -1039,6 +1217,8 @@ class WindowToolbars:
             self.design_select.setMaximumSize(QSize(132, 26))
             self.search_input.setMinimumSize(QSize(138, 24))
             self.search_input.setMaximumSize(QSize(210, 26))
+            if not window.property("guiPreviewSamples"):
+                self.configure_desktop_strip(product_id)
             return
 
         # A text-under-icon QToolButton needs substantially more width than
@@ -1175,3 +1355,5 @@ class WindowToolbars:
             preferred_find_width = self.find_button.sizeHint().width()
             self.find_button.setMinimumSize(QSize(preferred_find_width, 0))
             self.find_button.setMaximumSize(QSize(preferred_find_width, 44))
+        if is_moba and not window.property("guiPreviewSamples"):
+            self.configure_desktop_strip("mobaxterm")

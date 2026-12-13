@@ -4,7 +4,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from PyQt6.QtCore import QSignalBlocker, QSize, Qt
-from PyQt6.QtWidgets import QFrame, QLineEdit, QMessageBox, QTreeWidgetItem
+from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtWidgets import (
+    QFrame,
+    QHeaderView,
+    QLineEdit,
+    QMessageBox,
+    QTreeWidget,
+    QTreeWidgetItem,
+)
 
 from .gui_designs import (
     gui_design_moba_session_tree_chrome,
@@ -19,15 +27,25 @@ from .gui_designs import (
     gui_design_tree_root_icon,
     gui_design_tree_row_icon,
 )
+from .gui_desktop_icons import desktop_icon
+from .gui_host_catalog import HOST_DATA_ROLE, HostCatalog
 from .gui_icons import draw_profile_tree_generated_icon
-from .gui_values import _safe_tooltip_html, _widget_style
+from .gui_values import _required_gui_value, _safe_tooltip_html, _widget_style
 from .models import Profile
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from PyQt6.QtGui import QIcon, QPainter
-    from PyQt6.QtWidgets import QMainWindow, QSplitter, QStyle, QTabWidget, QTreeWidget, QWidget
+    from PyQt6.QtCore import QModelIndex, QRect
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import (
+        QComboBox,
+        QMainWindow,
+        QSplitter,
+        QStyle,
+        QTabWidget,
+        QWidget,
+    )
 
     from .gui_designs import (
         GuiDesignTreeRowIcon,
@@ -118,6 +136,38 @@ def moba_favorite_profile_names(profiles: Iterable[Profile]) -> list[str]:
     ]
 
 
+class ProfileTreeWidget(QTreeWidget):
+    """Make expand/collapse affordances visible on both Windows palettes."""
+
+    def drawBranches(self, painter: QPainter | None, rect: QRect, index: QModelIndex) -> None:  # noqa: N802
+        if painter is None:
+            return
+        style = self.property("treeDesign")
+        if style not in {"mobaxterm", "mremoteng", "securecrt", "remmina"}:
+            super().drawBranches(painter, rect, index)
+            return
+        item = self.itemFromIndex(index)
+        if item is None or not item.childCount():
+            return
+        painter.save()
+        x, y = rect.right() - self.indentation() // 2, rect.center().y()
+        window = _required_gui_value(self.window(), "profile tree window")
+        dark = style == "securecrt" or (style == "mobaxterm" and not window.property("mobaLight"))
+        painter.setPen(QColor("#dfdfdf" if dark or item.isSelected() else "#555"))
+        if style == "mremoteng":
+            painter.drawRect(x - 4, y - 4, 8, 8)
+            painter.drawLine(x - 2, y, x + 2, y)
+            if not item.isExpanded():
+                painter.drawLine(x, y - 2, x, y + 2)
+        elif item.isExpanded():
+            painter.drawLine(x - 3, y - 1, x, y + 2)
+            painter.drawLine(x, y + 2, x + 3, y - 1)
+        else:
+            painter.drawLine(x - 1, y - 3, x + 2, y)
+            painter.drawLine(x + 2, y, x - 1, y + 3)
+        painter.restore()
+
+
 class ProfileTree:
     """Project saved profiles into the Qt tree and maintain its selection."""
 
@@ -131,6 +181,7 @@ class ProfileTree:
         profile_list: QTreeWidget
         remmina_profile_list_chrome: QFrame
         remmina_profile_filter: QLineEdit
+        remmina_protocol_filter: QComboBox
         root_splitter: QSplitter
         store: ProfileStore
         tabs: QTabWidget
@@ -180,6 +231,9 @@ class ProfileTree:
         self._profile_tree_filter_query = ""
         self.profile_list.clear()
         preview = bool(cast("QWidget", self).property("guiPreviewSamples"))
+        self.profile_list.setProperty("treeDesign", self.current_design_id())
+        inventory = self.current_design_id() == "remmina" and not preview
+        self.configure_profile_columns(profiles, inventory=inventory)
         self._saved_profile_names = {profile.name for profile in profiles}
         self.refresh_recent_session_buttons()
         self.refresh_live_status_segments()
@@ -251,9 +305,15 @@ class ProfileTree:
                 parent = group_nodes[key]
             label = self.profile_tree_label(profile, preview=preview)
             tooltip = self.profile_tree_tooltip(profile)
-            item = QTreeWidgetItem([label])
+            columns = [label]
+            if inventory:
+                columns.extend((profile.group, profile.host or profile.display_target, profile.protocol.upper(),
+                                str(profile.port or "")))
+            item = QTreeWidgetItem(columns)
             item.setData(0, Qt.ItemDataRole.UserRole, profile.name)
             item.setData(0, TREE_CONNECT_ENDPOINT_ROLE, (profile.protocol, profile.host or "", profile.display_target))
+            if termius_host_route is not None and not preview:
+                item.setData(0, HOST_DATA_ROLE, (profile.group, profile.protocol, profile.host or profile.display_target))
             search_text = " ".join((
                 label, profile.protocol, profile.display_target, profile.group, "/".join(group_parts),
                 profile.description, *profile.tags,
@@ -393,6 +453,32 @@ class ProfileTree:
         self.refresh_layouts()
         self.update_profile_action_states()
         self.update_layout_action_states()
+
+    def configure_profile_columns(self, profiles: list[Profile], *, inventory: bool) -> None:
+        tree = self.profile_list
+        tree.setHeaderHidden(not inventory)
+        tree.setAlternatingRowColors(inventory)
+        if not inventory:
+            tree.setColumnCount(1)
+            return
+        if tree.columnCount() == 1:
+            tree.setHeaderLabels(["Name", "Group", "Server", "Plugin", "Port"])
+            header = _required_gui_value(tree.header(), "connection list header")
+            header.setStretchLastSection(False)
+            header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+            header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            tree.setColumnWidth(1, 190)
+            tree.setColumnWidth(3, 115)
+            tree.setColumnWidth(4, 80)
+        combo = self.remmina_protocol_filter
+        previous = combo.currentData()
+        with QSignalBlocker(combo):
+            combo.clear()
+            combo.addItem("All protocols", "")
+            for protocol in sorted({profile.protocol for profile in profiles}):
+                combo.addItem(protocol.upper(), protocol)
+            combo.setCurrentIndex(max(0, combo.findData(previous)))
 
     def _apply_mremoteng_tree_routes(
         self,
@@ -893,6 +979,8 @@ class ProfileTree:
             icon_x = chrome.profile_icon_x
             label_x = chrome.profile_label_x
             target_x = chrome.profile_target_x
+        if not cast("QWidget", self).property("guiPreviewSamples"):
+            row_height = max(20, self.profile_list.fontMetrics().height() + 4)
         item.setSizeHint(0, QSize(0, row_height))
         item.setData(0, TREE_ROW_STATIC_HEIGHT_ROLE, row_height)
         item.setData(0, TREE_ROW_STATIC_ICON_X_ROLE, icon_x)
@@ -912,6 +1000,15 @@ class ProfileTree:
 
     def profile_icon_for_protocol(self, protocol: str) -> QIcon:
         normalized = protocol.lower()
+        if self.current_design_is_moba():
+            symbol, color = {
+                "ssh": ("key", "#f5bc27"), "rdp": ("desktop", "#3099f9"),
+                "vnc": ("desktop", "#45c588"), "ftp": ("folder", "#71bc3f"),
+                "sftp": ("folder", "#f4af4c"), "https": ("hosts", "#3391ed"),
+                "serial": ("forward", "#53c4c3"), "xdmcp": ("desktop", "#76a8c9"),
+                "mosh": ("terminal", "#b98aea"),
+            }.get(normalized, ("terminal", "#6a9ae0"))
+            return desktop_icon(symbol, color)
         icon_name = "SP_FileDialogContentsView"
         if normalized in {"rdp", "vnc", "spice", "x2go", "ica"}:
             icon_name = "SP_ComputerIcon"
@@ -1017,11 +1114,18 @@ class ProfileTree:
             self.profile_list.setCurrentItem(None)
             self.profile_list.clearSelection()
         self.update_profile_action_states()
+        if self.current_design_id() == "termius":
+            catalog = cast("QWidget", self).findChild(HostCatalog, "hostCatalog")
+            if catalog is not None:
+                catalog.reload()
 
     def _filter_remmina_saved_profiles(self, needle: str, *, narrow: bool) -> None:
         tree = self.profile_list
         state = self._remmina_search
-        if not needle and state is None:
+        protocol = self.remmina_protocol_filter.currentData()
+        narrow = narrow and tree.property("remminaProtocolFilter") == protocol
+        tree.setProperty("remminaProtocolFilter", protocol)
+        if not needle and not protocol and state is None:
             return
         current = tree.currentItem()
         with QSignalBlocker(tree):
@@ -1040,10 +1144,11 @@ class ProfileTree:
                 self._remmina_search = state = _RemminaSearchTree(roots, groups, rows, current)
                 tree.addTopLevelItems(sorted(rows, key=lambda item: item.text(0).casefold()))
                 tree.setRootIsDecorated(False)
-            if needle:
+            if needle or protocol:
                 for item in state.rows:
                     if not narrow or not item.isHidden():
-                        item.setHidden(needle not in item.data(0, TREE_SEARCH_TEXT_ROLE))
+                        matches = not protocol or protocol == item.data(0, TREE_CONNECT_ENDPOINT_ROLE)[0]
+                        item.setHidden(not matches or needle not in item.data(0, TREE_SEARCH_TEXT_ROLE))
                 if current is not None and (current.treeWidget() is not tree or current.isHidden()):
                     current = None
             else:

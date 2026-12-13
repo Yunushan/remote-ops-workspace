@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 from PyQt6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QObject, QSize, Qt
 from PyQt6.QtGui import QIcon, QKeyEvent
 from PyQt6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -843,22 +844,21 @@ class RemminaWorkspace:
 
         if not cast(QWidget, self).property("guiPreviewSamples"):
             title.hide()
-            actions = QHBoxLayout()
-            new_profile = QToolButton()
-            new_profile.setText("New")
-            new_profile.setObjectName("remminaNewProfile")
-            new_profile.setToolTip("Create a connection profile")
-            new_profile.setAccessibleName("New connection profile")
-            new_profile.clicked.connect(self.create_profile)
-            actions.addWidget(new_profile)
-            search_profiles = QToolButton()
-            search_profiles.setText("Search")
-            search_profiles.setObjectName("remminaSearchProfiles")
-            search_profiles.setToolTip("Focus the saved profile search")
-            search_profiles.clicked.connect(lambda: filter_input.setFocus(Qt.FocusReason.ShortcutFocusReason))
-            actions.addWidget(search_profiles)
-            actions.addStretch()
-            layout.insertLayout(0, actions)
+            layout.setContentsMargins(8, 5, 8, 5)
+            title_row.setSpacing(0)
+            self.remmina_protocol_filter = QComboBox()
+            self.remmina_protocol_filter.setObjectName("remminaProtocol")
+            self.remmina_protocol_filter.setAccessibleName("Filter by protocol")
+            self.remmina_protocol_filter.setToolTip("Show saved connections using this protocol")
+            self.remmina_protocol_filter.currentIndexChanged.connect(
+                lambda: self.filter_profile_tree(filter_input.text())
+            )
+            title_row.insertStretch(0, 1)
+            title_row.insertWidget(1, self.remmina_protocol_filter)
+            title_row.addStretch(1)
+            filter_input.setMinimumWidth(340)
+            filter_input.setMaximumWidth(560)
+            filter_input.setPlaceholderText("Search by name or server")
             filter_input.setClearButtonEnabled(True)
             filter_input.setToolTip("Search by name, server, group, tags, or protocol")
             filter_input.textChanged.connect(self.filter_profile_tree)

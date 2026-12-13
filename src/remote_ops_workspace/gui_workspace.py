@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PyQt6.QtCore import QEvent, QSize, Qt
-from PyQt6.QtGui import QFont, QPainter, QPixmap, QTransform
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PyQt6.QtGui import QColor, QFont, QPainter, QPixmap, QPolygon, QTransform
 from PyQt6.QtWidgets import QLabel, QTabBar, QTabWidget, QToolButton, QWidget
 
 from .gui_designs import gui_design_moba_rail_chrome, gui_design_moba_rail_item_geometry_for
+from .gui_desktop_icons import desktop_icon
 
 
 class MobaRailLabel(QLabel):
@@ -141,6 +142,32 @@ class MobaRailLabel(QLabel):
         painter.end()
 
 
+class _TabCloseIcon(QObject):
+    """Keep Qt's native button and click handling, matching the icon to the tab."""
+
+    def __init__(self, parent: QTabBar) -> None:
+        super().__init__(parent)
+        self.on_light = desktop_icon("cancel", "#344355")
+        self.on_dark = desktop_icon("cancel", "#edf0f5")
+
+    def eventFilter(self, button, event) -> bool:  # noqa: N802
+        if event.type() != QEvent.Type.Paint:
+            return False
+        window = button.window()
+        preset = window.property("desktopLayout")
+        if preset in (None, "", "native"):
+            return False
+        light = preset in ("mremoteng", "remmina") or (preset == "mobaxterm" and window.property("mobaLight"))
+        painter = QPainter(button)
+        if button.underMouse() or button.isDown():
+            painter.fillRect(button.rect(), QColor("#c03938"))
+            light = False
+        icon = self.on_light if light else self.on_dark
+        icon.paint(painter, button.rect())
+        painter.end()
+        return True
+
+
 class MobaWorkspaceTabBar(QTabBar):
     """Apply measured tab widths only while the Moba preset is active."""
 
@@ -159,15 +186,57 @@ class MobaWorkspaceTabBar(QTabBar):
         self._tab_resize_edge = ""
         self._tab_resize_start_x = 0
         self._tab_resize_start_width = 0
+        self._close_icon = _TabCloseIcon(self)
         self.setMouseTracking(True)
         self.setProperty("mobaTabWidthsUserResizable", True)
         self.tabMoved.connect(self.stabilize_special_tabs)
+
+    def tabInserted(self, index: int) -> None:  # noqa: N802
+        super().tabInserted(index)
+        for side in QTabBar.ButtonPosition:
+            button = self.tabButton(index, side)
+            if button is not None:
+                button.setAccessibleName(self.tr("Close tab"))
+                button.installEventFilter(self._close_icon)
 
     def moba_tab_key(self, index: int) -> str:
         data = self.tabData(index)
         if not isinstance(data, dict):
             return ""
         return str(data.get("moba_key") or "")
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        window = self.window()
+        if window is None or window.property("desktopLayout") != "mobaxterm":
+            return
+        # Preserve Qt's hit testing, tab movement and close buttons. Only the
+        # small permanent Home and add-session tabs have a sloping outline.
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        light = bool(window.property("mobaLight"))
+        for index in range(self.count()):
+            key = self.moba_tab_key(index)
+            if key not in {"home", "new-session"}:
+                continue
+            rect = self.tabRect(index)
+            painter.fillRect(rect, QColor("#f4f6f9" if light else "#151515"))
+            left, right = rect.left() + 1, rect.right() - 1
+            bottom, top = rect.bottom(), rect.top() + 1
+            if key == "new-session":
+                bottom -= 4
+                top += 3
+            selected = index == self.currentIndex()
+            painter.setPen(QColor("#979797" if light else "#696969"))
+            painter.setBrush(QColor(("#fff" if selected else "#e0e5ec") if light else
+                                      ("#212121" if selected else "#363636")))
+            painter.drawPolygon(QPolygon([
+                QPoint(left, bottom), QPoint(left + 7, top), QPoint(right - 7, top), QPoint(right, bottom),
+            ]))
+            icon = QRect(0, 0, 17, 17)
+            icon.moveCenter(rect.center())
+            self.tabIcon(index).paint(painter, icon)
+        painter.end()
 
     def activate_special_tab(self, index: int) -> bool:
         key = self.moba_tab_key(index)

@@ -47,6 +47,7 @@ class SecureCrtWorkspace:
 
         def connect_selected(self, dry_run: bool) -> None: ...
         def create_profile(self) -> None: ...
+        def property(self, name: str) -> object: ...
         def edit_selected_profile(self) -> None: ...
         def filter_profile_tree(self, text: str) -> None: ...
         def generated_icon(
@@ -216,6 +217,9 @@ class SecureCrtWorkspace:
             chrome.live_margin_bottom,
         )
         layout.setSpacing(chrome.live_spacing)
+        if not self.property("guiPreviewSamples"):
+            layout.setContentsMargins(3, 2, 3, 4)
+            layout.setSpacing(3)
 
         title_row = QHBoxLayout()
         title_row.setSpacing(chrome.live_title_spacing)
@@ -269,7 +273,8 @@ class SecureCrtWorkspace:
         self.securecrt_session_filter.setPlaceholderText(chrome.filter_placeholder)
         self.securecrt_session_filter.setAccessibleName(chrome.filter_placeholder)
         self.securecrt_session_filter.setToolTip(
-            "Filter saved sessions (Alt+K). Press Enter to select the first match."
+            "Filter saved sessions (Alt+K). Press Enter to select the first match. "
+            "On the Start Page, Ctrl+K opens the session finder."
         )
         self.securecrt_session_filter.setClearButtonEnabled(True)
         self.securecrt_session_filter.setProperty("secureCrtSessionManagerLiveFilterHeight", chrome.live_filter_height)

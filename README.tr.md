@@ -163,6 +163,9 @@ Profiller kayit, import, GUI duzenleme ve baslatma oncesinde ortak dogrulamadan 
 
 ## GUI
 
+Beş farklı ürün görünümünün ve oturum düzenleyicisinin Windows ekran
+görüntülerini [masaüstü galerisinde](docs/desktop-presets/README.md) inceleyebilirsiniz.
+
 PyQt6 masaustu kabugu su akislari saglar:
 
 - oturum agaci ve hizli baglanti paneli;

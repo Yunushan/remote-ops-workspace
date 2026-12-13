@@ -1,14 +1,17 @@
 # GUI Design Presets
 
-The desktop shell exposes six view presets: Native, MobaXterm-style,
-SecureCRT-style, Termius-style, Remmina-style and mRemoteNG-style.
+The desktop shell offers Native, MobaXterm-style, SecureCRT-style,
+Termius-style, Remmina-style and mRemoteNG-style views. See the
+[live desktop gallery](desktop-presets/README.md) for Windows screenshots of
+the first launch, session editor and saved profiles in the five product views.
 
-The product-style presets target 100% measured parity against the approved
-reference dimensions for operator workflow, chrome, navigation, panes, tabs,
-sidebars, toolbars, session trees, connected-session behavior, file/monitoring
-panels, status bars, density, spacing and interaction states. They remain
-independent implementations: no proprietary artwork, copied binaries or
-user-specific sample data are used.
+The automated parity checks measure the approved reference dimensions for
+operator workflow, chrome, navigation, panes, tabs, sidebars, toolbars,
+session trees, connected sessions, file and monitoring panels, status bars,
+density, spacing and interaction states. These checks use synthetic fixtures.
+Their results describe coverage of those criteria. They do not establish
+pixel-for-pixel identity or certify an external product. The implementations
+use original artwork and exclude proprietary binaries and user data.
 
 `configs/gui_parity_criteria.json` now requires explicit sanitized
 `reference_views` for every product preset. Each reference view names the

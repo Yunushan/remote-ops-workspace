@@ -1445,6 +1445,7 @@ def test_navigation_dialog_search_and_connected_chrome_edges(
     properties: dict[str, object] = {}
     sidebar_widths: list[tuple[int, bool]] = []
     connected_owner = SimpleNamespace(
+        property=lambda name: name == "guiPreviewSamples",
         current_design_id=lambda: "termius",
         tabs=_Tabs(index=0, text=termius_route.active_tab_label),
         tab_role=lambda _index: termius_route.reference_tab_role,

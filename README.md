@@ -219,6 +219,9 @@ Profile imports support the native ROW bundle plus Remmina `.remmina`, mRemoteNG
 
 ## GUI
 
+See the [desktop gallery](docs/desktop-presets/README.md) for live Windows
+screenshots of all five product-style views and the session editor.
+
 The PyQt6 desktop shell provides:
 
 - session tree and quick-connect panel;

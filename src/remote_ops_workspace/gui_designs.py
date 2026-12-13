@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from importlib.resources import files
 from string import Template
@@ -1968,6 +1968,20 @@ SECURECRT_COLORS = GuiDesignColors(**_PRESET_STYLES["securecrt"]["colors"])
 TERMIUS_COLORS = GuiDesignColors(**_PRESET_STYLES["termius"]["colors"])
 REMMINA_COLORS = GuiDesignColors(**_PRESET_STYLES["remmina"]["colors"])
 MREMOTENG_COLORS = GuiDesignColors(**_PRESET_STYLES["mremoteng"]["colors"])
+
+# The light appearance changes only the window, controls and dock colors.
+MOBA_LIGHT_STYLESHEET = _stylesheet(
+    replace(
+        NATIVE_COLORS,
+        terminal=MOBAXTERM_COLORS.terminal,
+        terminal_text=MOBAXTERM_COLORS.terminal_text,
+        terminal_accent=MOBAXTERM_COLORS.terminal_accent,
+    ),
+    radius=0,
+    control_padding=_PRESET_STYLES["mobaxterm"]["control_padding"],
+    tab_padding=_PRESET_STYLES["mobaxterm"]["tab_padding"],
+    tree_padding=_PRESET_STYLES["mobaxterm"]["tree_padding"],
+)
 
 
 GUI_DESIGN_PRESETS: tuple[GuiDesignPreset, ...] = (

@@ -163,7 +163,7 @@ def create_main_window(
     from .gui_operator_workflows import OperatorWorkflows
     from .gui_product_workspace import ProductWorkspaceContent
     from .gui_profile_actions import ProfileActions
-    from .gui_profile_tree import TREE_CONNECT_ENDPOINT_ROLE, ProfileTree
+    from .gui_profile_tree import TREE_CONNECT_ENDPOINT_ROLE, ProfileTree, ProfileTreeWidget
     from .gui_quick_connect import WindowQuickConnect
     from .gui_reference_tabs import ReferenceTabs
     from .gui_remmina import RemminaWorkspace
@@ -363,7 +363,7 @@ def create_main_window(
             self.build_menu_bar()
             self.build_toolbars()
 
-            self.profile_list = QTreeWidget()
+            self.profile_list = QTreeWidget() if preview_samples else ProfileTreeWidget()
             self.profile_list.setObjectName("profileTree")
             self.profile_list.setMinimumWidth(240)
             self.profile_list.setHeaderHidden(True)
@@ -425,6 +425,7 @@ def create_main_window(
             self.status_segment_labels = self.create_status_segments()
 
             self.bind_toolbar_actions()
+            self.log.textChanged.connect(self.update_activity_visibility)
 
             self.tabs.tabCloseRequested.connect(self.close_tab)
             self.tabs.currentChanged.connect(self.handle_tab_changed)
@@ -557,13 +558,20 @@ def create_main_window(
         def product_toolbar_icon(self, preset_id: str, icon_key: str, *, size: int = 16) -> QIcon:
             """Return the compact glyph used by the native product toolbar.
 
-            Qt's standard icons are deliberately platform-dependent and read as
-            large application buttons.  The reference products use small,
-            monochrome glyphs, so draw those glyphs into a deterministic pixmap
-            and keep the action's text available through its tooltip/accessibility
-            name.
+            Keep the action text available through the tooltip and accessible
+            name. The dark Session Manager needs light glyphs on both its
+            regular and selected toolbar buttons.
             """
             preset = get_gui_design_preset(preset_id)
+            color = preset.colors.primary
+            if preset_id == "securecrt" and not self.property("guiPreviewSamples"):
+                color = {
+                    "session-manager": "#e4b55a", "sftp": "#e4b55a",
+                    "import-session": "#e4b55a", "delete": "#f48b87",
+                    "connect": "#71d381", "open-connection": "#71d381",
+                    "new-session": "#7fdbaf", "transfer": "#6cdad5",
+                    "tools": "#dedce4", "external-tool": "#dedce4",
+                }.get(icon_key, "#87c6fb")
             # Render the tiny product glyphs at the screen scale factor.  A
             # 14px pixmap painted directly at device resolution is visibly
             # soft on 125%/150% Windows displays, which is especially obvious
@@ -589,7 +597,7 @@ def create_main_window(
                     draw_securecrt_toolbar_icon(
                         painter,
                         icon_key,
-                        QColor(preset.colors.primary),
+                        QColor(color),
                         QColor(preset.colors.window),
                         QColor(preset.colors.control_text),
                         QColor(preset.colors.sidebar_muted),
@@ -829,6 +837,13 @@ def create_main_window(
         def selected_profile_for_workflow(self) -> Profile | None:
             return self.profile_by_name(self.selected_profile_name())
 
+        def update_activity_visibility(self) -> None:
+            preset_id = self.current_design_id()
+            compact = preset_id in {"securecrt", "remmina", "termius"} and not self.property("guiPreviewSamples")
+            document = _required_gui_value(self.log.document(), "activity log")
+            self.log.setVisible(preset_id != "mobaxterm" and (not compact or not document.isEmpty()))
+            self.update_document_search()
+
         def configure_product_connected_chrome(self) -> None:
             """Switch to the connected document chrome used by reference apps.
 
@@ -843,7 +858,7 @@ def create_main_window(
             preset_id = self.current_design_id()
             active_index = self.tabs.currentIndex()
             active_reference = False
-            if preset_id == "termius" and active_index >= 0:
+            if preset_id == "termius" and active_index >= 0 and self.property("guiPreviewSamples"):
                 route = gui_design_preset_reference_tab_route("termius")
                 active_reference = (
                     self.tabs.tabText(active_index) == route.active_tab_label
@@ -883,7 +898,13 @@ def create_main_window(
             tab_bar = self.tabs.tabBar()
             if tab_bar is not None:
                 tab_bar.setVisible(True)
-            self.log.setVisible(preset_id != "mobaxterm")
+            if preset_id in {"mremoteng", "securecrt", "termius", "remmina"}:
+                self.update_activity_visibility()
+                if not self.property("guiPreviewSamples") and tab_bar is not None:
+                    tab_bar.setVisible(self.tabs.count() > 1)
+                    self.left_panel.setVisible(preset_id not in {"remmina", "termius"})
+            else:
+                self.log.setVisible(preset_id != "mobaxterm")
             try:
                 preset = get_gui_design_preset(preset_id)
                 profile_width = (

@@ -64,6 +64,7 @@ class WindowSidebar:
 
         def apply_moba_titlebar_chrome(self, title: str) -> None: ...
         def build_mremoteng_config_dock(self) -> QFrame: ...
+        def build_mremoteng_document_controls_evidence(self) -> QFrame: ...
         def build_securecrt_session_manager_chrome(self) -> QFrame: ...
         def build_termius_hosts_chrome(self) -> QFrame: ...
         def clear_moba_quick_connect_connected_idle(self) -> None: ...
@@ -103,6 +104,8 @@ class WindowSidebar:
         preset_id = self.current_design_id()
         minimum = self.sidebar_minimum_width_for_design(preset_id)
         remembered = self._sidebar_width_by_design.get(preset_id)
+        if not cast(QWidget, self).property("guiPreviewSamples"):
+            default_width = {"mobaxterm": 286, "mremoteng": 278, "securecrt": 252}.get(preset_id, default_width)
         return max(minimum, int(remembered or default_width))
 
     def set_root_sidebar_width(
@@ -156,7 +159,8 @@ class WindowSidebar:
         rail.setProperty("mobaRailButtonHeight", rail_chrome.button_height)
         rail.setProperty("mobaRailLabelHeight", rail_chrome.label_height)
         rail.setProperty("mobaRailRenderSource", rail_chrome.render_source)
-        rail.setFixedWidth(rail_chrome.rail_width)
+        preview = bool(cast(QWidget, self).property("guiPreviewSamples"))
+        rail.setFixedWidth(rail_chrome.rail_width if preview else 35)
         rail.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         rail.customContextMenuRequested.connect(
             lambda position, source=rail: self.show_moba_rail_context_menu(
@@ -177,7 +181,11 @@ class WindowSidebar:
             "macros": self.show_moba_macros_status,
             "sftp": self.show_moba_sftp_rail,
         }
-        for item in gui_design_moba_rail_items():
+        items = gui_design_moba_rail_items()
+        if not preview:
+            order = ("favorites", "tools", "macros", "sftp", "sessions", "collapse")
+            items = tuple(sorted(items, key=lambda action: order.index(action.role)))
+        for item in items:
             geometry = gui_design_moba_rail_item_geometry_for(item.role)
             button = QToolButton()
             button.setObjectName(item.object_name)
@@ -199,6 +207,16 @@ class WindowSidebar:
             button.setIconSize(QSize(rail_chrome.live_icon_size, rail_chrome.live_icon_size))
             button.setFixedSize(rail_chrome.button_width, rail_chrome.button_height)
             button.setToolTip(item.tooltip)
+            button.setAccessibleName(item.tooltip)
+            if not preview:
+                if item.role == "sessions":
+                    layout.addStretch(1)
+                if item.role == "collapse":
+                    button.setArrowType(Qt.ArrowType.LeftArrow)
+                if item.role == "macros":
+                    button.setIcon(self.moba_ribbon_icon("macros", item.color, size=26))
+                button.setFixedSize(35, 48 if item.role in {"favorites", "tools", "macros"} else 32)
+                button.setIconSize(QSize(25, 25))
             button.setCheckable(item.role != "collapse")
             button.setAutoRaise(False)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
@@ -222,8 +240,10 @@ class WindowSidebar:
                     )
                 )
                 layout.addWidget(label)
+                label.setVisible(preview)
         self.set_moba_rail_active("sessions")
-        layout.addStretch(1)
+        if preview:
+            layout.addStretch(1)
         return rail
 
     def build_moba_rail_context_menu(self) -> QMenu:
@@ -246,6 +266,12 @@ class WindowSidebar:
         sftp_action.setEnabled(self.moba_connected_dock is not None)
         menu.addSeparator()
         menu.addAction("Collapse or expand sessions", self.toggle_moba_session_panel)
+        labels = self.moba_rail.findChildren(MobaRailLabel)
+        captions = _required_gui_value(menu.addAction("Show sidebar labels"), "rail label toggle")
+        captions.setCheckable(True)
+        captions.setChecked(any(not label.isHidden() for label in labels))
+        for label in labels:
+            captions.toggled.connect(label.setVisible)
         return menu
 
     def show_moba_rail_context_menu(self, source: QWidget, position: QPoint) -> None:
@@ -286,7 +312,12 @@ class WindowSidebar:
         layout.addWidget(self.moba_quick_connect_chrome)
         layout.addWidget(self.quick_connect_suggestions)
         layout.addWidget(self.left_panel_header)
-        layout.addWidget(self.remmina_profile_list_chrome)
+        self.profile_browser = QFrame()
+        self.profile_browser.setObjectName("profileBrowser")
+        browser_layout = QVBoxLayout(self.profile_browser)
+        browser_layout.setContentsMargins(0, 0, 0, 0)
+        browser_layout.setSpacing(0)
+        browser_layout.addWidget(self.remmina_profile_list_chrome)
         body = QWidget()
         body_layout = QHBoxLayout(body)
         body_layout.setContentsMargins(0, 0, 0, 0)
@@ -298,7 +329,8 @@ class WindowSidebar:
         self.moba_left_stack.setProperty("mobaConnectedDockWidth", frame.dock_width)
         self.moba_left_stack.addWidget(self.profile_list)
         body_layout.addWidget(self.moba_left_stack, 1)
-        layout.addWidget(body, 1)
+        browser_layout.addWidget(body, 1)
+        layout.addWidget(self.profile_browser, 1)
         self.mremoteng_sidebar_filter: QLineEdit | None = None
         if not cast(QWidget, self).property("guiPreviewSamples"):
             search = QLineEdit()
@@ -317,8 +349,20 @@ class WindowSidebar:
             True,
         )
         self.mremoteng_left_property_grid_panel.setVisible(False)
-        layout.addWidget(self.mremoteng_left_property_grid_panel, 0)
+        preview = bool(cast(QWidget, self).property("guiPreviewSamples"))
+        layout.addWidget(self.mremoteng_left_property_grid_panel, 0 if preview else 1)
+        if not preview:
+            self.mremoteng_tree_tools = self.build_mremoteng_document_controls_evidence()
+            self.mremoteng_tree_tools.hide()
+            layout.insertWidget(layout.indexOf(self.profile_browser), self.mremoteng_tree_tools)
         return panel
+
+    def restore_profile_browser(self, home: QWidget) -> None:
+        """Return Remmina's inventory to the dock before disposing Home."""
+        if home.isAncestorOf(self.profile_browser):
+            layout = cast(QVBoxLayout, self.left_panel.layout())
+            layout.insertWidget(layout.indexOf(self.mremoteng_tree_tools) + 1, self.profile_browser, 1)
+            self.profile_browser.show()
 
     def show_moba_profile_tree(self, *, preserve_connected_dock: bool = False) -> None:
         if not hasattr(self, "moba_left_stack"):
@@ -344,11 +388,18 @@ class WindowSidebar:
         self.left_panel_title.setText(title)
         self.left_panel_subtitle.setText(subtitle)
         self.left_panel_header.setVisible(not is_moba)
+        compact = preset.id != "native"
+        self.left_panel_title.setVisible(preset.id not in {"securecrt", "termius", "remmina"})
+        self.left_panel_subtitle.setVisible(not compact)
+        layout = _required_gui_value(self.left_panel_header.layout(), "sidebar header layout")
+        layout.setContentsMargins(*((0, 0, 0, 0) if compact else (10, 8, 10, 8)))
+        layout.setSpacing(0 if compact else 3)
         self.securecrt_session_manager_chrome.setVisible(preset.id == "securecrt")
         self.termius_hosts_chrome.setVisible(preset.id == "termius")
         search = self.mremoteng_sidebar_filter
         if search is not None:
             active = preset.id == "mremoteng"
+            self.mremoteng_tree_tools.setVisible(active)
             search.setVisible(active)
             if not active:
                 with QSignalBlocker(search):

@@ -182,7 +182,11 @@ def test_gui_distribution_missing_duplicate_modified_and_link_members_refuse(tmp
         if kind == "sdist":
             changes.append(("type", "hardlink"))
         for change in changes:
-            artifact = _gui_archive_fixture(checker, tmp_path, kind, [change])
+            if kind == "wheel" and change[0] == "duplicate":
+                with pytest.warns(UserWarning, match="^Duplicate name: "):
+                    artifact = _gui_archive_fixture(checker, tmp_path, kind, [change])
+            else:
+                artifact = _gui_archive_fixture(checker, tmp_path, kind, [change])
             with pytest.raises(ValueError):
                 checker.validate_distribution_gui_sources(kind, artifact, tmp_path)
 

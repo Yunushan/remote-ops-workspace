@@ -1471,7 +1471,10 @@ class RepairPolicyMemory(PolicyMemory):
                 if removing and self.fault == 'drain-close-fault' and label == 'stderr':
                     self.hit()
                     raise self.secondary
-            stream.close = close
+            # Keep the injected close fault active through the rollback checks.
+            # Then restore and close the fake pipe before BytesIO finalizes it.
+            self.stack.callback(original_close)
+            self.stack.enter_context(mock.patch.object(stream, 'close', close))
         if removing and self.fault == 'retained-pipe-open':
             self.hit()
             stream = value.stdin
@@ -1736,6 +1739,11 @@ class RepairedRootMainFaultTests(unittest.TestCase):
                                 self.assertTrue(process.stdin.closed or any(timer.started and not timer.cancelled for timer in memory.timers))
                                 if fault != 'whole-fence-allocation-fault':
                                     self.assertGreater(memory.counts.get(('poll', process.pid), 0), 0)
+                        if fault == 'refuse-stdin-close-fault':
+                            self.assertTrue(remove_births)
+                            for _argv, _kwargs, process in remove_births:
+                                self.assertTrue(process.stdin.closed)
+                                self.assertNotIn('close', vars(process.stdin))
 
     def test_actual_prepare_all36_reject_without_fabricating_handoff_or_completion(self):
         for fault in self.PREPARE_FAULTS:

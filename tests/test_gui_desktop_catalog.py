@@ -105,7 +105,7 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
 
 
 def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
-    from PyQt6.QtCore import Qt
+    from PyQt6.QtCore import QEventLoop, Qt
 
     from remote_ops_workspace.terminal import TerminalPanePlan
 
@@ -142,7 +142,9 @@ def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
     expanded_height = min(720, max(440, window.screen().availableGeometry().height() - 40))
     for height in (expanded_height, min(500, expanded_height), 440, expanded_height):
         window.resize(1024, height)
-        app.processEvents()
+        # Drain layout requests posted by the splitter and toolbars while
+        # resizing, so the next resize uses the new minimum height.
+        app.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 100)
         assert window.height() == height
         if height < 540:
             assert pane.start_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
@@ -688,7 +690,20 @@ def test_connected_controls_follow_the_preset_and_keep_real_tabs_reachable(deskt
     window.set_design_preset("native")
     app.processEvents()
     assert pane.header_layout.direction() == QVBoxLayout.Direction.TopToBottom
-    assert pane.copy_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    # Let the log take up the height change so the pane gets no resize
+    # event. The window must still update the actions at the threshold.
+    pane.setFixedHeight(235)
+    for height, style in (
+        (540, Qt.ToolButtonStyle.ToolButtonTextBesideIcon),
+        (530, Qt.ToolButtonStyle.ToolButtonIconOnly),
+        (540, Qt.ToolButtonStyle.ToolButtonTextBesideIcon),
+    ):
+        window.resize(1220, height)
+        app.processEvents()
+        assert window.height() == height
+        for button in pane.terminal_action_buttons:
+            assert button.toolButtonStyle() == style
+            assert button.isVisible() and pane.header.rect().contains(button.geometry())
     window.set_design_preset("remmina")
     window.close_tab(window.tabs.indexOf(pane))
     app.processEvents()

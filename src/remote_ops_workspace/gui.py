@@ -13,7 +13,7 @@ from .gui_designs import (
     gui_design_preset_reference_tab_route,
 )
 from .gui_lifecycle import ProcessStopPolicy
-from .gui_values import _required_gui_value, _widget_style
+from .gui_values import _required_gui_value, _short_native_window, _widget_style
 from .gui_values import _safe_tooltip_html as _safe_tooltip_html
 from .launcher import ssh_identity_agent
 from .layouts import Layout, LayoutStore
@@ -497,6 +497,11 @@ def create_main_window(
 
         def resizeEvent(self, event) -> None:  # noqa: N802
             super().resizeEvent(event)
+            # The log splitter can absorb the entire height change. In that
+            # case even the active terminal receives no resize event.
+            if _short_native_window(self, height=event.oldSize().height()) != _short_native_window(self):
+                for pane in self.findChildren(TerminalPane):
+                    pane.layout_terminal_actions(pane.width())
             if hasattr(self, "layout_toolbar_buttons"):
                 self.configure_responsive_layout_toolbar()
             if hasattr(self, "welcome_scroll"):

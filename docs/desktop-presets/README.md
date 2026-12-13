@@ -37,6 +37,11 @@ open connection tabs. Notifications appear at the bottom.
 
 ![Connections and Config stacked on the left of the empty document area](mremoteng.png)
 
+Choose **Edit** in the Config pane to change a saved connection. The editor
+groups fields under Display, Connection, Protocol and Advanced.
+
+![Connection properties grouped under blue section headings](mremoteng-editor.png)
+
 ## SecureCRT-style
 
 Press **Alt+K** to filter the Session Manager and **Enter** to select the first
@@ -45,12 +50,23 @@ fields stay in the toolbar.
 
 ![Dark Session Manager with a compact toolbar and a filtered-session field](securecrt.png)
 
+Open **Session Options** and select a category to change its settings. On a
+narrow screen the category tree becomes a drop-down. If a field needs a
+correction, the editor opens its category for you.
+
+![Session Options with Connection selected and authentication and port forwarding beneath it](securecrt-editor.png)
+
 ## Remmina-style
 
 Choose a protocol and type a name or server to filter the connection list.
 **Enter** moves focus to the list. Use the plus button to add a profile.
 
 ![Full-width list with Name, Group, Server, Plugin and Port columns](remmina.png)
+
+The profile editor keeps the name, protocol and group visible while you
+move between the connection, tunnel and notes tabs.
+
+![The Basic tab in the light remote desktop profile editor](remmina-editor.png)
 
 ## Termius-style
 
@@ -59,6 +75,11 @@ Double-click or press **Enter** on a host to open it. **Vaults** returns to
 the catalog from an open session.
 
 ![Dark Vault with group and host cards and a searchable inventory](termius.png)
+
+**New Host** opens the editor on the right side of the vault. **Label**
+becomes the saved profile name. Use **Address** for the server.
+
+![Navy host editor showing General, Connection and Credentials sections](termius-editor.png)
 
 ## Verification
 

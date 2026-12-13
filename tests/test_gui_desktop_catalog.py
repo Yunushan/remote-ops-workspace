@@ -201,12 +201,127 @@ def test_moba_home_theme_buttons_rail_and_editor(desktop, monkeypatch):
         assert protocols.columns == count
         assert all(protocols.rect().contains(button.geometry()) for button in protocols.buttons)
         assert len({button.y() for button in protocols.buttons}) == 12 // count
+        rows = [
+            dialog.fields[key].mapTo(dialog, dialog.fields[key].rect().topLeft()).y()
+            for key in ("host", "username", "port")
+        ]
+        assert max(rows) - min(rows) <= 1
     protocols.arrange(335)
     assert protocols.columns == 4
     assert all(not dialog.profile_tabs.tabIcon(i).isNull() for i in range(4))
     assert dialog.buttons.centerButtons()
     dialog.reject()
     assert not window.moba_ribbon_icon("unrecognized", "#ff9900", size=16).isNull()
+
+
+def test_session_options_keyboard_compact_layout_and_validation(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from remote_ops_workspace.gui_session_options import SessionOptions
+
+    app, window = desktop
+    window.set_design_preset("securecrt")
+    dialog = window.create_profile_dialog()
+    dialog.show()
+    app.processEvents()
+    editor = dialog.findChild(SessionOptions)
+    assert editor.tree.isVisible() and not editor.compact.isVisible()
+    assert editor.title.text() == "Connection"
+    assert set(dialog.fields) == set(editor.field_indices) - {"protocol_defaults"}
+    assert editor.pages.currentWidget().isAncestorOf(dialog.fields["host"])
+    QTest.keyClick(editor.tree, Qt.Key.Key_Down)
+    assert editor.pages.currentWidget().isAncestorOf(dialog.fields["credential_ref"])
+    editor.tree.setCurrentItem(None)
+    editor.tree.collapseAll()
+    dialog.fields["name"].setText("Gateway")
+    dialog.fields["host"].setText("gateway.example.invalid")
+    dialog.fields["tunnels"].setPlainText("invalid")
+    dialog.submit()
+    app.processEvents()
+    assert dialog.validation_error.isVisible()
+    assert editor.tree.currentItem().text(0) == "Port Forwarding"
+    assert editor.tree.currentItem().parent().isExpanded()
+    assert dialog.fields["tunnels"].isVisible()
+    dialog.fields["tunnels"].clear()
+    dialog.resize(460, 500)
+    app.processEvents()
+    assert editor.compact.isVisible() and not editor.tree.isVisible()
+    assert not editor.title.isVisible()
+    assert editor.compact.currentText() == "Port Forwarding"
+    editor.compact.setCurrentText("Session")
+    assert dialog.fields["group"].isVisible()
+    dialog.fields["group"].setText("Servers")
+    dialog.resize(760, 520)
+    app.processEvents()
+    assert editor.tree.isVisible() and editor.tree.currentItem().text(0) == "Session"
+    assert editor.title.isVisible() and editor.title.text() == "Session"
+    dialog.submit()
+    assert dialog.profile().group == "Servers"
+    assert dialog.profile().host == "gateway.example.invalid"
+    dialog.deleteLater()
+
+
+def test_vault_editor_groups_saved_host_fields_without_changing_the_store(desktop):
+    from PyQt6.QtWidgets import QGroupBox
+
+    app, window = desktop
+    save_connections(window)
+    window.set_design_preset("termius")
+    dialog = window.create_profile_dialog()
+    assert dialog.windowTitle() == "New Host"
+    assert dialog.fields["host"].accessibleName() == "Address"
+    assert dialog.fields["name"].accessibleName() == "Label"
+    assert list(dialog.fields)[:4] == ["name", "host", "group", "tags"]
+    assert [box.title() for box in dialog.findChildren(QGroupBox, "hostSection")] == [
+        "General", "Connection", "Credentials", "Advanced",
+    ]
+    dialog.fields["name"].setText("New server")
+    dialog.fields["host"].setText("server.example.invalid")
+    dialog.submit()
+    assert dialog.profile().host == "server.example.invalid"
+    dialog.deleteLater()
+    saved = window.store.get("Shell & tools")
+    edit = window.create_profile_dialog(saved)
+    edit.show()
+    app.processEvents()
+    assert edit.windowTitle() == "Edit Host" and edit.profile() == saved
+    edit.fields["host"].setText("temporary.example.invalid")
+    edit.reject()
+    assert window.store.get("Shell & tools") == saved
+    edit.deleteLater()
+
+
+def test_light_profile_sections_keep_readable_labels_on_a_dark_desktop(desktop):
+    from PyQt6.QtGui import QColor, QPalette
+    from PyQt6.QtWidgets import QGroupBox
+
+    app, window = desktop
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#252525"))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor("#fafafa"))
+    for preset in ("mremoteng", "remmina"):
+        window.set_design_preset(preset)
+        dialog = window.create_profile_dialog()
+        dialog.setPalette(palette)
+        dialog.show()
+        app.processEvents()
+        if preset == "mremoteng":
+            sections = dialog.findChildren(QGroupBox, "connectionPropertySection")
+            assert len(sections) == 4
+            for group in sections:
+                assert group.palette().windowText().color().lightness() < 85
+                assert group.palette().window().color().lightness() > 200
+        else:
+            for index in range(dialog.profile_tabs.count()):
+                dialog.profile_tabs.setCurrentIndex(index)
+                app.processEvents()
+                page = dialog.profile_tabs.currentWidget()
+                label = page.layout().itemAt(0).widget()
+                assert label.palette().windowText().color().lightness() < 85
+                assert page.grab().toImage().pixelColor(3, 3).lightness() > 200
+        dialog.reject()
+        dialog.deleteLater()
 
 
 def test_mremoteng_dock_and_securecrt_search_and_notifications(desktop):

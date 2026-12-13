@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from collections.abc import Callable
+
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
@@ -41,12 +43,11 @@ def _swatch(light: bool) -> QIcon:
 class AppearancePicker(QFrame):
     """Change only the application chrome. Leave terminal colors and data intact."""
 
-    chosen = pyqtSignal()
-
-    def __init__(self, window: QWidget) -> None:
+    def __init__(self, window: QWidget, on_chosen: Callable[[], None]) -> None:
         super().__init__()
         self.setObjectName("mobaAppearance")
         self.owner = window
+        self.on_chosen = on_chosen
         self.setMaximumWidth(540)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(27, 8, 27, 8)
@@ -71,4 +72,4 @@ class AppearancePicker(QFrame):
         self.owner.setProperty("mobaLight", light)
         self.owner.setStyleSheet(MOBA_LIGHT_STYLESHEET if light else get_gui_design_preset("mobaxterm").stylesheet)
         self.hide()
-        self.chosen.emit()
+        self.on_chosen()

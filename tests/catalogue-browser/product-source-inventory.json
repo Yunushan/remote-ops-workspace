@@ -158,8 +158,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_home.py",
-      "sha256": "893719cd65827a8f5f1e57ab8a781ba398c97033451b5c97a03f417291940184",
-      "size": 37189
+      "sha256": "6beee6ba0ada10600c18e37c97890f0a609be40a52f8de2d9b22313d064757b0",
+      "size": 37155
     },
     {
       "path": "src/remote_ops_workspace/gui_host_catalog.py",
@@ -198,8 +198,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_moba_appearance.py",
-      "sha256": "f93597436e54dd23eb541f458658893c44338efa58e701e84c50dc8f9a533178",
-      "size": 3187
+      "sha256": "4c3f82f9bf14793c5f8099e04065e02d65eae9c6310977967ec51504ae61899e",
+      "size": 3250
     },
     {
       "path": "src/remote_ops_workspace/gui_moba_sessions.py",

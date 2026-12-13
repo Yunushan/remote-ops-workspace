@@ -255,6 +255,15 @@ checks are local candidate evidence.
 
 ## Latest numeric assessment
 
+On 2026-12-13, a separate offline build of `045b23c` produced wheel SHA-256
+`a5ccf6f19bf5e098ebb6e9d72304c71d88a93539153dbdcd7dc4a9dda46e87bf`.
+The installed wheel passed SFTP editing with both overwrite refusals,
+timed macro replay and cancellation, and named replay after reopening.
+The shared SSH fixture verified three channels, reconnect, terminal resize,
+Vim screen restoration and terminal modes. All three local reports recorded
+`production_acceptance: false`. GitHub listed zero repository runners for
+the protected platform and native parity workflows.
+
 | Field | Value |
 | --- | --- |
 | Assessed on | 2026-12-13 |

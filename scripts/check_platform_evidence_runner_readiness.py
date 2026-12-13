@@ -25,6 +25,8 @@ TARGET_RUNNER_LABELS = {
     "linux-armhf": frozenset({"self-hosted", "linux", "x64", "armhf"}),
     "windows-xp-native-x86": frozenset({"self-hosted", "windows", "xp-evidence"}),
     "windows-xp-native-x64": frozenset({"self-hosted", "windows", "xp-evidence"}),
+    "smartcard-evidence": frozenset({"self-hosted", "linux", "x64", "smartcard-evidence"}),
+    "transport-evidence": frozenset({"self-hosted", "linux", "x64", "transport-evidence"}),
 }
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]+$"
@@ -76,8 +78,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--target",
         action="append",
-        choices=GOAL_TARGETS,
-        help="Protected target to inspect; repeat for more than one target",
+        choices=tuple(TARGET_RUNNER_LABELS),
+        help="Protected target to inspect in addition to any requested platform group; repeat as needed",
     )
     parser.add_argument(
         "--require-goal-targets",
@@ -128,9 +130,8 @@ def runner_api_fetcher(*, repository: str, timeout: float) -> ApiFetcher:
 
 
 def selected_targets(raw_targets: Sequence[str] | None, *, require_goal_targets: bool) -> tuple[str, ...]:
-    if require_goal_targets:
-        return GOAL_TARGETS
-    return tuple(dict.fromkeys(raw_targets or ()))
+    platforms = GOAL_TARGETS if require_goal_targets else ()
+    return tuple(dict.fromkeys((*platforms, *(raw_targets or ()))))
 
 
 def check_platform_evidence_runner_readiness(
@@ -235,7 +236,7 @@ def validate_inputs(*, repository: object, targets: Sequence[object], require_id
             errors.append(f"target must be a string, got {target!r}")
             continue
         if target not in TARGET_RUNNER_LABELS:
-            errors.append(f"target must be one of {list(GOAL_TARGETS)}, got {target!r}")
+            errors.append(f"target must be one of {list(TARGET_RUNNER_LABELS)}, got {target!r}")
         if target in seen:
             errors.append(f"target must not be repeated: {target}")
         seen.add(target)

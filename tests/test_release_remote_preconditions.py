@@ -746,7 +746,8 @@ def test_pre_tag_cli_keeps_checks_source_bound_and_rechecks_refs(
         ("check_python315_ci_evidence.py", *coordinates, "--sha", RELEASE_SHA),
         ("check_repository_governance.py", *coordinates, "--sha", RELEASE_SHA),
         ("check_repository_governance.py", *coordinates, "--release-tag", RELEASE_TAG),
-        ("check_platform_evidence_runner_readiness.py", "--repository", REPOSITORY, "--require-goal-targets", "--require-idle"),
+        ("check_platform_evidence_runner_readiness.py", "--repository", REPOSITORY, "--require-goal-targets",
+         "--require-idle", "--target", "smartcard-evidence", "--target", "transport-evidence"),
         ("namespace", API_ROOT, REPOSITORY, RELEASE_TAG, "namespace-token", True),
     ]
     assert len(staging_dirs) == 1 and not staging_dirs[0].exists()

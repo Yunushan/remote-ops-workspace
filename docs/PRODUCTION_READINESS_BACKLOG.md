@@ -273,8 +273,9 @@ Rules:
   separate Linux x64 collector labelled `i386` and `armhf`, and Windows XP SP3
   x86 plus XP x64 with a modern
   `self-hosted,xp-evidence` collector. GitHub reported zero registered
-  repository runners on 2026-12-11. Validate:
-  `python scripts/check_platform_evidence_runner_readiness.py --repository <owner/repo> --require-goal-targets --require-idle`.
+  repository runners on 2026-12-13. The pre-tag audit also requires idle
+  Linux x64 runners for the smart-card and native terminal capture jobs.
+  [Check all six runner requirements](runbooks/RELEASE_PROMOTION.md).
 - [ ] **P2** Produce accepted release-bound records for the four protected
   targets (4/4) and the eight strict MobaXterm articles (8/8) per
   `configs/platform_parity_promotion.json` and

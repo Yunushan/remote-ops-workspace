@@ -377,6 +377,19 @@ python scripts/check_release_remote_preconditions.py parity --deployment-only \
   --repository "$release_repository" --tag "$release_tag"
 ```
 
+The pre-tag audit also checks for idle runners for both native parity
+workflows alongside the four protected platform targets. To check just
+runner availability with repository Administration read access, run
+
+```bash
+python scripts/check_platform_evidence_runner_readiness.py \
+  --repository "$release_repository" --require-goal-targets --require-idle \
+  --target smartcard-evidence --target transport-evidence
+```
+
+Matching labels establish scheduling availability only. The smart-card
+hardware and native SSH peer still need to pass their capture workflows.
+
 Run the full parity check with an Environments read token after setting the
 Professional branding and update variables. This checks the branding text and
 ICO structure, the deployment GUID, the Ed25519 public key, and whether the

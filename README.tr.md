@@ -31,6 +31,20 @@ Proje bilincli olarak **adapter-first** tasarlanmistir: CLI, profil deposu, guve
 
 ---
 
+## Masaüstü görünümleri
+
+Aşağıdaki Windows ekran görüntüleri aynı dokuz örnek bağlantıyı iki farklı
+düzende gösteriyor. Üst araç çubuğundaki listeden açık oturumlarınızı
+kapatmadan görünüm değiştirebilirsiniz. Yeni düzenler `main` dalındaki kaynak
+kodda yer alıyor. v1.0.34 önizlemesi bu değişikliklerden önce yayımlandı.
+
+| MobaXterm tarzı | mRemoteNG tarzı |
+| --- | --- |
+| ![Oturum araç çubuğu, yan panel ve ana ekran](docs/desktop-presets/saved-sessions.png) | ![Bağlantı ağacı ve yapılandırma paneli](docs/desktop-presets/mremoteng.png) |
+
+SecureCRT, Remmina ve Termius tarzı görünümler de dahil olmak üzere
+[beş düzeni ve oturum düzenleyicilerini inceleyin](docs/desktop-presets/README.md).
+
 ## Hizli Baslangic
 
 Proje metadatasi kaynak kurulumlar icin standart CPython 3.10 ile 3.15 arasini

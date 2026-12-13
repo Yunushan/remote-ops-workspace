@@ -43,6 +43,34 @@ def test_real_gui_render_main_wires_timeout_without_opening_gui(monkeypatch) -> 
     }
 
 
+def test_live_render_close_disposes_native_children_before_the_next_preset(monkeypatch) -> None:
+    import os
+
+    import pytest
+
+    pytest.importorskip("PyQt6")
+    from PyQt6 import sip
+    from PyQt6.QtWidgets import QApplication, QWidget
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+    app = QApplication.instance() or QApplication(["render-close"])
+    window = QWidget()
+    child = QWidget(window)
+    window.show()
+    _load_checker().close_live_render_window(window, app)
+    assert sip.isdeleted(window) and sip.isdeleted(child)
+
+
+def test_render_child_failure_after_successful_paint_is_still_an_error(monkeypatch, capsys) -> None:
+    import subprocess
+
+    checker = _load_checker()
+    result = subprocess.CompletedProcess([], 1, "real GUI render check passed\n", "")
+    monkeypatch.setattr(checker.subprocess, "run", lambda *args, **kwargs: result)
+    assert checker.main(["--timeout-seconds", "60"]) == 1
+    assert "child exited with 1 (0x00000001)" in capsys.readouterr().err
+
+
 def test_real_gui_render_waits_for_child_transport_readiness() -> None:
     checker = _load_checker()
     command = "ssh -p 22 operator@edge-prod.example.invalid"

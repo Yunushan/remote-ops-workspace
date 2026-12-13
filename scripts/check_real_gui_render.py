@@ -1009,6 +1009,11 @@ def run_render_child(args: argparse.Namespace) -> int:
         print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if result.stderr:
         print(result.stderr, file=sys.stderr, end="" if result.stderr.endswith("\n") else "\n")
+    if result.returncode:
+        print(
+            f"real GUI render: child exited with {result.returncode} (0x{result.returncode & 0xFFFFFFFF:08X})",
+            file=sys.stderr,
+        )
     return int(result.returncode)
 
 
@@ -1409,10 +1414,16 @@ def validate_qt_font_render_evidence(evidence: FontRenderEvidence) -> list[str]:
 
 
 def close_live_render_window(window: Any, app: Any) -> None:
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
     if hasattr(window, "confirm_stop_processes"):
         window.confirm_stop_processes = lambda _title, _count: True
     window.close()
     process_events(app)
+    # This checker pumps events without entering app.exec(). A close hides
+    # the window but leaves its native children alive until Python shutdown.
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
 
 
 def process_events(app: Any) -> None:

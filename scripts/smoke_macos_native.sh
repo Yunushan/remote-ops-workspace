@@ -104,6 +104,7 @@ candidate_check_app() {
 
 candidate_check_bundle() {
   local app="$1" kind="$2" phase="$3"
+  python3 -I "$ROOT/scripts/macos_bundle_version.py" "$app/Contents/Info.plist" "$VERSION"
   python3 scripts/candidate_posix_byte_binding.py bundle --target "$BINDING_TARGET" --report "$BINDING_REPORT" \
     --path "$app" --public-path "$kind/$APP_NAME" --stage "$phase"
 }

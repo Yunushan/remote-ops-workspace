@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -144,6 +145,36 @@ def test_native_installer_smoke_scripts_consume_installed_runtime_resources() ->
     assert "Contents/MacOS" in macos
     assert "sys.argv[1:]" in macos_builder
     assert 'main(arguments or ["gui"])' in macos_builder
+    stamp = '"$PYTHON_BIN" -I "$ROOT/scripts/macos_bundle_version.py" "$APP_INFO" "$VERSION" --write'
+    assert macos_builder.index(stamp) < macos_builder.index('sign_macos_artifact "$APP_PATH"')
+    verify = 'python3 -I "$ROOT/scripts/macos_bundle_version.py" "$app/Contents/Info.plist" "$VERSION"'
+    assert verify in macos.split("candidate_check_bundle() {", 1)[1].split("\n}", 1)[0]
+
+
+@pytest.mark.parametrize("fmt", [plistlib.FMT_XML, plistlib.FMT_BINARY])
+def test_macos_bundle_release_and_build_versions(tmp_path: Path, fmt) -> None:
+    path = tmp_path / "Test App.app" / "Contents" / "Info.plist"
+    path.parent.mkdir(parents=True)
+    info = {"CFBundleShortVersionString": "0.0.0", "CFBundleExecutable": "Test App", "LSMinimumSystemVersion": "14.4.0"}
+    path.write_bytes(plistlib.dumps(info, fmt=fmt))
+    command = [sys.executable, "-I", "scripts/macos_bundle_version.py", str(path), "2.3.45"]
+    subprocess.run([*command, "--write"], check=True)
+    expected = dict(info, CFBundleShortVersionString="2.3.45", CFBundleVersion="2.3.45")
+    assert plistlib.loads(path.read_bytes(), fmt=fmt) == expected
+    subprocess.run(command, check=True)
+
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        for value in (None, "0.0.0"):
+            changed = expected.copy()
+            if value is None:
+                del changed[key]
+            else:
+                changed[key] = value
+            data = plistlib.dumps(changed, fmt=fmt)
+            path.write_bytes(data)
+            result = subprocess.run(command, capture_output=True, text=True, check=False)
+            assert result.returncode != 0 and key in result.stderr
+            assert path.read_bytes() == data
 
 
 def test_runtime_resource_script_checker_rejects_missing_installed_probe(

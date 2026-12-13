@@ -149,9 +149,13 @@ REQUIRED_DOC_SNIPPETS = (
     "modern self-hosted `xp-evidence` collector",
 )
 
-REQUIRED_TURKISH_DOC_SNIPPETS = (
-    "![published preview](https://img.shields.io/badge/published%20preview-v1.0.28-orange)",
+REQUIRED_RELEASE_BADGES = (
+    "[![unsigned previews](https://img.shields.io/badge/downloads-unsigned%20previews-orange)]"
+    "(https://github.com/Yunushan/remote-ops-workspace/releases)",
     "![candidate](https://img.shields.io/badge/candidate-v<project.version>-yellow)",
+)
+
+REQUIRED_TURKISH_DOC_SNIPPETS = (
     "configs/platform_verified_evidence.json",
     "`release-promotion.yml` ayni degismez tag uzerinden baslatilir",
     "python scripts/check_protected_platform_goal.py --release-tag <tag> --require-records-complete --show-requirements --registry <signed-registry.json>",
@@ -1324,6 +1328,11 @@ def check_release_docs() -> list[str]:
     )
     docs = "\n".join((readme, docs))
     turkish_readme = normalize_markdown_pipes(read("README.tr.md"))
+    for path, content in (("README.md", readme), ("README.tr.md", turkish_readme)):
+        for badge in REQUIRED_RELEASE_BADGES:
+            expected = badge.replace("<project.version>", version)
+            if expected not in content:
+                errors.append(f"{path} missing release badge: {expected}")
     readme_release_section = bounded_section(readme, "The release workflow starts", "Release phases:")
     for snippet in REQUIRED_DOC_SNIPPETS:
         expected = snippet.replace("<project.version>", version)

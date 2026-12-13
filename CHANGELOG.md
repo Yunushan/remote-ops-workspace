@@ -14,6 +14,26 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.35]
+
+### Changed
+
+- Switch between the redesigned MobaXterm, mRemoteNG, SecureCRT, Remmina and
+  Termius desktop layouts while keeping active sessions open.
+- Replay terminal macros with or without recorded pauses and see input method
+  composition at the cursor.
+- Try sample connections in the standalone Web/PWA bundle.
+- Update release dependencies to cryptography 51.0.1, bcrypt 5.1.0,
+  pyOpenSSL 26.5.1 and PyInstaller hooks 2026.11.
+
+### Fixed
+
+- Keep connection trees, toolbars and terminal actions accessible on small
+  screens and at higher display scaling.
+- Reduce terminal stalls during bursts of output and release processes and
+  pipes when a connection is cancelled during startup.
+- Correct the SSH TCP connection count and network sample rates.
+
 ## [1.0.34]
 
 ### Fixed
@@ -145,7 +165,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.34...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.35...HEAD
+[1.0.35]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.35
 [1.0.34]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34
 [1.0.33]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33
 [1.0.32]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.32

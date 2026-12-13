@@ -1441,7 +1441,26 @@ def test_valid_zero_exit_completion_still_fails_when_reaping_is_unconfirmed(tmp_
     assert report["child_reaped"] is False
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
+@pytest.fixture(scope="module")
+def web_node() -> str:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable")
+
+    # Windows runners can spend the first launch in Node startup, before
+    # harness-start. Check the actual fixtures once outside the scenario
+    # deadlines. A syntax error or startup timeout must fail setup.
+    for fixture in ("web_policy_submit_mock.cjs", "web_catalogue_mock.cjs"):
+        subprocess.run(
+            [node, "--check", str(Path("tests/fixtures") / fixture)],
+            stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            check=True,
+            timeout=90,
+        )
+    return node
+
+
 @pytest.mark.parametrize(
     ("scenario", "expected_saved", "expected_blocked"),
     [
@@ -1457,13 +1476,12 @@ def test_web_client_profile_submit_obeys_loaded_policy_behavior(
     expected_saved: int,
     expected_blocked: str,
     tmp_path: Path,
+    web_node: str,
 ) -> None:
-    node = shutil.which("node")
-    assert node is not None
     output_path = tmp_path / f"web-policy-{scenario}.json"
     nonce = secrets.token_hex(16)
     command = [
-        node,
+        web_node,
         str(Path("tests/fixtures/web_policy_submit_mock.cjs")),
         str(Path("apps/web/app.js")),
         scenario,
@@ -1482,14 +1500,9 @@ def test_web_client_profile_submit_obeys_loaded_policy_behavior(
     assert report["milestones"][-2:] == ["exit-requested", "exit-event"]
 
 
-@pytest.mark.skipif(
-    os.name != "nt" or shutil.which("node") is None,
-    reason="Windows Node.js is required",
-)
+@pytest.mark.skipif(os.name != "nt", reason="Windows Node.js is required")
 @pytest.mark.parametrize("stage", ("result-write-enter", "exit-event"))
-def test_web_policy_progress_recovers_from_windows_rename_refusal(tmp_path, stage):
-    node = shutil.which("node")
-    assert node is not None
+def test_web_policy_progress_recovers_from_windows_rename_refusal(tmp_path, stage, web_node):
     output_path = tmp_path / "web-policy-allow.json"
     progress_path = output_path.with_suffix(".progress.json")
     injection = tmp_path / "refuse-first-rename.cjs"
@@ -1514,7 +1527,7 @@ fs.renameSync = (source, destination) => {
     )
     nonce = secrets.token_hex(16)
     command = [
-        node, "--require", str(injection),
+        web_node, "--require", str(injection),
         str(Path("tests/fixtures/web_policy_submit_mock.cjs")),
         str(Path("apps/web/app.js")), "allow", str(output_path), nonce, str(progress_path),
     ]
@@ -1525,9 +1538,8 @@ fs.renameSync = (source, destination) => {
     assert report["milestones"][-2:] == ["exit-requested", "exit-event"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize("mode", ("browser-context", "synchronous-stall"))
-def test_web_policy_browser_context_isolated_and_stalls_fail(tmp_path, mode):
+def test_web_policy_browser_context_isolated_and_stalls_fail(tmp_path, mode, web_node):
     app_path = tmp_path / "browser-probe.js"
     if mode == "synchronous-stall":
         app_path.write_text("while (true) {}", encoding="utf-8")
@@ -1549,7 +1561,7 @@ if (!pendingRequest || typeof pendingRequest.then !== 'function') {
                             encoding="utf-8")
     result_path = tmp_path / "result.json"
     command = [
-        shutil.which("node"), str(Path("tests/fixtures/web_policy_submit_mock.cjs")),
+        web_node, str(Path("tests/fixtures/web_policy_submit_mock.cjs")),
         str(app_path), "pending", str(result_path), "browser-probe",
         str(result_path.with_suffix(".progress.json")),
     ]
@@ -1764,21 +1776,18 @@ def test_web_image_uses_an_explicit_runtime_allowlist() -> None:
     assert "!apps/web/**" in dockerignore
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is unavailable")
 @pytest.mark.parametrize("scenario", [
     "catalogue-read", "create", "mapping", "origin-refusal", "auth-refusal", "demo-pagehide",
     "policy-refusal", "server-refusal", "header-deadline", "body-deadline",
     "malformed", "oversized", "stale-response", "write-deadline", "policy-deadline",
     "worker-guards", "worker-private-install",
 ])
-def test_browser_catalogue_with_pure_mock_boundaries(tmp_path: Path, scenario: str) -> None:
+def test_browser_catalogue_with_pure_mock_boundaries(tmp_path: Path, scenario: str, web_node: str) -> None:
     """No listener/browser; completion also requires owned zero exit and reaping."""
-    node = shutil.which("node")
-    assert node is not None
     output_path = tmp_path / f"catalogue-{scenario}.json"
     nonce = secrets.token_hex(16)
     result = _run_web_policy_harness([
-        node, str(Path("tests/fixtures/web_catalogue_mock.cjs")),
+        web_node, str(Path("tests/fixtures/web_catalogue_mock.cjs")),
         str(Path("apps/web/app.js")), str(Path("apps/web/sw.js")),
         scenario, str(output_path), nonce, str(output_path.with_suffix(".progress.json")),
     ], output_path, scenario, nonce, timeout=30 if os.name == "nt" else 10)

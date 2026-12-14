@@ -4,12 +4,14 @@ import time
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QTabBar
 
 from .gui_designs import (
     PRODUCT_REFERENCE_TAB_PRESET_IDS,
     gui_design_interaction_state,
     gui_design_preset_reference_tab_route,
 )
+from .gui_rdp import desktop_panes
 from .gui_terminal import TerminalPane
 from .terminal import default_shell_plan
 
@@ -310,23 +312,36 @@ class TerminalLifecycle:
             self.open_local_terminal_tab()
             return
         running = [pane for pane in self.terminal_panes_in(widget) if pane.is_running()]
-        if running:
-            if not self.confirm_stop_processes("Close tab", len(running)):
+        count = len(running) + sum(desktop.is_running() for desktop in desktop_panes(widget))
+        if count:
+            if not self.confirm_stop_processes("Close tab", count):
                 return
             # Tabs can move or finish while the confirmation's nested event loop is running.
             index = next((i for i in range(self.tabs.count()) if self.tabs.widget(i) is widget), -1)
             if index < 0:
                 return
+        for desktop in desktop_panes(widget):
+            desktop.stop()
         title = self.tabs.tabText(index)
+        bar = cast(QTabBar, self.tabs.tabBar())
+        selection = bar.selectionBehaviorOnRemove()
         if index == self.tabs.currentIndex() and self.tabs.count() > 1:
             successor_index = index + 1 if index + 1 < self.tabs.count() else index - 1
+            if self.tab_role(successor_index) == "new-session" and index > 0:
+                # Selecting the + tab launches a shell. Closing the session
+                # next to it must return to an existing page instead.
+                successor_index = index - 1
+                bar.setSelectionBehaviorOnRemove(QTabBar.SelectionBehavior.SelectLeftTab)
             self.prepare_tab_transition(successor_index)
             self.tabs.setProperty(
                 "terminalActiveTabClosePrepaintGuarded",
                 bool(self.tabs.property("terminalTabPrepaintGuardActive"))
                 or bool(self.tabs.property("terminalTabTransitionActive")),
             )
-        self.tabs.removeTab(index)
+        try:
+            self.tabs.removeTab(index)
+        finally:
+            bar.setSelectionBehaviorOnRemove(selection)
         if running:
             self._closing_tab_widgets.append(widget)
             for pane in running:
@@ -424,6 +439,8 @@ class TerminalLifecycle:
                 self._status_message_override = None
                 self._status_message_override_deadline = 0.0
             running = len(self.running_terminal_panes())
+            if self.tabs.count():
+                running += sum(desktop.is_running() for desktop in desktop_panes(self.tabs))
             if running:
                 self.statusBar().showMessage(f"Running process panes: {running}")
             else:

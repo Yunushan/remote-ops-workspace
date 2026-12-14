@@ -64,6 +64,8 @@ def test_real_gui_smoke_renders_and_selects_persisted_profile(tmp_path) -> None:
     assert report["window_visible"] is True
     assert report["paint_colour_count"] >= 3
     assert report["qt_platform"] == "offscreen"
+    assert report["update_tls_backend"]
+    assert "rdp_control_available" not in report
     assert report["screenshot_sha256"] == hashlib.sha256(output.with_suffix(".png").read_bytes()).hexdigest()
 
 
@@ -78,12 +80,13 @@ def test_smoke_main_verifies_real_gui_in_process(monkeypatch, tmp_path) -> None:
 
 
 @pytest.mark.parametrize("failure", [
-    "storage", "persisted-mismatch", "missing-profile", "selection", "visibility",
+    "storage", "persisted-mismatch", "missing-profile", "selection", "visibility", "missing-tls",
     "blank-paint", "invalid-image", "narrow-image", "short-image", "encoding", "report-write",
 ])
 def test_gui_failure_is_bounded_and_observable(monkeypatch, tmp_path, failure) -> None:
     pytest.importorskip("PyQt6")
     from PyQt6.QtGui import QImage
+    from PyQt6.QtNetwork import QSslSocket
 
     from remote_ops_workspace import gui
 
@@ -94,7 +97,9 @@ def test_gui_failure_is_bounded_and_observable(monkeypatch, tmp_path, failure) -
 
     def create_window(*args, **kwargs):
         app, window = original(*args, **kwargs)
-        if failure == "storage":
+        if failure == "missing-tls":
+            monkeypatch.setattr(QSslSocket, "supportsSsl", lambda: False)
+        elif failure == "storage":
             def denied(*_args, **_kwargs):
                 raise PermissionError("simulated storage denial")
             monkeypatch.setattr(window.store, "load", denied)
@@ -137,6 +142,53 @@ def test_gui_failure_is_bounded_and_observable(monkeypatch, tmp_path, failure) -
         report = json.loads(output.read_text(encoding="utf-8"))
         assert report["success"] is False
         assert report["error"]
+
+
+@pytest.mark.parametrize("available", [True, False, None])
+def test_windows_smoke_checks_the_control_without_connecting(monkeypatch, tmp_path, available) -> None:
+    from types import SimpleNamespace
+
+    pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    from remote_ops_workspace import gui_rdp_host
+
+    home = tmp_path / "gui-home"
+    monkeypatch.setenv("ROW_HOME", str(home))
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setattr(QApplication, "platformName", lambda *_: "windows")
+    closed = []
+
+    class Control:
+        def __init__(self, parent, width, height, target):
+            assert parent and width > 0 and height > 0
+            assert target is None
+            self.first = True
+            if available is False:
+                raise gui_rdp_host.ControlUnavailable("control unavailable")
+
+        def state(self):
+            if self.first:
+                self.first = False
+                return 2
+            return 0
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(gui_rdp_host, "RdpHost", Control)
+    output = home / "result.json"
+    if available is None:
+        clock = iter([0.0, 11.0])
+        monkeypatch.setattr(gui_smoke, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+        assert gui_smoke.run(output) == 1
+        assert "host startup timed out" in json.loads(output.read_bytes())["error"]
+        assert closed == [True]
+        return
+    assert gui_smoke.run(output) == 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["rdp_control_available"] is available
+    assert closed == ([True] if available else [])
 
 
 def test_gui_startup_dependency_failure_is_reported(monkeypatch, tmp_path) -> None:

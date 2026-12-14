@@ -2744,7 +2744,7 @@ def gui_design_preset_reference_surface_route(preset_id: str) -> GuiPresetRefere
         raise ValueError(f"preset has no active reference tab surface route: {preset_id}")
     tab_route = gui_design_preset_reference_tab_route(preset_id)
     identity_route = gui_design_product_identity_route(preset_id)
-    command_executables = ("mstsc", "xfreerdp", "wlfreerdp") if preset_id == "remmina" else ("ssh",)
+    command_executables = ("mstsc", "xfreerdp", "xfreerdp3", "wlfreerdp", "wlfreerdp3") if preset_id == "remmina" else ("ssh",)
     command_target = identity_route.target_label.rsplit(":", 1)[0]
     return GuiPresetReferenceSurfaceRoute(
         key=f"{preset_id}-reference-surface-evidence-route",

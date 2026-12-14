@@ -6,6 +6,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QDialog, QMessageBox, QSplitter, QWidget
 
 from .enterprise_policy import assert_profile_launch_allowed
+from .gui_rdp import RdpPane, desktop_panes
 from .launcher import LauncherError
 from .layouts import Layout, build_layout_terminal_sessions
 from .models import Profile
@@ -173,12 +174,16 @@ class SavedLayoutActions:
             widget = self.layout_widget(layout, plans, profiles)
             self.bind_layout_resize_persistence(layout.name, widget)
             for plan, profile in sessions:
-                self.remember_terminal_plan(plan, profile=profile)
+                if not (profile.protocol == "rdp" and plan.command[:1] == ["mstsc"]):
+                    self.remember_terminal_plan(plan, profile=profile)
             tab_index = self.add_workspace_tab(widget, layout.name, role="layout")
             self.log.append(f"LAYOUT: {layout.name} ({len(plans)} panes)")
             self.update_session_status()
             for pane in self.terminal_panes_in(widget):
                 self.start_terminal_pane_when_active(pane, tab_index)
+            for desktop in desktop_panes(widget):
+                desktop.state_changed.connect(self.update_session_status)
+                desktop.start()
         except (KeyError, LauncherError, OSError, ValueError) as exc:
             self.show_message(
                 QMessageBox.Icon.Warning,
@@ -205,34 +210,18 @@ class SavedLayoutActions:
         plans: list[TerminalPanePlan],
         profiles: list[Profile],
     ) -> QWidget:
+        def make_pane(plan: TerminalPanePlan, profile: Profile) -> QWidget:
+            if profile.protocol == "rdp" and plan.command[:1] == ["mstsc"]:
+                return RdpPane(profile)
+            return self.new_terminal_pane(plan, profile=profile, autostart=False)
+
         if len(plans) == 1:
-            return self.new_terminal_pane(
-                plans[0],
-                profile=profiles[0],
-                autostart=False,
-            )
-        if layout.orientation == "vertical":
-            splitter = QSplitter(Qt.Orientation.Vertical)
+            return make_pane(plans[0], profiles[0])
+        if layout.orientation in {"vertical", "horizontal"}:
+            orientation = Qt.Orientation.Vertical if layout.orientation == "vertical" else Qt.Orientation.Horizontal
+            splitter = QSplitter(orientation)
             for plan, profile in zip(plans, profiles, strict=True):
-                splitter.addWidget(
-                    self.new_terminal_pane(
-                        plan,
-                        profile=profile,
-                        autostart=False,
-                    )
-                )
-            self.restore_layout_splitter_sizes(splitter, layout.splitter_sizes)
-            return splitter
-        if layout.orientation == "horizontal":
-            splitter = QSplitter(Qt.Orientation.Horizontal)
-            for plan, profile in zip(plans, profiles, strict=True):
-                splitter.addWidget(
-                    self.new_terminal_pane(
-                        plan,
-                        profile=profile,
-                        autostart=False,
-                    )
-                )
+                splitter.addWidget(make_pane(plan, profile))
             self.restore_layout_splitter_sizes(splitter, layout.splitter_sizes)
             return splitter
         root = QSplitter(Qt.Orientation.Vertical)
@@ -243,13 +232,7 @@ class SavedLayoutActions:
                 profiles[offset : offset + 2],
                 strict=True,
             ):
-                row.addWidget(
-                    self.new_terminal_pane(
-                        plan,
-                        profile=profile,
-                        autostart=False,
-                    )
-                )
+                row.addWidget(make_pane(plan, profile))
             root.addWidget(row)
         self.restore_layout_splitter_sizes(root, layout.splitter_sizes)
         return root

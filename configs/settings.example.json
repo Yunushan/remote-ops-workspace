@@ -6,7 +6,7 @@
   "confirm_before_launch": false,
   "redact_audit_log": true,
   "external_clients": {
-    "rdp": ["mstsc", "xfreerdp", "wlfreerdp"],
+    "rdp": ["mstsc", "xfreerdp", "xfreerdp3", "wlfreerdp", "wlfreerdp3"],
     "vnc": ["vncviewer"],
     "spice": ["remote-viewer"],
     "x2go": ["x2goclient"]

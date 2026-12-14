@@ -164,7 +164,7 @@ class WorkspaceTabs:
         return str(widget.property("tabRole") or "session")
 
     def can_close_mremoteng_document(self, index: int) -> bool:
-        return self.mremoteng_double_click_close.isChecked() and self.tab_role(index) in {"terminal", "split", "layout"}
+        return self.mremoteng_double_click_close.isChecked() and self.tab_role(index) in {"terminal", "split", "layout", "rdp"}
 
     def find_tab_by_role(self, role: str) -> int:
         for index in range(self.tabs.count()):

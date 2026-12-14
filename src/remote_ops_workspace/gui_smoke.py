@@ -5,6 +5,8 @@ import argparse
 import hashlib
 import os
 import sys
+import time
+from contextlib import closing
 from pathlib import Path
 
 from . import __version__
@@ -30,9 +32,12 @@ def run(output: Path) -> int:
         raise ValueError("GUI smoke refuses to modify a nonempty ROW_HOME")
 
     from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer, qVersion
-    from PyQt6.QtWidgets import QTreeWidgetItemIterator
+    from PyQt6.QtNetwork import QSslSocket
+    from PyQt6.QtWidgets import QTreeWidgetItemIterator, QWidget
 
     from .gui import create_main_window
+    from .gui_rdp_host import ControlUnavailable, RdpHost
+    from .gui_updates import UpdateDialog
 
     profile = Profile(name="Production GUI smoke profile", protocol="ssh", host="127.0.0.1")
     store = ProfileStore()
@@ -51,6 +56,30 @@ def run(output: Path) -> int:
 
     def verify() -> None:
         try:
+            # Verify the frozen Qt network plugin and UI without making a
+            # request. Discovery must remain an explicit user action.
+            updates = UpdateDialog(window)
+            updates.deleteLater()
+            if not QSslSocket.supportsSsl():
+                raise RuntimeError("packaged update checker has no TLS backend")
+            result["update_tls_backend"] = QSslSocket.activeBackend()
+            if app.platformName() == "windows":
+                # The system control is optional. Distinguish unavailable
+                # hosts from a usable, disconnected control. Never Connect.
+                parent = QWidget(window)
+                try:
+                    with closing(RdpHost(int(parent.winId() or 0), 640, 480, None)) as client:
+                        until = time.monotonic() + 10
+                        while client.state() != 0:
+                            if time.monotonic() >= until:
+                                raise RuntimeError("packaged Remote Desktop host startup timed out")
+                            app.processEvents()
+                            time.sleep(0.02)
+                        result["rdp_control_available"] = True
+                except ControlUnavailable:
+                    result["rdp_control_available"] = False
+                finally:
+                    parent.deleteLater()
             persisted = window.store.load(resolve=False)
             if [item.to_dict() for item in persisted] != [profile.to_dict()]:
                 raise RuntimeError("packaged GUI did not load the persisted smoke profile")

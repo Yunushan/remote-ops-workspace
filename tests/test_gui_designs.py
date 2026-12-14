@@ -2732,7 +2732,9 @@ def test_gui_design_preset_reference_surface_routes_are_shared_metadata() -> Non
     assert gui_design_preset_reference_surface_route("remmina").command_executables == (
         "mstsc",
         "xfreerdp",
+        "xfreerdp3",
         "wlfreerdp",
+        "wlfreerdp3",
     )
     assert gui_design_preset_reference_surface_route("mremoteng").expected_title == "edge-prod"
 

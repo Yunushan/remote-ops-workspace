@@ -6,7 +6,7 @@
 
 ![build](https://img.shields.io/badge/build-source--available-brightgreen)
 [![unsigned previews](https://img.shields.io/badge/downloads-unsigned%20previews-orange)](https://github.com/Yunushan/remote-ops-workspace/releases)
-![candidate](https://img.shields.io/badge/candidate-v1.0.35-yellow)
+![candidate](https://img.shields.io/badge/candidate-v1.0.36-yellow)
 ![license](https://img.shields.io/badge/license-0BSD-blue)
 ![runtime](https://img.shields.io/badge/runtime-Python%203.10--3.15-orange)
 ![interfaces](https://img.shields.io/badge/interfaces-CLI%20%7C%20GUI%20%7C%20Web-purple)
@@ -39,7 +39,7 @@ It is intentionally built as an **adapter-first foundation**: the repo includes 
 
 These Windows screenshots show the same nine sample connections in two layouts.
 Use the list on the top toolbar to switch views while keeping your sessions open.
-The v1.0.35 preview includes all five redesigned layouts.
+The v1.0.36 preview includes all five redesigned layouts.
 
 | MobaXterm-style | mRemoteNG-style |
 | --- | --- |
@@ -47,6 +47,20 @@ The v1.0.35 preview includes all five redesigned layouts.
 
 [View all five layouts and their session editors](docs/desktop-presets/README.md),
 including SecureCRT-style, Remmina-style and Termius-style.
+
+### Remote Desktop and updates
+
+On Windows, open a saved RDP profile or enter `rdp host.example.com:3389`
+in Quick Connect. The desktop opens in a workspace tab in all six views.
+Windows handles sign-in. Use **Disconnect** to end the session or **Open
+externally** on a disconnected tab to launch the separate client.
+[RDP settings and troubleshooting](docs/PROTOCOLS.md#windows-remote-desktop-tabs)
+
+Choose **Help → Check for Updates…** in MobaXterm, SecureCRT or mRemoteNG
+view. In Remmina and Termius, open **☰ Workspace actions**. Native view
+has the same command in the bottom status bar. The check lists published
+versions and lets you review the official release before installing.
+[Upgrade and rollback instructions](docs/runbooks/UPGRADE_AND_ROLLBACK.md#check-for-desktop-updates)
 
 <details>
 <summary>Workflow diagrams and instructions for reproducing the previews</summary>
@@ -129,12 +143,12 @@ row gui
 The Linux DEB, RPM, AppImage, and native tarball ship the standalone CLI.
 For the Linux desktop, download the release's Python wheel and install it
 with the desktop and security extras in a virtual environment. For example,
-after downloading the v1.0.35 wheel:
+after downloading the v1.0.36 wheel:
 
 ```bash
 python3 -m venv .row-desktop
 . .row-desktop/bin/activate
-python -m pip install './remote_ops_workspace-1.0.35-py3-none-any.whl[desktop,security]'
+python -m pip install './remote_ops_workspace-1.0.36-py3-none-any.whl[desktop,security]'
 row gui
 ```
 
@@ -610,7 +624,7 @@ Create local release bundles for the advertised targets:
 python scripts/make_release.py
 ```
 
-Version `1.0.35` is the release candidate. Published previews and their
+Version `1.0.36` is the release candidate. Published previews and their
 release notes are listed on [GitHub Releases](https://github.com/Yunushan/remote-ops-workspace/releases).
 To build and seal signed candidate assets, dispatch `.github/workflows/release.yml`
 from the exact release tag on a trusted default-branch commit.
@@ -641,35 +655,35 @@ preview lane. It runs only from `preview` or `preview/*`, creates a uniquely nam
 does not change the protected production release or merge policy. Preview assets
 are for smoke testing only and must never be treated as trusted production media.
 
-Expected asset names for the v1.0.35 candidate are listed below.
+Expected asset names for the v1.0.36 candidate are listed below.
 
 | Target | Asset |
 |---|---|
-| Python wheel | `remote_ops_workspace-1.0.35-py3-none-any.whl` |
-| Python sdist | `remote_ops_workspace-1.0.35.tar.gz` |
-| Source/Python SBOM | `remote-ops-workspace-v1.0.35-sbom.cdx.json` |
-| Source | `remote-ops-workspace-v1.0.35-source.zip` |
-| Windows | `remote-ops-workspace-v1.0.35-windows.zip` |
-| Linux | `remote-ops-workspace-v1.0.35-linux.tar.gz` |
-| macOS | `remote-ops-workspace-v1.0.35-macos.tar.gz` |
-| BSD | `remote-ops-workspace-v1.0.35-bsd.tar.gz` |
-| Solaris/illumos | `remote-ops-workspace-v1.0.35-solaris.tar.gz` |
-| Android/Termux | `remote-ops-workspace-v1.0.35-android-termux.tar.gz` |
-| iOS/iPadOS Web/PWA | `remote-ops-workspace-v1.0.35-web-pwa.zip` |
-| Web/PWA | `remote-ops-workspace-v1.0.35-web-pwa.zip` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>-setup.exe` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>.msi` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>-native.zip` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>.dmg` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>.pkg` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>-native-manifest.json` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<amd64\|arm64>.deb` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>.rpm` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>.AppImage` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>-native.tar.gz` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>-native-manifest.json` |
-| Manifests | `remote-ops-workspace-v1.0.35-*-manifest.json` |
-| Checksums | `remote-ops-workspace-v1.0.35-SHA256SUMS.txt` |
+| Python wheel | `remote_ops_workspace-1.0.36-py3-none-any.whl` |
+| Python sdist | `remote_ops_workspace-1.0.36.tar.gz` |
+| Source/Python SBOM | `remote-ops-workspace-v1.0.36-sbom.cdx.json` |
+| Source | `remote-ops-workspace-v1.0.36-source.zip` |
+| Windows | `remote-ops-workspace-v1.0.36-windows.zip` |
+| Linux | `remote-ops-workspace-v1.0.36-linux.tar.gz` |
+| macOS | `remote-ops-workspace-v1.0.36-macos.tar.gz` |
+| BSD | `remote-ops-workspace-v1.0.36-bsd.tar.gz` |
+| Solaris/illumos | `remote-ops-workspace-v1.0.36-solaris.tar.gz` |
+| Android/Termux | `remote-ops-workspace-v1.0.36-android-termux.tar.gz` |
+| iOS/iPadOS Web/PWA | `remote-ops-workspace-v1.0.36-web-pwa.zip` |
+| Web/PWA | `remote-ops-workspace-v1.0.36-web-pwa.zip` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>-setup.exe` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>.msi` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>-native.zip` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>.dmg` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>.pkg` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>-native-manifest.json` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<amd64\|arm64>.deb` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>.rpm` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>.AppImage` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>-native.tar.gz` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>-native-manifest.json` |
+| Manifests | `remote-ops-workspace-v1.0.36-*-manifest.json` |
+| Checksums | `remote-ops-workspace-v1.0.36-SHA256SUMS.txt` |
 
 Native protocol rendering still depends on the external clients installed on the target system.
 Windows x64 and ARM64 native portable zips include a top-level

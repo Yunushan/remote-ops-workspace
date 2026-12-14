@@ -90,7 +90,8 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
         if design != "mobaxterm":
             window.populate_workspace_menu()
             actions = window.workspace_menu_button.menu().actions()
-            assert len(actions) == len(window.main_toolbar_buttons)
+            assert len(actions) == len(window.main_toolbar_buttons) + 2
+            assert actions[-2].isSeparator() and actions[-1] is window.check_updates_action
             refresh = actions[window.main_toolbar_buttons.index(window.refresh_button)]
             refresh.trigger()
         assert not window.log.isVisible() or design == "mremoteng"
@@ -128,7 +129,7 @@ def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
             assert window.workspace_menu_button.isVisible()
             assert not window.import_profile_button.isVisible()
             window.populate_workspace_menu()
-            assert len(window.workspace_menu_button.menu().actions()) == len(window.main_toolbar_buttons)
+            assert window.workspace_menu_button.menu().actions()[-1] is window.check_updates_action
         if preset in {"securecrt", "mobaxterm"}:
             assert pane.width() < 500
             assert pane.start_button.icon().cacheKey() == pane.inline_action_icons[0].cacheKey()

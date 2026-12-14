@@ -39,6 +39,7 @@ from .gui_dialogs import _literal_label
 from .gui_editors import profile_editor_protocols
 from .gui_icons import draw_mremoteng_document_control_icon
 from .gui_profile_tree import MREMOTENG_CONFIG_ROLE
+from .gui_rdp import RdpPane, desktop_panes
 from .gui_values import _safe_tooltip_html
 from .models import Profile
 from .paths import data_dir, ensure_data_dir
@@ -212,13 +213,17 @@ class MRemoteNgWorkspace:
         if self.current_design_id() != "mremoteng":
             return False
         source = f"profile:{name}"
-        candidates: list[tuple[int, TerminalPane]] = []
+        candidates: list[tuple[int, TerminalPane | RdpPane]] = []
         for index in range(self.tabs.count()):
             widget = self.tabs.widget(index)
             if widget is not None:
                 candidates.extend(
                     (index, pane) for pane in self.terminal_panes_in(widget)
                     if pane.plan.source == source and pane.is_running()
+                )
+                candidates.extend(
+                    (index, desktop) for desktop in desktop_panes(widget)
+                    if desktop.profile.name == name and desktop.is_running()
                 )
         if not candidates:
             return False

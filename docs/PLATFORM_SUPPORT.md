@@ -2,34 +2,34 @@
 
 ## Release assets
 
-The v1.0.35 candidate declares the following release assets. Published
+The v1.0.36 candidate declares the following release assets. Published
 downloads are available from the [GitHub Releases page](https://github.com/Yunushan/remote-ops-workspace/releases).
 
 | Target | Asset |
 |---|---|
-| Python wheel | `remote_ops_workspace-1.0.35-py3-none-any.whl` |
-| Python sdist | `remote_ops_workspace-1.0.35.tar.gz` |
-| Source | `remote-ops-workspace-v1.0.35-source.zip` |
-| Windows | `remote-ops-workspace-v1.0.35-windows.zip` |
-| Linux | `remote-ops-workspace-v1.0.35-linux.tar.gz` |
-| macOS | `remote-ops-workspace-v1.0.35-macos.tar.gz` |
-| BSD | `remote-ops-workspace-v1.0.35-bsd.tar.gz` |
-| Solaris/illumos | `remote-ops-workspace-v1.0.35-solaris.tar.gz` |
-| Android/Termux | `remote-ops-workspace-v1.0.35-android-termux.tar.gz` |
-| iOS/iPadOS Web/PWA | `remote-ops-workspace-v1.0.35-web-pwa.zip` |
-| Web/PWA | `remote-ops-workspace-v1.0.35-web-pwa.zip` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>-setup.exe` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>.msi` |
-| Windows native | `remote-ops-workspace-v1.0.35-windows-<x86\|x64\|arm64>-native.zip` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>.dmg` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>.pkg` |
-| macOS native | `remote-ops-workspace-v1.0.35-macos-<x64\|arm64>-native-manifest.json` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<amd64\|arm64>.deb` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>.rpm` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>.AppImage` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>-native.tar.gz` |
-| Linux native | `remote-ops-workspace-v1.0.35-linux-<x86_64\|aarch64>-native-manifest.json` |
-| Manifests | `remote-ops-workspace-v1.0.35-*-manifest.json` |
+| Python wheel | `remote_ops_workspace-1.0.36-py3-none-any.whl` |
+| Python sdist | `remote_ops_workspace-1.0.36.tar.gz` |
+| Source | `remote-ops-workspace-v1.0.36-source.zip` |
+| Windows | `remote-ops-workspace-v1.0.36-windows.zip` |
+| Linux | `remote-ops-workspace-v1.0.36-linux.tar.gz` |
+| macOS | `remote-ops-workspace-v1.0.36-macos.tar.gz` |
+| BSD | `remote-ops-workspace-v1.0.36-bsd.tar.gz` |
+| Solaris/illumos | `remote-ops-workspace-v1.0.36-solaris.tar.gz` |
+| Android/Termux | `remote-ops-workspace-v1.0.36-android-termux.tar.gz` |
+| iOS/iPadOS Web/PWA | `remote-ops-workspace-v1.0.36-web-pwa.zip` |
+| Web/PWA | `remote-ops-workspace-v1.0.36-web-pwa.zip` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>-setup.exe` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>.msi` |
+| Windows native | `remote-ops-workspace-v1.0.36-windows-<x86\|x64\|arm64>-native.zip` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>.dmg` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>.pkg` |
+| macOS native | `remote-ops-workspace-v1.0.36-macos-<x64\|arm64>-native-manifest.json` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<amd64\|arm64>.deb` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>.rpm` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>.AppImage` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>-native.tar.gz` |
+| Linux native | `remote-ops-workspace-v1.0.36-linux-<x86_64\|aarch64>-native-manifest.json` |
+| Manifests | `remote-ops-workspace-v1.0.36-*-manifest.json` |
 
 The platform bundles include source, docs, examples, relevant installer entry
 points, and per-target release notes. They are not native protocol-client
@@ -480,8 +480,10 @@ frozen Windows native packages, `row gui` delegates to the sibling
 Recommended external clients:
 
 - OpenSSH Client for SSH/SFTP/SCP.
-- MSTSC for RDP. Desktop connections open in the Windows Remote Desktop
-  Connection window and use Windows' credential prompt or saved credentials.
+- The Windows desktop uses the system Remote Desktop control inside workspace
+  tabs. The CLI and the explicit `rdp_client=external` option use MSTSC.
+  Windows handles credential prompts in either mode.
+  [RDP settings and troubleshooting](PROTOCOLS.md#windows-remote-desktop-tabs)
 - PuTTY for serial, SSH fallback and Telnet fallback.
 - VcXsrv for X11 display workflows.
 - TigerVNC/RealVNC for VNC.
@@ -528,7 +530,7 @@ installation with a supported Python interpreter.
 Recommended external clients:
 
 - OpenSSH.
-- FreeRDP.
+- FreeRDP, including distributions with versioned `xfreerdp3` or `wlfreerdp3` clients.
 - TigerVNC.
 - virt-viewer.
 - x2goclient.
@@ -591,7 +593,7 @@ row doctor
 Target workflows:
 
 - Web/PWA from Safari or another trusted browser.
-- Static Web/PWA asset from `remote-ops-workspace-v1.0.35-web-pwa.zip`.
+- Static Web/PWA asset from `remote-ops-workspace-v1.0.36-web-pwa.zip`.
 - iOS/iPadOS 15 through 27.x Web/PWA compatibility contract.
 - Live simulator smoke on the current GitHub macOS/Xcode runtime through the
   `ios-simulator-web` job.

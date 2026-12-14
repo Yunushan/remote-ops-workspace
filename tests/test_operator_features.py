@@ -1149,7 +1149,7 @@ def test_rdp_option_depth_builds_freerdp_args() -> None:
     assert "/h:900" in plan.command
     assert "/dynamic-resolution" in plan.command
     assert "/cert:ignore" in plan.command
-    assert "/clipboard:false" in plan.command
+    assert "-clipboard" in plan.command
     assert "/drive:share,/tmp/share" in plan.command
     assert "/scale:140" in plan.command
     assert "/sec:nla" in plan.command

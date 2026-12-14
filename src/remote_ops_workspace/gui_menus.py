@@ -24,6 +24,8 @@ from .gui_values import _required_gui_value
 if TYPE_CHECKING:
     from PyQt6.QtWidgets import QComboBox, QLineEdit
 
+    from .gui_updates import UpdateDialog
+
 _REFERENCE_MENU_PROPERTIES = {
     "secureCrtTopMenu": (
         "secureCrtTopMenuKey",
@@ -131,6 +133,7 @@ class WindowMenus:
     """Desktop menu configuration, action dispatch, and keyboard shortcuts."""
 
     if TYPE_CHECKING:
+        update_dialog: UpdateDialog | None
         design_select: QComboBox
         search_input: QLineEdit
 
@@ -247,7 +250,23 @@ class WindowMenus:
             shortcuts.append(shortcut)
         return shortcuts
 
+    def check_for_updates(self) -> None:
+        from .gui_updates import UpdateDialog
+
+        if self.update_dialog is None:
+            self.update_dialog = UpdateDialog(cast(QWidget, self))
+        self.update_dialog.show()
+        self.update_dialog.raise_()
+        self.update_dialog.activateWindow()
+        self.update_dialog.check()
+
     def build_menu_bar(self) -> None:
+        self.update_dialog = None
+        self.check_updates_action = QAction("Check for Updates…", cast(QWidget, self))
+        self.check_updates_action.setObjectName("checkForUpdatesAction")
+        self.check_updates_action.setToolTip("Check this version against published releases on GitHub")
+        self.check_updates_action.setMenuRole(QAction.MenuRole.NoRole)
+        self.check_updates_action.triggered.connect(self.check_for_updates)
         self.main_menu_bar = _required_gui_value(
             cast(QMainWindow, self).menuBar(),
             "main menu bar",
@@ -351,6 +370,8 @@ class WindowMenus:
             )
             if moba_item.key == "macros":
                 menu.aboutToShow.connect(lambda menu=menu: self.populate_moba_macro_menu(menu))
+            if moba_item.key == "help":
+                menu.addAction(self.check_updates_action)
 
         self.securecrt_top_menus: list[QMenu] = []
         self.securecrt_top_menu_actions: list[QAction] = []
@@ -394,6 +415,8 @@ class WindowMenus:
                 )
                 if family == "mremoteng" and item.key == "tools":
                     self.add_mremoteng_tab_options(menu)
+                if item.key == "help":
+                    menu.addAction(self.check_updates_action)
 
     def run_product_menu_action(self, family: str, action_key: str) -> None:
         callbacks = self.product_menu_callbacks.get(family)

@@ -108,6 +108,8 @@ def test_quick_connect_rejects_malformed_endpoints_without_raising() -> None:
     assert parse_quick_connect_profile("https://host.example:99999") is None
     assert parse_quick_connect_profile("https://user@:443") is None
     assert parse_quick_connect_profile("https://host.example:0") is None
+    assert parse_quick_connect_profile("rdp://host.example:0") is None
+    assert parse_quick_connect_profile("rdp host.example:0") is None
 
 
 def test_quick_connect_explicit_web_and_protocol_defaults() -> None:

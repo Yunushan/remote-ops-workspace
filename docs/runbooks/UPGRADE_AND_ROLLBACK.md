@@ -3,6 +3,29 @@
 Applies to source installs and promoted native releases of Remote Ops Workspace.
 For the deployment model, see [`../PRODUCTION_DEPLOYMENT.md`](../PRODUCTION_DEPLOYMENT.md).
 
+## Check for desktop updates
+
+Open **Help → Check for Updates…** in the MobaXterm, SecureCRT or mRemoteNG
+view. Remmina and Termius put this command in **☰ Workspace actions** beside
+the view selector. Native view puts it in the bottom status bar.
+
+The check runs on request. It compares the installed numeric version with
+the ten most recent public GitHub releases, including previews. Clear
+**Include preview releases** to check GitHub's latest full release instead.
+A full release can be older than an installed preview. Avoid downgrading
+without a tested rollback plan.
+
+The application requests metadata from `api.github.com` without sending
+profile data, cookies or credentials. Close the dialog to cancel. **View
+release** opens the project's GitHub page in your browser. Review the
+release notes, verify the installer for your platform and follow the
+preconditions below. No installer runs automatically.
+
+Unsigned previews are for evaluation. On a machine with an enforced
+enterprise policy the dialog directs you to your organization’s update
+channel and makes no public request. Continue to use the signed manifest
+and managed package workflows below for production upgrades.
+
 ## Preconditions
 
 - All Remote Ops Workspace windows, terminals and managed helpers are closed.

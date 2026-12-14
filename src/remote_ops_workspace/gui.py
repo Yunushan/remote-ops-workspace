@@ -165,6 +165,7 @@ def create_main_window(
     from .gui_profile_actions import ProfileActions
     from .gui_profile_tree import TREE_CONNECT_ENDPOINT_ROLE, ProfileTree, ProfileTreeWidget
     from .gui_quick_connect import WindowQuickConnect
+    from .gui_rdp import desktop_panes
     from .gui_reference_tabs import ReferenceTabs
     from .gui_remmina import RemminaWorkspace
     from .gui_securecrt import SecureCrtWorkspace
@@ -1103,6 +1104,7 @@ def create_main_window(
                 return panes
 
             running = sum(pane.is_running() for pane in owned_panes())
+            running += sum(desktop.is_running() for desktop in desktop_panes(self.tabs))
             if running and not self.confirm_stop_processes("Quit Remote Ops Workspace", running):
                 event.ignore()
                 return
@@ -1110,6 +1112,10 @@ def create_main_window(
             # or finished closing while it was open. Cancel pending starts on
             # every remaining pane before stopping the running processes.
             panes = owned_panes()
+            if self.update_dialog is not None:
+                self.update_dialog.reject()
+            for desktop in desktop_panes(self.tabs):
+                desktop.stop()
             for pane in panes:
                 pane.prepare_for_close()
             if self.moba_connected_dock is not None:
@@ -1153,6 +1159,11 @@ def create_main_window(
 
 
 def main() -> int:
+    # A frozen Windows worker re-enters this executable. Dispatch it before
+    # constructing a second workspace or parsing the packaged smoke arguments.
+    from multiprocessing import freeze_support
+
+    freeze_support()
     if len(sys.argv) > 1 and sys.argv[1] == "--smoke-json":
         from .gui_smoke import main as gui_smoke_main
 

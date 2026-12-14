@@ -50,6 +50,7 @@ class WindowToolbars:
     """Build the desktop action and layout toolbars and apply preset geometry."""
 
     if TYPE_CHECKING:
+        check_updates_action: QAction
         securecrt_host_shortcut: QShortcut
         securecrt_keyword_shortcut: QShortcut
         remmina_profile_filter: QLineEdit
@@ -436,6 +437,8 @@ class WindowToolbars:
             action.setToolTip(button.toolTip())
             action.triggered.connect(button.click)
             menu.addAction(action)
+        menu.addSeparator()
+        menu.addAction(self.check_updates_action)
 
     def bind_toolbar_actions(self) -> None:
         self.product_toolbar_callbacks = {

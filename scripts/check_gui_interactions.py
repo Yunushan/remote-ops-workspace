@@ -319,6 +319,37 @@ def latency_budget_errors(
     return errors
 
 
+def check_split_sftp_attachment(
+    window, process_events: Callable[[], None], panel, state, target: str,
+) -> tuple[bool, dict[str, object]]:
+    """Check the attachment acknowledgement and the resulting live dock separately."""
+    window.open_moba_sftp_same_parameters()
+    # The first directory listing runs asynchronously. Its result (including a
+    # connection error for example.invalid) can replace the status on the next turn.
+    message = window.statusBar().currentMessage()
+    process_events()
+    dock = window.moba_connected_dock
+    attached = (
+        dock is not None
+        and state is not None
+        and window.tabs.currentWidget() is panel
+        and window.moba_left_stack.currentWidget() is dock
+        and dock.session_panel is panel
+        and dock.state.ssh_connection_key == state.ssh_connection_key
+        and dock.state.target == state.target == target
+        and dock.state.remote_path == state.remote_path
+        and state.remote_path.startswith("/")
+    )
+    return (
+        attached and message == f"SFTP attached to {target} at {state.remote_path}",
+        {
+            "attachment_message": message,
+            "dock_matches_session": attached,
+            "status_after_events": window.statusBar().currentMessage(),
+        },
+    )
+
+
 def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]], list[str]]:
     configure_qt_platform_environment()
     os.environ["ROW_HOME"] = tempfile.mkdtemp(prefix="row-gui-interactions-")
@@ -3845,14 +3876,12 @@ def run(out_dir: Path, *, require_pyqt6: bool) -> tuple[list[dict[str, object]],
     app.processEvents()
     window.tabs.setCurrentIndex(window.tabs.indexOf(original_moba_panel))
     app.processEvents()
-    window.open_moba_sftp_same_parameters()
-    app.processEvents()
     record(
         "moba-split-sftp-same-parameters-preserves-target",
-        dispatch_profile.display_target in window.statusBar().currentMessage()
-        and " at /" in window.statusBar().currentMessage()
-        and window.moba_connected_dock is not None,
-        window.statusBar().currentMessage(),
+        *check_split_sftp_attachment(
+            window, app.processEvents, original_moba_panel, moba_split_state,
+            dispatch_profile.display_target,
+        ),
     )
 
     window.open_local_terminal_tab()

@@ -240,25 +240,62 @@ def test_deadline_abort_size_cap_and_user_cancel_ignore_stale_results(updates):
     assert updates.requests[-1].aborted and not dialog.isVisible()
 
 
-def test_enterprise_policy_checked_before_network_and_browser(updates, monkeypatch):
+@pytest.mark.parametrize("error", [OSError, ValueError, RecursionError])
+def test_unreadable_policy_stops_network_and_browser(updates, monkeypatch, error):
     ui = updates.module
     window = updates.window
     window.check_for_updates()
     dialog = window.update_dialog
     updates.requests[-1].finish(json.dumps([release()]).encode())
-    monkeypatch.setattr(ui, "load_enterprise_policy", lambda: SimpleNamespace(machine_enforced=True))
+
+    def broken():
+        raise error("sensitive policy contents")
+
+    monkeypatch.setattr(ui.enterprise_policy, "load_enterprise_policy", broken)
+    dialog.open_page.click()
+    assert not updates.visits and not dialog.open_page.isVisible()
+    window.check_for_updates()
+    assert "could not be read" in dialog.detail.text() and "sensitive" not in dialog.detail.text()
+    assert len(updates.requests) == 1
+
+
+@pytest.mark.parametrize("permissions_verified", [False, True])
+def test_installed_policy_stops_public_checks_even_without_acl_proof(
+    updates, tmp_path, monkeypatch, permissions_verified,
+):
+    from remote_ops_workspace import enterprise_policy
+
+    machine = tmp_path / "machine" / "policy.json"
+    machine.parent.mkdir()
+    monkeypatch.setattr(enterprise_policy, "machine_enterprise_policy_path", lambda: machine)
+    monkeypatch.setattr(enterprise_policy, "_require_machine_policy_permissions", lambda path: permissions_verified)
+    portable = enterprise_policy.enterprise_policy_path()
+    portable.parent.mkdir(parents=True, exist_ok=True)
+    portable.write_text("{}", encoding="utf-8")
+
+    # A portable workspace alone can still check on request.
+    updates.window.check_for_updates()
+    dialog = updates.window.update_dialog
+    updates.requests[-1].finish(json.dumps([release()]).encode())
+    assert dialog.open_page.isVisible()
+
+    # Common AppData policies on Windows are active even when the portable
+    # loader cannot prove the file's owner and DACL.
+    machine.write_text('{"allow_user_profiles":false}', encoding="utf-8")
+    policy = enterprise_policy.load_enterprise_policy()
+    assert policy.active and policy.path == machine
+    assert policy.machine_enforced is permissions_verified
     dialog.open_page.click()
     assert not updates.visits and "organization" in dialog.detail.text()
     dialog.retry.click()
     assert len(updates.requests) == 1 and not dialog.open_page.isVisible()
+    assert not dialog.previews.isEnabled()
 
-    def broken():
-        raise ValueError("sensitive policy contents")
-
-    monkeypatch.setattr(ui, "load_enterprise_policy", broken)
-    window.check_for_updates()
-    assert "could not be read" in dialog.detail.text() and "sensitive" not in dialog.detail.text()
-    assert len(updates.requests) == 1
+    machine.unlink()
+    dialog.retry.click()
+    assert len(updates.requests) == 2
+    updates.requests[-1].finish(json.dumps([release()]).encode())
+    assert dialog.previews.isEnabled() and dialog.open_page.isVisible()
 
 
 def test_network_manager_can_decline_a_request(updates, monkeypatch):

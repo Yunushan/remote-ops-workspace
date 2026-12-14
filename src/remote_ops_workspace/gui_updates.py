@@ -19,8 +19,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from . import __version__
-from .enterprise_policy import load_enterprise_policy
+from . import __version__, enterprise_policy
 
 _REPOSITORY = "Yunushan/remote-ops-workspace"
 _RELEASES = f"https://github.com/{_REPOSITORY}/releases"
@@ -113,10 +112,14 @@ class UpdateDialog(QDialog):
 
     def _allowed(self) -> bool:
         try:
-            if not load_enterprise_policy().machine_enforced:
+            policy = enterprise_policy.load_enterprise_policy()
+            # Windows applies Common AppData policy even when the loader
+            # cannot certify its ACL. Keep public checks off in that case.
+            machine_policy = policy.active and policy.path == enterprise_policy.machine_enterprise_policy_path()
+            if not (policy.machine_enforced or machine_policy):
                 return True
             message = "Use the update channel provided by your organization."
-        except (OSError, ValueError):
+        except (OSError, RecursionError, ValueError):
             message = "The workspace policy could not be read. Check it before contacting GitHub."
         self.heading.setText("Public update checks unavailable")
         self.detail.setText(message)

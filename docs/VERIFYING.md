@@ -1,13 +1,88 @@
 # Verifying The Project
 
-Use the shared verifier for local checks and CI parity:
+## Local CI
+
+Use Git and CPython 3.12 to match the hosted policy job. Python 3.14 also
+works if Windows application control blocks a 3.12 mypy dependency. From the checkout
+root, create a development environment once. On Windows PowerShell run
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt --constraint requirements-release.txt
+.\.venv\Scripts\python.exe scripts/local_ci.py quick
+```
+
+On Linux or macOS run
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -e ".[desktop,security,dev]"
-python scripts/verify.py
+python -m pip install -r requirements-dev.txt --constraint requirements-release.txt
+python scripts/local_ci.py quick
 ```
+
+Use the environment's Python for all three commands. Each stops on failure
+and prints its elapsed time. The Make targets use the active Python.
+
+| When | Command | What runs |
+| --- | --- | --- |
+| Before a commit | `python scripts/local_ci.py quick` or `make ci-quick` | Ruff across source, tests and scripts, cleanup, documentation, security defaults, workflow contracts, catalogue hashes and command safety |
+| Before a push | `python scripts/local_ci.py regression` or `make ci-regression` | Quick checks plus desktop dependencies, real offscreen GUI smoke, SSH monitoring, RDP, terminal and security tests, and tests selected from the changes |
+| Before a PR | `python scripts/local_ci.py full` or `make ci-full` | Desktop, security and dev dependencies plus `python scripts/verify.py --production-quality`, including mypy, CLI smoke, real Qt renders and the full test suite |
+
+The quick profile alone needs only `python -m pip install -r tests/fixtures/ci-fast.txt`
+in an empty environment. The hosted preflight uses those same Ruff, pytest
+and PyYAML versions. All profiles parse workflow YAML before running checks.
+The full verification environment also pins mypy.
+
+Regression compares the working tree to the merge base of HEAD and the local
+`origin/main` ref. It includes new non-ignored files. Fetch main first if your
+tracking ref is old, or select a local ref with `regression --base HEAD` to
+check current edits. Nothing fetches automatically. Changed test files run
+directly. Top-level Python modules and scripts add matching test files,
+workflow edits add workflow tests, and Markdown edits keep the baseline.
+Unknown inputs, large selections or an unavailable comparison run all tests.
+Selection is a local heuristic. GitHub runs the full matrix on every PR to main
+and every push to main after the fast gate passes.
+
+### Optional Git hooks
+
+The scripts do not install hooks or change Git settings. To test them without
+committing or pushing, use a trusted checkout with a complete `.venv` and run
+
+```bash
+git -c core.hooksPath=scripts/hooks hook run pre-commit
+git -c core.hooksPath=scripts/hooks hook run pre-push
+```
+
+The hooks check the current working tree, including
+unstaged edits. They do not isolate a partially staged index or validate
+other refs you might push. Keep the tree consistent with the commit under test.
+
+To enable both for a trusted repository, first check
+`git config --show-origin --get core.hooksPath` and check for existing hooks.
+If none are in use, `git config --local core.hooksPath scripts/hooks` enables
+quick before commit and regression before push across the repository's worktrees.
+Undo that setting with `git config --local --unset core.hooksPath`. Hooks run
+code from the checked-out branch, so use manual commands for untrusted changes.
+
+### Hosted checks
+
+GitHub Actions runs the quick profile before allocating the CI matrices.
+The protected policy check fails explicitly if preflight fails. CodeQL and
+the separate candidate and browser workflows remain independent. A newer PR
+push cancels superseded candidate and browser runs. Manual candidate dispatches
+and main browser evidence retain their previous behavior. Only the fast tools
+and the two server runtime jobs cache pip downloads in CI. The latter still
+verify both dependency locks with hashes. Releases, signing and publication
+stay in their existing workflows. No workstation runner or local release token
+is needed.
+
+The full profile uses the system Qt backend on Windows for font and
+rendering checks. Run it in an interactive desktop session with
+`QT_QPA_PLATFORM` unset. The focused regression tests use offscreen Qt.
+
+## Windows coverage
 
 CI also owns a dedicated branch-aware coverage gate. Reproduce it locally with
 the same source scope, reports and minimum thresholds:

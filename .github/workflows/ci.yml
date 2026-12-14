@@ -17,14 +17,39 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  fast-checks:
+    name: Fast local checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/fixtures/ci-fast.txt
+      - name: Install fast check dependencies
+        run: python -m pip install --only-binary=":all:" -r tests/fixtures/ci-fast.txt
+      - name: Run the same preflight as local development
+        run: python scripts/local_ci.py quick
+
   repo-policy:
     name: Repository policy and lint
+    needs: fast-checks
+    # A failed prerequisite must fail this protected check, never silently skip it.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PIP_NO_CACHE_DIR: "1"
     steps:
+      - name: Require fast checks
+        env:
+          FAST_RESULT: ${{ needs.fast-checks.result }}
+        run: test "$FAST_RESULT" = success
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           persist-credentials: false
@@ -41,8 +66,6 @@ jobs:
           --strict --no-deps --disable-pip -r requirements-release.txt
       - name: Verify repository policy
         run: python scripts/verify.py --quick
-      - name: Ruff lint
-        run: python -m ruff check src tests scripts
       - name: Type-check with release-pinned PyQt6
         run: python scripts/check_non_gui_types.py
       - name: Install minimum PyQt runtime for policy checks
@@ -59,6 +82,7 @@ jobs:
 
   secure-server-runtime:
     name: Authenticated FTP and FTPS runtime (${{ matrix.os }})
+    needs: fast-checks
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -78,6 +102,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14.10"
+          cache: pip
+          cache-dependency-path: |
+            ${{ matrix.bootstrap_lock }}
+            ${{ matrix.lock }}
       - name: Install complete hash-locked server runtime
         shell: bash
         run: |
@@ -118,6 +146,7 @@ jobs:
 
   coverage:
     name: Python branch-aware coverage
+    needs: fast-checks
     runs-on: windows-2025-vs2026
     timeout-minutes: 30
     env:
@@ -173,6 +202,7 @@ jobs:
 
   test:
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    needs: fast-checks
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -222,9 +252,6 @@ jobs:
           # Keep it blocking in the normal matrix rather than hiding it in an
           # advisory job; stable matrix rows still resolve stable interpreters.
           allow-prereleases: true
-      - name: Purge pip cache
-        run: python -m pip cache purge
-        continue-on-error: true
       - name: Prepare pinned Windows ARM64 security source build
         if: runner.os == 'Windows' && runner.arch == 'ARM64'
         shell: powershell
@@ -248,6 +275,7 @@ jobs:
 
   python315-optional-dependencies:
     name: Python 3.15 optional dependencies, GUI, and build on ${{ matrix.os }}
+    needs: fast-checks
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -407,6 +435,7 @@ jobs:
 
   pyqt6-minimum-runtime:
     name: PyQt6 minimum runtime (${{ matrix.os }})
+    needs: fast-checks
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -508,6 +537,7 @@ jobs:
 
   mobile-web:
     name: Mobile Web/PWA contract
+    needs: fast-checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -518,12 +548,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install mobile web verification dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest
       - name: Android and iOS Web/PWA smoke
         run: python -m pytest tests/test_web_hardening.py tests/test_platform_targets.py tests/test_platform_support_truth.py tests/test_mobile_support.py
 
   web-container:
     name: Web/PWA container smoke
+    needs: fast-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -694,6 +725,7 @@ jobs:
 
   web-recovery:
     name: Web/PWA backup and restore drill
+    needs: fast-checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -738,6 +770,7 @@ jobs:
 
   android-emulator-web:
     name: Android emulator Web/PWA response smoke API ${{ matrix.api-level }}
+    needs: fast-checks
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -752,7 +785,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install mobile verification dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest
       - name: Static mobile contract checks
         run: python -m pytest tests/test_web_hardening.py tests/test_mobile_support.py
       - name: Start Web/PWA server
@@ -895,6 +928,7 @@ jobs:
 
   ios-simulator-web:
     name: iOS Web/PWA simulator
+    needs: fast-checks
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -905,7 +939,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install mobile verification dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest
       - name: Static mobile contract checks
         run: python -m pytest tests/test_web_hardening.py tests/test_mobile_support.py
       - name: Start Web/PWA server
@@ -958,6 +992,7 @@ jobs:
 
   apple-27-validation:
     name: macOS 27 SDK and iOS 27 Web/PWA validation
+    needs: fast-checks
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -968,7 +1003,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install mobile verification dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest
       - name: Static mobile contract checks
         run: python -m pytest tests/test_web_hardening.py tests/test_mobile_support.py
       - name: Verify Xcode 27 and macOS/iOS 27 SDKs
@@ -1069,6 +1104,7 @@ jobs:
 
   gui-render:
     name: Real PyQt6 GUI render
+    needs: fast-checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -1127,6 +1163,7 @@ jobs:
   gui-interactions-windows:
     name: Native Windows PyQt6 render and interactions
     runs-on: windows-2025-vs2026
+    needs: fast-checks
     timeout-minutes: 40
     env:
       PIP_DISABLE_PIP_VERSION_CHECK: "1"

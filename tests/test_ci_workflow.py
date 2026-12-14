@@ -11,6 +11,17 @@ def test_ci_workflow_checker_passes_current_tree() -> None:
     assert checker.main() == 0
 
 
+def test_workflow_job_lookup_tracks_the_supplied_revision_and_preserves_boundaries() -> None:
+    checker = _load_checker()
+    source = "jobs:\n  test:\n    name: first\n  test-two:\n    name: second\n"
+    assert checker.workflow_job_block(source, "test") == "    name: first\n"
+    assert checker.workflow_job_block(source, "test-two") == "    name: second\n"
+    assert checker.workflow_job_block(source, "missing") == ""
+    changed = source.replace("first", "new")
+    assert checker.workflow_job_block(changed, "test") == "    name: new\n"
+    assert checker.workflow_job_block(source, "test") == "    name: first\n"
+
+
 def test_ci_workflow_requires_locked_recovery_drill_and_sanitized_report() -> None:
     checker = _load_checker()
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
@@ -114,11 +125,10 @@ def test_ci_workflow_scopes_pushes_to_main_and_cancels_superseded_runs() -> None
     assert any("cancel superseded runs" in error for error in concurrency_errors)
 
 
-def test_ci_workflow_requires_policy_job_lint_and_quick_verifier() -> None:
+def test_ci_workflow_requires_shared_preflight_and_quick_verifier() -> None:
     checker = _load_checker()
     workflow_without_ruff = Path(".github/workflows/ci.yml").read_text(encoding="utf-8").replace(
-        "      - name: Ruff lint\n"
-        "        run: python -m ruff check src tests scripts\n",
+        "        run: python scripts/local_ci.py quick\n",
         "",
     )
     workflow_without_quick_verify = Path(".github/workflows/ci.yml").read_text(encoding="utf-8").replace(
@@ -129,8 +139,51 @@ def test_ci_workflow_requires_policy_job_lint_and_quick_verifier() -> None:
     ruff_errors = checker.check_ci_workflow(workflow_without_ruff)
     verify_errors = checker.check_ci_workflow(workflow_without_quick_verify)
 
-    assert any("ci repo-policy job missing single-row ruff lint" in error for error in ruff_errors)
+    assert any("ci fast-checks missing run: python scripts/local_ci.py quick" in error for error in ruff_errors)
     assert any("ci repo-policy job missing single-row repository verifier" in error for error in verify_errors)
+
+
+def test_fast_checks_block_fan_out_and_cannot_turn_policy_failure_into_a_skip() -> None:
+    checker = _load_checker()
+    source = checker.CI_WORKFLOW.read_text(encoding="utf-8")
+    for job in checker.PREFLIGHT_DEPENDENTS:
+        block = checker.workflow_job_block(source, job)
+        removed = source.replace(block, block.replace("    needs: fast-checks", "    # needs: fast-checks"))
+        assert f"ci {job} must wait for fast-checks" in checker.check_fast_checks(removed)
+    for change in ("    if: false", "    continue-on-error: true", "    needs: test"):
+        altered = source.replace("  fast-checks:\n", f"  fast-checks:\n{change}\n")
+        assert checker.check_fast_checks(altered)
+    for snippet in (
+        "    if: ${{ !cancelled() }}",
+        "          FAST_RESULT: ${{ needs.fast-checks.result }}",
+        '        run: test "$FAST_RESULT" = success',
+    ):
+        assert checker.check_repo_policy_job(source.replace(snippet, ""))
+
+
+def test_pr_only_cancellation_preserves_manual_and_main_evidence() -> None:
+    root = Path(".github/workflows")
+    for workflow in ("chrome-for-testing-acquisition", "ubuntu-catalogue-browser"):
+        text = (root / f"{workflow}.yml").read_text(encoding="utf-8")
+        assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in text
+    native = (root / "native-candidate-validation.yml").read_text(encoding="utf-8")
+    assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}\n" in native
+
+
+def test_ci_caches_only_preflight_downloads_and_locked_server_dependencies() -> None:
+    checker = _load_checker()
+    source = checker.CI_WORKFLOW.read_text(encoding="utf-8")
+    assert source.count("          cache: pip\n") == 2
+    assert "pip cache purge" not in source
+    block = checker.workflow_job_block(source, "secure-server-runtime")
+    assert (
+        "          cache: pip\n"
+        "          cache-dependency-path: |\n"
+        "            ${{ matrix.bootstrap_lock }}\n"
+        "            ${{ matrix.lock }}\n"
+    ) in block
+    for job in ("mobile-web", "android-emulator-web", "ios-simulator-web", "apple-27-validation"):
+        assert f"        run: {checker.MOBILE_INSTALL}" in checker.workflow_job_block(source, job).splitlines()
 
 
 def test_ci_workflow_requires_cross_platform_gui_type_safety() -> None:

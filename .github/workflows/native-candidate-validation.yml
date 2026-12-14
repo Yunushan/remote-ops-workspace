@@ -35,7 +35,7 @@ permissions:
   contents: read
 concurrency:
   group: native-candidate-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
   SOURCE_DATE_EPOCH: "1704067200"

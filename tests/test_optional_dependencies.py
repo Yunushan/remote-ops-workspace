@@ -117,6 +117,20 @@ def test_optional_desktop_smoke_uses_native_windows_and_headless_non_windows_bac
     assert checker.desktop_gui_qt_scale_factor("linux") is None
 
 
+def test_optional_desktop_smoke_reports_the_render_diagnostic(monkeypatch, tmp_path):
+    checker = _load_optional_checker()
+    monkeypatch.setattr(checker, "module_available", lambda module: module == "PyQt6")
+    monkeypatch.setattr(
+        checker.subprocess, "run",
+        lambda command, **kwargs: checker.subprocess.CompletedProcess(
+            command, 1, stdout="",
+            stderr="real GUI render: no readable fonts\nreal GUI render: child exited with 1\n",
+        ),
+    )
+    errors, _ = checker.check_desktop_gui(tmp_path)
+    assert errors == ["desktop/PyQt6 live render smoke failed: real GUI render: no readable fonts"]
+
+
 def test_optional_desktop_smoke_reports_subprocess_timeout(monkeypatch, tmp_path: Path) -> None:
     checker = _load_optional_checker()
 

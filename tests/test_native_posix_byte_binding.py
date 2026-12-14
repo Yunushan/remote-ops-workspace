@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -88,6 +89,10 @@ def setup_fixture(tmp_path, target, helpers):
         resources = tmp_path / binding.MAC_APP_SOURCE / "Contents/Resources"
         resources.mkdir()
         (resources / "policy.txt").write_text("packaged resource", encoding="utf-8")
+        (resources.parent / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": "1.0.27",
+            "CFBundleVersion": "1.0.27",
+        }))
     value = binding.initialize(tmp_path, target, report, image)
     return report, value, image
 
@@ -415,6 +420,7 @@ def shell_fixture(tmp_path, target, helpers):
         else tmp_path / "actual/row"
     )
     if target.startswith("macos-"):
+        shutil.copyfile(SCRIPTS / "macos_bundle_version.py", scripts / "macos_bundle_version.py")
         shutil.copytree(tmp_path / binding.MAC_APP_SOURCE, actual.parents[2], symlinks=True)
     else:
         actual.parent.mkdir(parents=True)
@@ -423,6 +429,7 @@ def shell_fixture(tmp_path, target, helpers):
     smoke = report.parent
     env = {
         **os.environ,
+        "ROOT": str(tmp_path),
         "BINDING_TARGET": target,
         "BINDING_REPORT": str(report),
         "SMOKE_ROOT": str(smoke),
@@ -510,6 +517,20 @@ def test_macos_smoke_bundle_check_stops_before_running_a_modified_app(helpers, t
     assert (result.returncode == 0) is not changed, result.stdout + result.stderr
     assert (tmp_path / "launch-marker").exists() is not changed
     assert json.loads(report.read_text())["app_bundle_observations"][-1]["matched"] is not changed
+
+
+@pytest.mark.skipif(BASH is None, reason="actual Bash native fixture requires POSIX host")
+def test_macos_smoke_rejects_wrong_finder_version_before_launch(helpers, tmp_path):
+    _, _, executable, env, code = shell_fixture(tmp_path, "macos-arm64", helpers)
+    env.update(APP_PATH=str(executable.parents[2]), VERSION="1.0.28")
+    result = bash_run(
+        tmp_path,
+        code + '\ncandidate_check_bundle "$APP_PATH" pkg reinstall\n'
+        '"$APP_PATH/Contents/MacOS/Remote Ops Workspace" --version',
+        env,
+    )
+    assert result.returncode != 0 and "CFBundleShortVersionString" in result.stderr
+    assert not (tmp_path / "launch-marker").exists()
 
 
 @pytest.mark.skipif(BASH is None, reason="actual Bash native fixture requires POSIX host")

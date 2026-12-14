@@ -22,6 +22,7 @@ from .models import Profile
 from .windows_rdp import WindowsRdpClient
 
 if TYPE_CHECKING:
+    from PyQt6.QtCore import pyqtBoundSignal
     from PyQt6.QtGui import QResizeEvent
 
 
@@ -43,7 +44,12 @@ class _DesktopSurface(QWidget):
 class RdpPane(QWidget):
     """Keep credentials, server authentication and the desktop inside Windows' control."""
 
-    state_changed = pyqtSignal()
+    if TYPE_CHECKING:
+        # PyQt 6.11 and 6.12 disagree on the constructor's arguments keyword.
+        # Both expose the same bound signal on a pane.
+        state_changed: pyqtBoundSignal
+    else:
+        state_changed = pyqtSignal()
 
     def __init__(self, profile: Profile) -> None:
         super().__init__()

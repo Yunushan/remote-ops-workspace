@@ -87,11 +87,15 @@ try {
         arguments = ["-ArtifactPath", str(artifact)]
         if rehearse:
             env["ROW_TEST_SIGNTOOL_REHEARSE"] = "1"
+            env.update(TEMP=str(tmp_path), TMP=str(tmp_path))
             arguments = ["-Rehearse"]
+        # Rehearsal also starts the .NET compiler through Add-Type. Allow
+        # for cold compiler startup on a busy Windows runner.
+        timeout = 90 if rehearse else 30
         result = subprocess.run(
             [shell or powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
              "-File", str(driver), "-Signer", str(xp_driver if xp else signer), *arguments],
-            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30, check=False,
+            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=timeout, check=False,
         )
         commands = [json.loads(line) for line in calls.read_text(encoding="utf-8-sig").splitlines()] if calls.exists() else []
         return result, commands, str(artifact)
@@ -180,6 +184,7 @@ def test_signing_rehearsal_checks_a_disposable_assembly(
     assert [command[0] for command in commands] == steps, result.stderr
     rehearsal = Path(commands[0][-1])
     assert rehearsal.name == "rehearsal.dll"
+    assert rehearsal.parent.parent.samefile(tmp_path)
     assert rehearsal.parent.name.startswith("row-signing-rehearsal-")
     assert not rehearsal.parent.exists()
     assert Path(original).read_bytes() == b""

@@ -273,8 +273,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_rdp.py",
-      "sha256": "b9341d724e32e02bb115f6bec21f840fe5ff0d0fb37dab591df97e3e4cbe8ec5",
-      "size": 6846
+      "sha256": "1fb43631e993c1952a7006524c0a6fedfa8e007175c5ac584c9d912e4cd8f7de",
+      "size": 7099
     },
     {
       "path": "src/remote_ops_workspace/gui_reference_tabs.py",

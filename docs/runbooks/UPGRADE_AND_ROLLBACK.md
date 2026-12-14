@@ -21,10 +21,14 @@ release** opens the project's GitHub page in your browser. Review the
 release notes, verify the installer for your platform and follow the
 preconditions below. No installer runs automatically.
 
-Unsigned previews are for evaluation. On a machine with an enforced
-enterprise policy the dialog directs you to your organization’s update
-channel and makes no public request. Continue to use the signed manifest
-and managed package workflows below for production upgrades.
+Unsigned previews are for evaluation. If your organization installed a
+machine policy, the dialog directs you to its update channel and blocks
+both the public check and the browser link. This includes Windows Common
+AppData policies even when file permissions cannot be independently
+verified. A portable workspace policy alone leaves manual checks available.
+If a policy cannot be read, resolve the policy error before retrying.
+Use the signed manifest and managed package workflows below for production
+upgrades.
 
 ## Preconditions
 

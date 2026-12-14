@@ -130,6 +130,7 @@ if [[ ! -d "$APP_PATH" ]]; then
 fi
 
 APP_INFO="$APP_PATH/Contents/Info.plist"
+"$PYTHON_BIN" -I "$ROOT/scripts/macos_bundle_version.py" "$APP_INFO" "$VERSION" --write
 if ! /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MACOS_MINIMUM_VERSION" "$APP_INFO" 2>/dev/null; then
   /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $MACOS_MINIMUM_VERSION" "$APP_INFO"
 fi

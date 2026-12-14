@@ -72,11 +72,10 @@ def test_mobapt_runtime_status_detects_row_owned_cache(tmp_path: Path) -> None:
 def test_mobapt_discovers_installed_linux_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system: str, frozen: bool, found: bool,
 ) -> None:
-    source, _ = _write_mobapt_runtime_tree(tmp_path / "bundle")
     prefix = tmp_path / "usr"
-    installed = prefix / "lib" / "remote-ops-workspace" / "mobapt"
-    installed.parent.mkdir(parents=True)
-    source.rename(installed)
+    # Create the installed layout in place. Windows may still hold a handle
+    # to a newly written cache file and block renaming its parent directory.
+    installed, _ = _write_mobapt_runtime_tree(prefix / "lib" / "remote-ops-workspace", name="mobapt")
     monkeypatch.delenv(mobapt.MOBAPT_RUNTIME_DIR_ENV, raising=False)
     monkeypatch.setattr(mobapt.sys, "executable", str(prefix / "bin" / "row"))
     monkeypatch.setattr(mobapt.sys, "platform", system)
@@ -901,8 +900,10 @@ class _FakeCompletedProcess:
         self.stderr = stderr
 
 
-def _write_mobapt_runtime_tree(tmp_path: Path) -> tuple[Path, Path]:
-    root = tmp_path / "mobapt-runtime"
+def _write_mobapt_runtime_tree(
+    tmp_path: Path, *, name: str = "mobapt-runtime",
+) -> tuple[Path, Path]:
+    root = tmp_path / name
     bin_dir = root / "bin"
     package_dir = root / "packages"
     evidence_dir = root / "evidence"

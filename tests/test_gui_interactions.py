@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +17,47 @@ def _load_checker():
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_split_sftp_attachment_survives_a_late_listing_result() -> None:
+    checker = _load_checker()
+    panel = object()
+    state = SimpleNamespace(target="example.invalid", remote_path="/work", ssh_connection_key="session")
+    dock = SimpleNamespace(session_panel=panel, state=SimpleNamespace(**vars(state)))
+    bar = SimpleNamespace(text="", currentMessage=lambda: bar.text)
+    expected = "SFTP attached to example.invalid at /work"
+    result = "SFTP refresh failed: Connection closed"
+    window = SimpleNamespace(
+        tabs=SimpleNamespace(currentWidget=lambda: panel),
+        moba_left_stack=SimpleNamespace(currentWidget=lambda: dock),
+        moba_connected_dock=dock,
+        statusBar=lambda: bar,
+        open_moba_sftp_same_parameters=partial(setattr, bar, "text", expected),
+    )
+
+    def check(on_events):
+        return checker.check_split_sftp_attachment(window, on_events, panel, state, state.target)
+
+    passed, detail = check(partial(setattr, bar, "text", result))
+    assert passed
+    assert detail["attachment_message"] == expected
+    assert detail["status_after_events"] == result
+    assert bar.text == result
+    # The correct message alone must never certify an attachment to a different dock or folder.
+    for obj, attr, wrong in (
+        (window.tabs, "currentWidget", lambda: object()),
+        (window.moba_left_stack, "currentWidget", lambda: object()),
+        (dock, "session_panel", object()),
+        (dock.state, "target", "other.invalid"),
+        (dock.state, "remote_path", "/wrong"),
+        (dock.state, "ssh_connection_key", "another-session"),
+        (window, "moba_connected_dock", None),
+    ):
+        original = getattr(obj, attr)
+        assert not check(partial(setattr, obj, attr, wrong))[0]
+        setattr(obj, attr, original)
+    window.open_moba_sftp_same_parameters = partial(setattr, bar, "text", "no attachment")
+    assert not check(partial(setattr, bar, "text", expected))[0]
 
 
 def test_gui_interaction_gate_inventories_every_visible_toolbar_command() -> None:

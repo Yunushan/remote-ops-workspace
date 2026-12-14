@@ -46,7 +46,7 @@ if ((& git -C $VcpkgRoot rev-parse HEAD).Trim() -ne $VcpkgCommit) {
 & (Join-Path $VcpkgRoot "bootstrap-vcpkg.bat") -disableMetrics
 if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed" }
 $Vcpkg = Join-Path $VcpkgRoot "vcpkg.exe"
-& $Vcpkg install "openssl:$Triplet" --clean-after-build
+python -I -u (Join-Path $PSScriptRoot "ci_install_windows_openssl.py") $Vcpkg $Triplet
 if ($LASTEXITCODE -ne 0) { throw "ARM64 OpenSSL installation failed" }
 
 $OpenSslRoot = Join-Path $VcpkgRoot "installed\$Triplet"

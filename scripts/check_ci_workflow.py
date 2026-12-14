@@ -43,6 +43,7 @@ def check_ci_workflow(workflow: str | None = None) -> list[str]:
     errors.extend(check_repo_policy_job(text))
     errors.extend(check_coverage_job(text))
     errors.extend(check_test_job(text))
+    errors.extend(check_parallel_test_jobs(text))
     errors.extend(check_python315_optional_dependencies_job(text))
     errors.extend(check_pyqt6_minimum_lock())
     errors.extend(check_pyqt6_minimum_runtime_job(text))
@@ -227,6 +228,31 @@ def check_coverage_job(workflow: str) -> list[str]:
         errors.append("ci coverage job pure branch coverage threshold must be 100.0")
     if "continue-on-error: true" in block:
         errors.append("ci coverage job must remain release-blocking")
+    return errors
+
+
+def check_parallel_test_jobs(workflow: str) -> list[str]:
+    errors: list[str] = []
+    install = (
+        "      - name: Install hash-pinned pytest workers\n"
+        "        run: >-\n"
+        "          python -m pip install --require-hashes --only-binary=:all: --no-deps\n"
+        "          -r tests/fixtures/ci-pytest-workers.txt\n"
+    )
+    suite = (
+        "        run: python -m pytest -q -o faulthandler_timeout=120 "
+        "-n 3 --dist=loadfile --max-worker-restart=0 --durations=10"
+    )
+    for job, step in (
+        ("test", "      - name: Pytest\n"),
+        ("python315-optional-dependencies", (
+            "      - name: Run the complete test suite with Python 3.15 optional dependencies\n"
+            "        timeout-minutes: 15\n"
+        )),
+    ):
+        block = workflow_job_block(workflow, job)
+        if (install + step + suite + "\n") not in (block.rstrip() + "\n"):
+            errors.append(f"ci {job} must run the complete suite with pinned, fail-closed workers")
     return errors
 
 
@@ -620,7 +646,7 @@ def check_python315_readiness_job(workflow: str) -> list[str]:
         "name": r'^    name: Python 3\.15 readiness\s*$',
         "needs": (
             r'^    needs:\s*\[\s*test\s*,\s*python315-optional-dependencies\s*,'
-            r'\s*apple-27-readiness\s*,\s*pyqt6-minimum-runtime\s*\]\s*$'
+            r'\s*apple-27-readiness\s*,\s*pyqt6-minimum-runtime\s*,\s*coverage\s*\]\s*$'
         ),
         "always": r'^    if:\s*\$\{\{\s*always\(\)\s*\}\}\s*$',
         "runner": r'^    runs-on:\s*ubuntu-latest\s*$',
@@ -635,6 +661,12 @@ def check_python315_readiness_job(workflow: str) -> list[str]:
         "Apple 27 result": (
             r'^      APPLE_27_RESULT:\s*\$\{\{\s*'
             r'needs\.apple-27-readiness\.result\s*\}\}\s*$'
+        ),
+        "coverage result": (
+            r"^      COVERAGE_RESULT:\s*\$\{\{\s*needs\.coverage\.result\s*\}\}\s*$"
+        ),
+        "coverage success assertion": (
+            r'^          test "\$COVERAGE_RESULT" = "success"\s*$'
         ),
         "minimum runtime result": (
             r'^      PYQT6_MINIMUM_RESULT:\s*\$\{\{\s*'

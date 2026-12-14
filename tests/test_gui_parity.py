@@ -54,6 +54,12 @@ def test_gui_parity_dimensions_reuse_source_reads_for_one_check(monkeypatch, tmp
     }
     reads = []
     read_text = Path.read_text
+    checks = []
+    check = checker.requirement_satisfied
+
+    def count_check(requirement, **kwargs):
+        checks.append(requirement["id"])
+        return check(requirement, **kwargs)
 
     def count_read(path, *args, **kwargs):
         reads.append(path)
@@ -61,12 +67,16 @@ def test_gui_parity_dimensions_reuse_source_reads_for_one_check(monkeypatch, tmp
 
     monkeypatch.setattr(checker, "ROOT", tmp_path)
     monkeypatch.setattr(Path, "read_text", count_read)
+    monkeypatch.setattr(checker, "requirement_satisfied", count_check)
 
     assert checker.dimension_counts(preset_data, ["first", "second"]) == (2, 2)
     assert reads == [implementation, evidence]
+    assert checks == ["shared"]
 
     evidence.write_text("changed", encoding="utf-8")
     assert checker.dimension_counts(preset_data, ["first", "second"]) == (2, 0)
+    assert checks == ["shared", "shared"]
+    assert reads == [implementation, evidence, implementation, evidence]
 
 
 def test_gui_parity_tracks_all_product_style_presets() -> None:

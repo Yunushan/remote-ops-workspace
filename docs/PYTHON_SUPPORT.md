@@ -32,8 +32,9 @@ These jobs are not advisory and may not use `continue-on-error`.
 
 The stable aggregate check context is `Python 3.15 readiness`. It evaluates with
 `always()` and requires the normal compatibility matrix, the six-host
-optional-dependency matrix, Apple 27 readiness and the PyQt6 minimum-runtime
-matrix. Repository governance requires that exact context. Merge blocking
+optional-dependency matrix, Apple 27 readiness, the PyQt6 minimum-runtime
+matrix and the dedicated 100% line and branch coverage job.
+Repository governance requires that exact context. Merge blocking
 becomes effective only after the
 live `main` branch rule includes it and the separate `Native Windows readiness`
 context, and after

@@ -381,8 +381,27 @@ or missing evidence file fails rather than skips that job.
 
 Before Python 3.15 GA these commands prove release-candidate compatibility only.
 Final-GA certification must also pass the runtime writer with `--require-final`.
-The stable `Python 3.15 readiness` job aggregates the normal and six-host CI
-matrices. The stable `Native Windows readiness` job aggregates the native
+The stable `Python 3.15 readiness` job requires the normal and six-host CI
+matrices, Apple 27 readiness, the minimum PyQt6 runtime matrix and the
+dedicated Windows coverage job. Each compatibility and optional-dependency
+runner executes the full suite with three pytest workers. Tests in one file
+stay together and a worker crash fails the job. The coverage job runs the
+full suite serially with both thresholds at 100%. Native GUI, SSH, installer
+and release checks retain their own execution and evidence requirements.
+
+To reproduce the parallel run in an environment with the project's test
+dependencies installed, run the following commands.
+
+```sh
+python -m pip install --require-hashes --only-binary=:all: --no-deps -r tests/fixtures/ci-pytest-workers.txt
+python -m pytest -q -o faulthandler_timeout=120 -n 3 --dist=loadfile --max-worker-restart=0 --durations=10
+```
+
+On Windows ARM64, a vcpkg download that fails with the curl TLS connection
+error (35) gets one retry with the same pinned toolchain. Certificate and
+checksum verification stay enabled. A second failure stops the job.
+
+The stable `Native Windows readiness` job aggregates the native
 Windows ConPTY/OpenSSH and GUI evidence job. Live branch protection must require
 both exact contexts. Release preflight separately runs
 `python scripts/check_python315_ci_evidence.py --repository <owner/repo> --branch main --sha <release-source-sha>`

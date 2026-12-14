@@ -543,11 +543,7 @@ def check_dimension_coverage(criteria: dict[str, Any]) -> list[str]:
         if not isinstance(preset_data, dict):
             continue
         requirements = preset_data.get("requirements", [])
-        requirement_map = {
-            str(requirement.get("id", "")): requirement
-            for requirement in requirements
-            if isinstance(requirement, dict)
-        }
+        _, results = _evaluate_requirements(requirements, source_cache)
         dimension_coverage = preset_data.get("dimension_coverage", {})
         if not isinstance(dimension_coverage, dict):
             continue
@@ -567,12 +563,11 @@ def check_dimension_coverage(criteria: dict[str, Any]) -> list[str]:
                 if not isinstance(requirement_id, str) or not requirement_id:
                     errors.append(f"{preset_id}.{dimension} has invalid requirement id")
                     continue
-                requirement = requirement_map.get(requirement_id)
-                if requirement is None:
+                if requirement_id not in results:
                     errors.append(
                         f"{preset_id}.{dimension} references unknown requirement id: {requirement_id}"
                     )
-                elif not requirement_satisfied(requirement, source_cache=source_cache):
+                elif not results[requirement_id]:
                     errors.append(
                         f"{preset_id}.{dimension} references unsatisfied requirement id: {requirement_id}"
                     )
@@ -816,12 +811,8 @@ def gui_parity_report(
             preset_data = presets[preset_id]
             requirements = preset_data.get("requirements", []) if isinstance(preset_data, dict) else []
             count = len(requirements) if isinstance(requirements, list) else 0
-            met = (
-                sum(requirement_satisfied(requirement, source_cache=source_cache) for requirement in requirements)
-                if isinstance(requirements, list)
-                else 0
-            )
-            dimension_count, dimensions_met = dimension_counts(preset_data, dimensions, source_cache=source_cache)
+            met, results = _evaluate_requirements(requirements, source_cache)
+            dimension_count, dimensions_met = dimension_counts(preset_data, dimensions, results=results)
             reference_view_count, reference_dimension_count, reference_dimensions_met = reference_view_counts(
                 preset_data,
                 dimensions,
@@ -1015,22 +1006,32 @@ def parity_row(
     }
 
 
+def _evaluate_requirements(
+    requirements: Any, source_cache: dict[Path, str | None]
+) -> tuple[int, dict[str, bool]]:
+    # Many dimensions refer to the same requirement. Keep results local to
+    # this preset and this set of evidence files, including negative results.
+    by_id: dict[str, bool] = {}
+    met = 0
+    if isinstance(requirements, list):
+        for requirement in requirements:
+            if isinstance(requirement, dict):
+                satisfied = requirement_satisfied(requirement, source_cache=source_cache)
+                met += satisfied
+                by_id[str(requirement.get("id", ""))] = satisfied
+    return met, by_id
+
+
 def dimension_counts(
     preset_data: Any,
     dimensions: list[str],
     *,
-    source_cache: dict[Path, str | None] | None = None,
+    results: dict[str, bool] | None = None,
 ) -> tuple[int, int]:
     if not isinstance(preset_data, dict):
         return len(dimensions), 0
-    if source_cache is None:
-        source_cache = {}
-    requirements = preset_data.get("requirements", [])
-    requirement_map = {
-        str(requirement.get("id", "")): requirement
-        for requirement in requirements
-        if isinstance(requirement, dict)
-    }
+    if results is None:
+        _, results = _evaluate_requirements(preset_data.get("requirements"), {})
     dimension_coverage = preset_data.get("dimension_coverage", {})
     if not isinstance(dimension_coverage, dict):
         return len(dimensions), 0
@@ -1044,8 +1045,7 @@ def dimension_counts(
             if not isinstance(requirement_id, str) or not requirement_id:
                 dimension_met = False
                 break
-            requirement = requirement_map.get(requirement_id)
-            if requirement is None or not requirement_satisfied(requirement, source_cache=source_cache):
+            if not results.get(requirement_id, False):
                 dimension_met = False
                 break
         if dimension_met:

@@ -38,12 +38,15 @@ wait
 """,
         encoding="ascii",
     )
-    with (tmp_path / "startup-errors").open("w+", encoding="ascii") as errors, subprocess.Popen(
-        ["sh", "-ec", command], cwd=tmp_path, stdout=subprocess.PIPE, stderr=errors, text=True,
+    # The background log writer inherits the startup shell's stderr. Capture
+    # that pipe so communicate() waits for the writer to drain the FIFO and
+    # close its descriptors, even when the daemon exits first.
+    with subprocess.Popen(
+        ["sh", "-ec", command], cwd=tmp_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) as process:
-        stdout, _ = process.communicate(timeout=10)
-        errors.seek(0)
-        assert process.returncode == 0, errors.read()
+        stdout, errors = process.communicate(timeout=10)
+        assert process.returncode == 0, errors
+        assert not errors
         assert int(stdout) == process.pid
 
     records = (tmp_path / "sshd.log").read_text(encoding="ascii").splitlines()

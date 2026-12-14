@@ -126,7 +126,14 @@ def regression_tests(paths: set[str]) -> list[str]:
 
 def build_steps(profile: str, base: str) -> list[verify.VerifyStep]:
     python = sys.executable
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    native_env = os.environ.copy()
+    if sys.platform == "win32" and (system_root := os.environ.get("SystemRoot")):
+        # Git for Windows prepends Unix utilities, including a different
+        # find.exe. Batch checks must use the Windows system commands.
+        native_env["PATH"] = os.pathsep.join(
+            (str(Path(system_root) / "System32"), native_env.get("PATH") or os.defpath)
+        )
+    env = {**native_env, "QT_QPA_PLATFORM": "offscreen"}
     steps = []
     if profile != "full":
         steps.extend(
@@ -150,7 +157,7 @@ def build_steps(profile: str, base: str) -> list[verify.VerifyStep]:
         return steps
     # The Windows offscreen plugin can have zero fonts. Leave the native
     # render probe on its platform default; only pytest needs offscreen here.
-    render_env = os.environ.copy() if sys.platform == "win32" else env
+    render_env = native_env if sys.platform == "win32" else env
     steps.append(
         verify.VerifyStep(
             "Desktop and security dependencies",

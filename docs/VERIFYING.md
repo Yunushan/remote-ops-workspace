@@ -78,6 +78,8 @@ verify both dependency locks with hashes. Releases, signing and publication
 stay in their existing workflows. No workstation runner or local release token
 is needed.
 
+On Windows, tests and full verification prefer System32 so Git Bash's Unix
+`find` cannot override the command used by the Windows batch tests.
 The full profile uses the system Qt backend on Windows for font and
 rendering checks. Run it in an interactive desktop session with
 `QT_QPA_PLATFORM` unset. The focused regression tests use offscreen Qt.

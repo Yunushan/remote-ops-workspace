@@ -173,3 +173,15 @@ def test_native_windows_render_uses_its_own_platform_default(monkeypatch):
     for step in [*full, regression[-2]]:
         assert "QT_QPA_PLATFORM" not in step.env
     assert regression[-1].env["QT_QPA_PLATFORM"] == "offscreen"
+
+
+def test_git_shell_does_not_shadow_windows_batch_utilities(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(local_ci, "changed_paths", lambda _: {"Makefile"})
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    git_path = str(tmp_path / "Git" / "usr" / "bin")
+    monkeypatch.setenv("PATH", git_path)
+    for profile in ("quick", "regression", "full"):
+        step = local_ci.build_steps(profile, "unused")[-1]
+        assert step.env["PATH"].split(os.pathsep) == [str(tmp_path / "System32"), git_path]
+    assert os.environ["PATH"] == git_path

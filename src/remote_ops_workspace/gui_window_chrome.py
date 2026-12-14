@@ -17,7 +17,7 @@ from .gui_designs import (
 )
 
 if TYPE_CHECKING:
-    from PyQt6.QtGui import QIcon
+    from PyQt6.QtGui import QAction, QIcon
     from PyQt6.QtWidgets import QMenuBar, QStatusBar, QTabWidget, QToolBar
 
     from .gui_designs import GuiDesignPreset
@@ -27,6 +27,7 @@ class WindowChrome:
     """Build and update the main window's status bar and top chrome."""
 
     if TYPE_CHECKING:
+        check_updates_action: QAction
         _saved_profile_names: set[str]
         main_menu_bar: QMenuBar
         main_toolbar: QToolBar
@@ -72,6 +73,12 @@ class WindowChrome:
         self.status_marker_label.setObjectName("productStatusMarker")
         self.status_marker_label.setMinimumWidth(18)
         self.statusBar().addPermanentWidget(self.status_marker_label)
+        self.updates_button = QToolButton()
+        self.updates_button.setObjectName("nativeUpdatesButton")
+        self.updates_button.setDefaultAction(self.check_updates_action)
+        self.updates_button.setAutoRaise(True)
+        self.updates_button.setMaximumHeight(20)
+        self.statusBar().addPermanentWidget(self.updates_button)
         return labels
 
     def create_moba_bottom_edge_controls(self) -> QFrame:
@@ -104,6 +111,7 @@ class WindowChrome:
         return controls
 
     def configure_status_bar_for_design(self, preset: GuiDesignPreset) -> None:
+        self.updates_button.setVisible(preset.id == "native")
         selection_route = gui_design_preset_selection_route(preset.id)
         if preset.id == "mobaxterm":
             chrome = gui_design_moba_status_bar_chrome()

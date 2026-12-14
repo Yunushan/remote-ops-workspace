@@ -17,7 +17,7 @@ PROTOCOL_PRESETS: dict[str, dict[str, str]] = {
         "port": "22",
         "options": "strict_host_key_checking=ask\nconnect_timeout=10",
     },
-    "rdp": {"port": "3389", "options": "security=tls\ncert=tofu"},
+    "rdp": {"port": "3389", "options": "security=nla\ncert=tofu"},
     "vnc": {"port": "5900", "options": "shared=true"},
     "spice": {"port": "5900", "options": "audio=true"},
     "x2go": {"port": "22", "options": "session_type=XFCE"},

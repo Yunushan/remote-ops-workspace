@@ -30,9 +30,12 @@ def run(output: Path) -> int:
         raise ValueError("GUI smoke refuses to modify a nonempty ROW_HOME")
 
     from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, Qt, QTimer, qVersion
-    from PyQt6.QtWidgets import QTreeWidgetItemIterator
+    from PyQt6.QtNetwork import QSslSocket
+    from PyQt6.QtWidgets import QTreeWidgetItemIterator, QWidget
 
     from .gui import create_main_window
+    from .gui_updates import UpdateDialog
+    from .windows_rdp import WindowsRdpClient
 
     profile = Profile(name="Production GUI smoke profile", protocol="ssh", host="127.0.0.1")
     store = ProfileStore()
@@ -51,6 +54,27 @@ def run(output: Path) -> int:
 
     def verify() -> None:
         try:
+            # Verify the frozen Qt network plugin and UI without making a
+            # request. Discovery must remain an explicit user action.
+            updates = UpdateDialog(window)
+            updates.deleteLater()
+            if not QSslSocket.supportsSsl():
+                raise RuntimeError("packaged update checker has no TLS backend")
+            result["update_tls_backend"] = QSslSocket.activeBackend()
+            if app.platformName() == "windows":
+                # The system control is optional. Distinguish unavailable
+                # hosts from a usable, disconnected control. Never Connect.
+                parent = QWidget(window)
+                try:
+                    client = WindowsRdpClient(int(parent.winId() or 0), 640, 480)
+                    try:
+                        result["rdp_control_available"] = client.state() == 0
+                    finally:
+                        client.close()
+                except OSError:
+                    result["rdp_control_available"] = False
+                finally:
+                    parent.deleteLater()
             persisted = window.store.load(resolve=False)
             if [item.to_dict() for item in persisted] != [profile.to_dict()]:
                 raise RuntimeError("packaged GUI did not load the persisted smoke profile")

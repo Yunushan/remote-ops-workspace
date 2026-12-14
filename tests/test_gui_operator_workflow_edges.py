@@ -578,7 +578,7 @@ def test_design_transition_depth_and_empty_workspace_are_safe(gui_window) -> Non
     assert window.property("designTransitionActive") is False
 
 
-def test_windows_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch):
+def test_explicit_external_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch):
     from remote_ops_workspace import gui_profile_actions, launcher
 
     _app, window = gui_window
@@ -586,7 +586,7 @@ def test_windows_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch
     monkeypatch.setattr(launcher, "_is_windows", lambda: True)
     calls = []
     monkeypatch.setattr(gui_profile_actions, "start_launch_plan", calls.append)
-    profile = Profile(name="Desk", protocol="rdp", host="desk.example.invalid", port=3390)
+    profile = Profile(name="Desk", protocol="rdp", host="desk.example.invalid", port=3390, options={"rdp_client": "external"})
     window.store.add(profile)
     window.refresh_profiles()
     window.select_profile(profile.name)
@@ -601,7 +601,10 @@ def test_windows_rdp_launches_mstsc_outside_the_terminal(gui_window, monkeypatch
     panes = []
     monkeypatch.setattr(window, "open_terminal_tab", lambda plan, **_kwargs: panes.append(plan))
     window.connect_selected(False)
-    assert len(calls) == 1
+    assert len(calls) == 2 and not panes
+    window.setProperty("guiPreviewSamples", True)
+    window.connect_selected(False)
+    assert len(calls) == 2
     assert [plan.command for plan in panes] == [["mstsc", "/v:desk.example.invalid:3390"]]
 
 

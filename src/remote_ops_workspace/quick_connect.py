@@ -161,7 +161,7 @@ def quick_connect_parsed_endpoint_candidate(
     port: int | None,
     username: str | None,
 ) -> QuickConnectCandidate | None:
-    if not host:
+    if not host or port == 0:
         return None
     profile = Profile(
         name=quick_connect_profile_name(protocol, host),

@@ -48,6 +48,20 @@ The v1.0.35 preview includes all five redesigned layouts.
 [View all five layouts and their session editors](docs/desktop-presets/README.md),
 including SecureCRT-style, Remmina-style and Termius-style.
 
+### Remote Desktop and updates
+
+On Windows, open a saved RDP profile or enter `rdp host.example.com:3389`
+in Quick Connect. The desktop opens in a workspace tab in all six views.
+Windows handles sign-in. Use **Disconnect** to end the session or **Open
+externally** on a disconnected tab to launch the separate client.
+[RDP settings and troubleshooting](docs/PROTOCOLS.md#windows-remote-desktop-tabs)
+
+Choose **Help → Check for Updates…** in MobaXterm, SecureCRT or mRemoteNG
+view. In Remmina and Termius, open **☰ Workspace actions**. Native view
+has the same command in the bottom status bar. The check lists published
+versions and lets you review the official release before installing.
+[Upgrade and rollback instructions](docs/runbooks/UPGRADE_AND_ROLLBACK.md#check-for-desktop-updates)
+
 <details>
 <summary>Workflow diagrams and instructions for reproducing the previews</summary>
 

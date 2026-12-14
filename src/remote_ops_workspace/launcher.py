@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -20,12 +21,30 @@ from .smartcard_keys import PINNED_SMARTCARD_KEY, materialize_pinned_smartcard_k
 from .x11 import managed_x11_environment, managed_xauth_location
 
 
+@dataclass(frozen=True, slots=True)
+class WindowsRdpSettings:
+    """The validated endpoint and display settings for an in-workspace connection."""
+
+    host: str
+    port: int
+    username: str = ""
+    domain: str = ""
+    width: int | None = None
+    height: int | None = None
+    admin: bool = False
+    prompt: bool = False
+    clipboard: bool = False
+    strict_certificate: bool = False
+    external_options: tuple[str, ...] = ()
+
+
 @dataclass(slots=True)
 class LaunchPlan:
     protocol: str
     command: list[str]
     notes: list[str]
     environment: dict[str, str] = field(default_factory=dict)
+    windows_rdp: WindowsRdpSettings | None = None
 
     def printable(self) -> str:
         return shlex.join(self.command)
@@ -70,6 +89,7 @@ WINDOWS_XP_LEGACY_TARGETS = frozenset(
 )
 LEGACY_TARGET_OPTIONS = ("legacy_target",)
 LEGACY_CRYPTO_OPT_IN_OPTIONS = ("allow_legacy_crypto", "allow_insecure_legacy_crypto")
+FREERDP_CLIENTS = ("xfreerdp", "xfreerdp3", "wlfreerdp", "wlfreerdp3")
 LEGACY_RDP_SECURITY_OPT_IN_OPTIONS = ("allow_legacy_rdp_security", "allow_insecure_rdp_security")
 CAPI_SMARTCARD_PROVIDER_ALIASES = frozenset(
     {
@@ -196,10 +216,28 @@ def launch(profile: Profile, dry_run: bool = False) -> LaunchPlan:
 
 def start_launch_plan(plan: LaunchPlan) -> None:
     safe.argv_list(plan.command, "launch command")
+    command = plan.command
+    if plan.protocol == "rdp" and command[0] == "mstsc":
+        command = [str(_windows_remote_desktop()), *command[1:]]
     if plan.environment:
-        subprocess.Popen(plan.command, env={**os.environ, **plan.environment})  # noqa: S603
+        subprocess.Popen(command, env={**os.environ, **plan.environment})  # noqa: S603
     else:
-        subprocess.Popen(plan.command)  # noqa: S603 - command is built as an argv list, not shell=True
+        subprocess.Popen(command)  # noqa: S603 - command is built as an argv list, not shell=True
+
+
+def _windows_remote_desktop() -> Path:
+    # A 32-bit build can reach the native client through the Sysnative alias.
+    # Do not let an executable in the working directory shadow the Windows client.
+    root = Path(os.environ.get("SystemRoot", ""))
+    if root.is_absolute():
+        for folder in ("Sysnative", "System32"):
+            client = root / folder / "mstsc.exe"
+            if client.is_file():
+                return client
+    raise LauncherError(
+        "Windows Remote Desktop Connection (mstsc.exe) was not found. "
+        "Install or restore Remote Desktop Connection and try again."
+    )
 
 
 def protocol_clients(*, include_plugins: bool = True) -> dict[str, list[str]]:
@@ -213,7 +251,7 @@ def protocol_clients(*, include_plugins: bool = True) -> dict[str, list[str]]:
         "kubernetes": ["kubectl"],
         "k8s": ["kubectl"],
         "winrm": ["pwsh", "powershell", "powershell.exe"],
-        "rdp": ["mstsc", "xfreerdp", "wlfreerdp"],
+        "rdp": ["mstsc"] if _is_windows() else list(FREERDP_CLIENTS),
         "vnc": ["vncviewer", "tigervnc", "realvnc-vnc-viewer"],
         "spice": ["remote-viewer", "virt-viewer"],
         "x2go": ["x2goclient"],
@@ -642,6 +680,8 @@ def _require_cleartext_protocol_opt_in(profile: Profile) -> None:
 def _build_rdp(profile: Profile) -> LaunchPlan:
     host = _host(profile)
     port = _port(profile, "rdp")
+    if any(char in host for char in "/\\@?#"):
+        raise LauncherError("Enter only the RDP hostname or IP address in the host field.")
     if ":" in host or host.startswith("[") or host.endswith("]"):
         address = host[1:-1] if host.startswith("[") and host.endswith("]") else host
         try:
@@ -657,10 +697,16 @@ def _build_rdp(profile: Profile) -> LaunchPlan:
         notes.append("RDP native security is a legacy compatibility mode; use only for isolated XP remote targets.")
     if _is_windows():
         cmd = ["mstsc", destination]
+        # MSTSC has no /u switch. Ask Windows to collect the account instead
+        # of silently reusing a different saved sign-in for a named profile.
+        named_account = bool(profile.username or _option(profile.options, "domain"))
+        guarded = _option_bool(profile.options, "remote_guard") or _option_bool(profile.options, "restricted_admin")
+        dimensions: list[str] = []
         if _option_bool(profile.options, "fullscreen"):
             cmd.append("/f")
         else:
-            cmd.extend(_rdp_dimension_args(profile.options))
+            dimensions = _rdp_dimension_args(profile.options)
+            cmd.extend(dimensions)
         for option_name, mstsc_flag in (
             ("admin", "/admin"),
             ("multimon", "/multimon"),
@@ -670,16 +716,37 @@ def _build_rdp(profile: Profile) -> LaunchPlan:
             ("restricted_admin", "/restrictedAdmin"),
             ("span", "/span"),
         ):
-            if _option_bool(profile.options, option_name):
+            prompt = option_name == "prompt" and named_account and not guarded
+            if _option_bool(profile.options, option_name, default=prompt):
                 cmd.append(mstsc_flag)
-        return LaunchPlan("rdp", cmd, [*notes, "Uses Windows MSTSC."])
-    executable = _first_available(["xfreerdp", "wlfreerdp"]) or "xfreerdp"
+        notes.append("Windows Remote Desktop handles sign-in and saved credentials.")
+        if _option_enum(profile.options, "rdp_client", allowed={"tab", "external"}) == "external":
+            return LaunchPlan("rdp", cmd, notes)
+        # Do not silently drop an option that requires the standalone client.
+        external = [arg for arg in cmd if arg in {"/f", "/multimon", "/span", "/public", "/remoteGuard", "/restrictedAdmin"}]
+        if security == "rdp":
+            external.append("legacy RDP security")
+        username = profile.username or ""
+        domain = _option(profile.options, "domain") or ""
+        if "\\" in username and not domain:
+            domain, username = username.split("\\", 1)
+        settings = WindowsRdpSettings(
+            host=host.strip("[]"), port=port, username=username, domain=domain,
+            width=int(dimensions[0][3:]) if dimensions else None,
+            height=int(dimensions[1][3:]) if dimensions else None,
+            admin="/admin" in cmd, prompt="/prompt" in cmd,
+            clipboard=_option_bool(profile.options, "clipboard"),
+            strict_certificate=(_option(profile.options, "cert", "certificate") or "").lower() == "deny",
+            external_options=tuple(external),
+        )
+        return LaunchPlan("rdp", cmd, notes, windows_rdp=settings)
+    executable = _first_available(list(FREERDP_CLIENTS)) or "xfreerdp"
     cmd = [executable, destination]
     if profile.username:
         cmd.append(f"/u:{safe.clean_text(profile.username, 'username')}")
-    domain = _option(profile.options, "domain")
-    if domain:
-        cmd.append(f"/d:{_option_token(domain, 'rdp domain')}")
+    free_domain = _option(profile.options, "domain")
+    if free_domain:
+        cmd.append(f"/d:{_option_token(free_domain, 'rdp domain')}")
     if _option_bool(profile.options, "fullscreen"):
         cmd.append("/f")
     else:
@@ -689,18 +756,25 @@ def _build_rdp(profile: Profile) -> LaunchPlan:
     certificate_mode = _option_enum(profile.options, "cert", "certificate", allowed={"deny", "ignore", "name", "tofu"})
     if _option_bool(profile.options, "cert_ignore"):
         certificate_mode = "ignore"
+    if certificate_mode == "name":
+        certificate_name = _option(profile.options, "cert_name") or host
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", certificate_name):
+            raise LauncherError("Use a DNS name for the RDP cert_name option.")
+        certificate_mode = f"name:{certificate_name}"
     if certificate_mode:
         cmd.append(f"/cert:{certificate_mode}")
     if security:
         cmd.append(f"/sec:{security}")
     clipboard = _option(profile.options, "clipboard")
     if clipboard is not None:
-        cmd.append("/clipboard" if _bool_value(clipboard, "clipboard") else "/clipboard:false")
+        cmd.append("/clipboard" if _bool_value(clipboard, "clipboard") else "-clipboard")
     drive = _option(profile.options, "drive")
     if drive:
         cmd.append(f"/drive:{_rdp_drive(drive)}")
     scale = _option_bounded_int(profile.options, "scale", minimum=10, maximum=500)
     if scale is not None:
+        if scale not in {100, 140, 180}:
+            raise LauncherError("FreeRDP scale must be 100, 140 or 180.")
         cmd.append(f"/scale:{scale}")
     for option_name, freerdp_flag in (
         ("admin", "/admin"),

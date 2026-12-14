@@ -45,6 +45,20 @@ düzeni de içeriyor.
 SecureCRT, Remmina ve Termius tarzı görünümler de dahil olmak üzere
 [beş düzeni ve oturum düzenleyicilerini inceleyin](docs/desktop-presets/README.md).
 
+### Uzak Masaüstü ve güncellemeler
+
+Windows’ta kayıtlı bir RDP profilini açın veya hızlı bağlantı alanına
+`rdp host.example.com:3389` yazın. Altı görünümde de masaüstü bir sekmede
+açılır. Oturum açma işlemini Windows yönetir. Oturumu kapatmak için
+**Disconnect** düğmesini kullanın. Bağlantı kesildikten sonra **Open externally**
+ile ayrı Uzak Masaüstü uygulamasını açabilirsiniz.
+
+MobaXterm, SecureCRT ve mRemoteNG görünümlerinde **Help → Check for Updates…**
+komutunu seçin. Aynı komutu Remmina ve Termius’ta **☰ Workspace actions**
+menüsünde, Native görünümünde alt durum çubuğunda bulabilirsiniz. Sürüm
+kontrolü isteğiniz üzerine çalışır. Yeni sürümü yüklemeden önce GitHub’daki
+[sürüm bilgilerini inceleyin](https://github.com/Yunushan/remote-ops-workspace/releases).
+
 ## Hizli Baslangic
 
 Proje metadatasi kaynak kurulumlar icin standart CPython 3.10 ile 3.15 arasini

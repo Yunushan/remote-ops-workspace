@@ -191,6 +191,22 @@ def test_non_windows_rdp_fullscreen_and_explicit_disabled_defaults(
     assert not any(argument.startswith("/sec:") for argument in plan.command)
 
 
+def test_freerdp_parses_certificate_names_clipboard_and_supported_scales(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(launcher, "_is_windows", lambda: False)
+    profile = Profile("Desktop", "rdp", "desk.invalid", options={"cert": "name", "clipboard": "false"})
+    cmd = launcher.build_launch_plan(profile).command
+    assert "/cert:name:desk.invalid" in cmd and "-clipboard" in cmd
+    profile.options.update(cert_name="office.invalid", scale="180")
+    cmd = launcher.build_launch_plan(profile).command
+    assert "/cert:name:office.invalid" in cmd and "/scale:180" in cmd
+    profile.options["cert_name"] = "office.invalid,ignore"
+    with pytest.raises(LauncherError, match="cert_name"):
+        launcher.build_launch_plan(profile)
+    profile.options = {"scale": "120"}
+    with pytest.raises(LauncherError, match="100, 140 or 180"):
+        launcher.build_launch_plan(profile)
+
+
 def test_x2go_accepts_an_empty_saved_layout() -> None:
     plan = launcher._build_x2go(Profile(name="layout", protocol="x2go"))
     assert plan.command == ["x2goclient"]

@@ -6,6 +6,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QSplitter, QWidget
 
 from .gui_designs import get_gui_design_preset, gui_design_interaction_state
+from .gui_rdp import RdpPane, desktop_panes
 from .gui_terminal import TerminalPane
 from .gui_terminal_grid import TerminalGrid
 from .gui_values import _required_gui_value
@@ -32,6 +33,7 @@ class SessionTabActions:
         recent_terminal_plans: list[tuple[TerminalPanePlan, Profile | None]]
 
         def tab_role(self, index: int) -> str: ...
+        def open_rdp_tab(self, profile: Profile) -> None: ...
         def new_terminal_pane(
             self, plan: TerminalPanePlan, *, profile: Profile | None = None, autostart: bool = True,
         ) -> TerminalPane: ...
@@ -127,7 +129,7 @@ class SessionTabActions:
             current is not None
             and current_index >= 0
             and (
-                isinstance(current, TerminalPane)
+                isinstance(current, (TerminalPane, RdpPane))
                 or current_role == "layout"
                 or (
                     current_role == "terminal"
@@ -261,6 +263,9 @@ class SessionTabActions:
             return
         widget = self.tabs.widget(index)
         title = self.tabs.tabText(index)
+        if isinstance(widget, RdpPane):
+            self.open_rdp_tab(widget.profile)
+            return
         if isinstance(widget, self._connected_session_panel_type):
             state = self.moba_connected_state_in_widget(widget)
             source_panes = self.terminal_panes_in(widget)
@@ -307,7 +312,7 @@ class SessionTabActions:
             self.log.append(f"TAB DUPLICATED: {title}")
             return
         panes = self.terminal_panes_in(widget) if widget is not None else []
-        if not panes:
+        if not panes and (widget is None or not desktop_panes(widget)):
             self.open_local_terminal_tab()
             return
         if isinstance(widget, QSplitter) and self.terminal_splitter_clone_supported(widget):
@@ -336,11 +341,14 @@ class SessionTabActions:
         self.update_session_status()
         for duplicate_pane in self.terminal_panes_in(splitter):
             self.start_terminal_pane_when_active(duplicate_pane, duplicate_index)
+        for desktop in desktop_panes(splitter):
+            desktop.state_changed.connect(self.update_session_status)
+            desktop.start()
 
     def terminal_splitter_clone_supported(self, source: QSplitter) -> bool:
         for index in range(source.count()):
             child = source.widget(index)
-            if isinstance(child, TerminalPane):
+            if isinstance(child, (TerminalPane, RdpPane)):
                 continue
             if isinstance(child, QSplitter) and self.terminal_splitter_clone_supported(
                 child
@@ -369,6 +377,8 @@ class SessionTabActions:
                     autostart=False,
                 )
                 self.remember_terminal_plan(child.plan, profile=child.profile)
+            elif isinstance(child, RdpPane):
+                duplicate = RdpPane(child.profile)
             elif isinstance(child, QSplitter):
                 duplicate = self.clone_terminal_splitter(child)
             else:

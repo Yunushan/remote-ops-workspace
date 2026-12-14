@@ -19,7 +19,7 @@ from pathlib import Path
 from . import command_safety as safe
 from .file_safety import PRIVATE_DIR_MODE
 from .file_transfer import build_sftp_interactive_plan
-from .launcher import build_launch_plan
+from .launcher import FREERDP_CLIENTS, build_launch_plan
 from .models import Profile
 from .smartcard_keys import PINNED_SMARTCARD_KEY
 
@@ -122,6 +122,9 @@ def _embedded_terminal_command(profile: Profile, command: list[str]) -> list[str
     changed to ``accept-new`` or ``no``.
     """
 
+    if profile.protocol.strip().lower() == "rdp" and command and command[0] in FREERDP_CLIENTS:
+        # The GUI owns the input stream and may have no controlling terminal.
+        return [*command, "/from-stdin"]
     if not _is_embedded_openssh(profile, command):
         return list(command)
 

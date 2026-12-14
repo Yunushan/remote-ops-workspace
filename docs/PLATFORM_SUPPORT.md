@@ -480,8 +480,10 @@ frozen Windows native packages, `row gui` delegates to the sibling
 Recommended external clients:
 
 - OpenSSH Client for SSH/SFTP/SCP.
-- MSTSC for RDP. Desktop connections open in the Windows Remote Desktop
-  Connection window and use Windows' credential prompt or saved credentials.
+- The Windows desktop uses the system Remote Desktop control inside workspace
+  tabs. The CLI and the explicit `rdp_client=external` option use MSTSC.
+  Windows handles credential prompts in either mode.
+  [RDP settings and troubleshooting](PROTOCOLS.md#windows-remote-desktop-tabs)
 - PuTTY for serial, SSH fallback and Telnet fallback.
 - VcXsrv for X11 display workflows.
 - TigerVNC/RealVNC for VNC.
@@ -528,7 +530,7 @@ installation with a supported Python interpreter.
 Recommended external clients:
 
 - OpenSSH.
-- FreeRDP.
+- FreeRDP, including distributions with versioned `xfreerdp3` or `wlfreerdp3` clients.
 - TigerVNC.
 - virt-viewer.
 - x2goclient.

@@ -2,6 +2,12 @@
 QMainWindow#remoteOpsMain {
   background: ${window};
 }
+QDialog#updateDialog {
+  background: ${window};
+}
+QDialog#updateDialog QCheckBox {
+  color: ${control_text};
+}
 QToolBar#mainToolbar, QToolBar#layoutToolbar {
   background: ${toolbar};
   border-bottom: 1px solid ${toolbar_border};
@@ -102,6 +108,9 @@ QPushButton, QToolButton, QComboBox, QLineEdit {
 }
 QPushButton, QComboBox, QLineEdit {
   min-height: 24px;
+}
+QToolButton#nativeUpdatesButton {
+  padding: 0px 6px;
 }
 QPushButton:hover, QToolButton:hover, QComboBox:hover, QLineEdit:hover {
   border-color: ${control_hover};

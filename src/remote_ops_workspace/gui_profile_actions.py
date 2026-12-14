@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -9,6 +10,7 @@ from PyQt6.QtWidgets import QDialog, QFileDialog, QMenu, QMessageBox
 
 from .enterprise_policy import assert_profile_launch_allowed, review_profile_launch
 from .gui_designs import gui_design_interaction_state
+from .gui_rdp import RdpPane
 from .gui_values import _required_gui_value
 from .launcher import LauncherError, build_launch_plan, start_launch_plan
 from .profile_importers import import_profiles
@@ -41,6 +43,8 @@ class ProfileActions:
         def selected_profile_name(self) -> str | None: ...
         def select_profile(self, name: str) -> None: ...
         def refresh_profiles(self) -> None: ...
+        def add_workspace_tab(self, widget: QWidget, title: str, *, select: bool = True, role: str = "session") -> int: ...
+        def update_session_status(self) -> None: ...
         def current_design_id(self) -> str: ...
         def duplicate_mremoteng_connection(self) -> None: ...
         def switch_to_mremoteng_open_connection(self, name: str) -> bool: ...
@@ -360,10 +364,23 @@ class ProfileActions:
                 self.log.append(f"  note: {note}")
             return
         design_id = self.current_design_id()
-        if plan.protocol == "rdp" and plan.command[0] == "mstsc" and design_id == "native":
-            start_launch_plan(plan)
-            self.log.append(f"{prefix}: {plan.printable()}")
-            return
+        # Only the sample renderer supplies a synthetic RDP terminal.
+        if plan.protocol == "rdp" and not cast("QWidget", self).property("guiPreviewSamples"):
+            assert_profile_launch_allowed(profile, surface="gui")
+            if plan.windows_rdp is not None:
+                self.open_rdp_tab(profile)
+                self.log.append(f"{prefix}: RDP tab for {plan.windows_rdp.host} on port {plan.windows_rdp.port}")
+                return
+            if plan.command[0] == "mstsc":
+                start_launch_plan(plan)
+                self.log.append(f"{prefix}: {plan.printable()}")
+                self.log.append("Remote Desktop opened separately. Sign in through Windows.")
+                return
+            if not shutil.which(plan.command[0]):
+                raise LauncherError(
+                    "RDP needs a FreeRDP client. Install xfreerdp or wlfreerdp "
+                    "(including the version 3 variants) and make it available on PATH."
+                )
         pane_plan = terminal_plan_for_profile(profile)
         tab_title = self.profile_tab_label(profile)
         tab_status = self.profile_tab_status()
@@ -391,6 +408,12 @@ class ProfileActions:
                 tab_status=tab_status,
             )
         self.log.append(f"{prefix}: {pane_plan.printable()}")
+
+    def open_rdp_tab(self, profile: Profile) -> None:
+        pane = RdpPane(profile)
+        pane.state_changed.connect(self.update_session_status)
+        self.add_workspace_tab(pane, self.profile_tab_label(profile), role="rdp")
+        pane.start()
 
     def open_files_selected(self) -> None:
         self.open_profile_files()

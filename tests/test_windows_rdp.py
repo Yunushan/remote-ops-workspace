@@ -150,6 +150,8 @@ def api(monkeypatch):
             calls.append((name, args))
             if name == "AtlAxGetControl":
                 args[-1]._obj.value = 47
+            if name == "GetClientRect":
+                args[1][2], args[1][3] = 1000, 640
             return returns.get(name, 0)
 
         return call
@@ -199,8 +201,16 @@ def test_native_connection_security_and_cleanup(api, strict):
     assert ("Connect", 1) in calls
     returns.update(Connected=2, ExtendedDisconnectReason=7, Disconnect=strict)
     assert client.state() == 2 and client.disconnect_reason() == 7
-    client.resize(1000, 640)
+    with pytest.raises(OSError, match="no longer available"):
+        client.fit_parent()
+    returns["GetClientRect"] = 1
+    with pytest.raises(OSError, match="could not resize"):
+        client.fit_parent()
+    returns["MoveWindow"] = 1
+    client.fit_parent()
     assert calls[-1] == ("MoveWindow", (202, 0, 0, 1000, 640, True))
+    client.fit_parent()
+    assert calls[-1][0] == "GetClientRect"
     client.close()
     client.close()
     assert [x[0] for x in calls[-4:]] == ["Disconnect", 2, "DestroyWindow", "OleUninitialize"]

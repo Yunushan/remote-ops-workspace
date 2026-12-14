@@ -1159,6 +1159,11 @@ def create_main_window(
 
 
 def main() -> int:
+    # A frozen Windows worker re-enters this executable. Dispatch it before
+    # constructing a second workspace or parsing the packaged smoke arguments.
+    from multiprocessing import freeze_support
+
+    freeze_support()
     if len(sys.argv) > 1 and sys.argv[1] == "--smoke-json":
         from .gui_smoke import main as gui_smoke_main
 

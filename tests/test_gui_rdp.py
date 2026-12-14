@@ -11,17 +11,11 @@ from remote_ops_workspace.models import Profile
 
 
 class Client:
-    def __init__(self, parent, width, height):
+    def __init__(self, parent, width, height, target):
         assert parent and width > 0 and height > 0
         self.closed = False
         self.current = 2
-        self.sizes = [(width, height)]
-
-    def connect(self, target, width, height):
         self.target = target
-
-    def resize(self, width, height):
-        self.sizes.append((width, height))
 
     def state(self):
         if self.current < 0:
@@ -44,7 +38,7 @@ def desktop(tmp_path, monkeypatch):
 
     monkeypatch.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
     monkeypatch.setenv("ROW_HOME", str(tmp_path / "workspace"))
-    monkeypatch.setattr(gui_rdp, "WindowsRdpClient", Client)
+    monkeypatch.setattr(gui_rdp, "RdpHost", Client)
     monkeypatch.setattr(launcher, "_is_windows", lambda: True)
     external = []
     monkeypatch.setattr(gui_rdp, "start_launch_plan", external.append)
@@ -89,7 +83,7 @@ def test_default_rdp_uses_a_live_desktop_tab_in_every_design(desktop, design):
     assert pane.surface.client is client
     window.resize(1012, 670)
     app.processEvents()
-    assert client.sizes[-1] == pane.surface.pixels()
+    assert pane.surface.client is client and min(pane.surface.pixels()) > 0
     client.current = 1
     pane.refresh()
     pane.refresh()
@@ -159,7 +153,7 @@ def test_rdp_errors_never_silently_open_an_external_client(desktop, monkeypatch)
     def failure(*_args):
         raise OSError("Windows control unavailable")
 
-    monkeypatch.setattr(gui_rdp, "WindowsRdpClient", failure)
+    monkeypatch.setattr(gui_rdp, "RdpHost", failure)
     window.launch_profile(window.store.get("Office"), dry_run=False, prefix="TEST")
     pane = window.tabs.currentWidget()
     assert "control unavailable" in pane.detail.text()

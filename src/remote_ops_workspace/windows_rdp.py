@@ -140,6 +140,9 @@ class WindowsRdpClient:
 
     def __init__(self, parent: int, width: int, height: int) -> None:
         self._automation = _Automation()
+        self._parent = parent
+        self._size = (width, height)
+        self._rect = _bind("user32.dll", "GetClientRect", _LONG, _PTR, _PTR)
         self._move = _bind("user32.dll", "MoveWindow", _LONG, _PTR, _LONG, _LONG, _LONG, _LONG, _LONG)
         initialize = _bind("ole32.dll", "OleInitialize", _LONG, _PTR)
         uninitialize = _bind("ole32.dll", "OleUninitialize", None)
@@ -209,8 +212,16 @@ class WindowsRdpClient:
         with suppress(OSError):
             self._automation.invoke(self._control, "Disconnect", _METHOD)
 
-    def resize(self, width: int, height: int) -> None:
-        self._move(self._window, 0, 0, width, height, True)
+    def fit_parent(self) -> None:
+        """Read physical pixels in the child, so resizing never blocks the main UI."""
+        rect = (_LONG * 4)()
+        if not self._rect(self._parent, rect):
+            raise OSError("The Remote Desktop tab is no longer available.")
+        size = max(1, rect[2]), max(1, rect[3])
+        if self._size != size:
+            if not self._move(self._window, 0, 0, *size, True):
+                raise OSError("Windows could not resize the Remote Desktop control.")
+            self._size = size
 
     def state(self) -> int:
         return int(self._automation.invoke(self._control, "Connected"))

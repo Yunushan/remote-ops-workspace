@@ -5,6 +5,8 @@ import argparse
 import hashlib
 import os
 import sys
+import time
+from contextlib import closing
 from pathlib import Path
 
 from . import __version__
@@ -34,8 +36,8 @@ def run(output: Path) -> int:
     from PyQt6.QtWidgets import QTreeWidgetItemIterator, QWidget
 
     from .gui import create_main_window
+    from .gui_rdp_host import ControlUnavailable, RdpHost
     from .gui_updates import UpdateDialog
-    from .windows_rdp import WindowsRdpClient
 
     profile = Profile(name="Production GUI smoke profile", protocol="ssh", host="127.0.0.1")
     store = ProfileStore()
@@ -66,12 +68,15 @@ def run(output: Path) -> int:
                 # hosts from a usable, disconnected control. Never Connect.
                 parent = QWidget(window)
                 try:
-                    client = WindowsRdpClient(int(parent.winId() or 0), 640, 480)
-                    try:
-                        result["rdp_control_available"] = client.state() == 0
-                    finally:
-                        client.close()
-                except OSError:
+                    with closing(RdpHost(int(parent.winId() or 0), 640, 480, None)) as client:
+                        until = time.monotonic() + 10
+                        while client.state() != 0:
+                            if time.monotonic() >= until:
+                                raise RuntimeError("packaged Remote Desktop host startup timed out")
+                            app.processEvents()
+                            time.sleep(0.02)
+                        result["rdp_control_available"] = True
+                except ControlUnavailable:
                     result["rdp_control_available"] = False
                 finally:
                     parent.deleteLater()

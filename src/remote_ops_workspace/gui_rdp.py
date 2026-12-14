@@ -17,28 +17,22 @@ from PyQt6.QtWidgets import (
 )
 
 from .enterprise_policy import assert_profile_launch_allowed
+from .gui_rdp_host import RdpHost
 from .launcher import LauncherError, LaunchPlan, build_launch_plan, start_launch_plan
 from .models import Profile
-from .windows_rdp import WindowsRdpClient
 
 if TYPE_CHECKING:
     from PyQt6.QtCore import pyqtBoundSignal
-    from PyQt6.QtGui import QResizeEvent
 
 
 class _DesktopSurface(QWidget):
     """Keep the native child inside the Qt viewport, including on high-DPI screens."""
 
-    client: WindowsRdpClient | None = None
+    client: RdpHost | None = None
 
     def pixels(self) -> tuple[int, int]:
         ratio = self.devicePixelRatioF()
         return max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio))
-
-    def resizeEvent(self, event: QResizeEvent | None) -> None:
-        super().resizeEvent(event)
-        if self.client is not None:
-            self.client.resize(*self.pixels())
 
 
 class RdpPane(QWidget):
@@ -129,10 +123,9 @@ class RdpPane(QWidget):
             if not handle:
                 raise OSError("Windows could not create the Remote Desktop surface.")
             size = self.surface.pixels()
-            client = WindowsRdpClient(int(handle), *size)
+            client = RdpHost(int(handle), *size, target)
             self._resources.callback(client.close)
             self.surface.client = client
-            client.connect(target, *size)
             self._status("Connecting")
             self._poll.start()
         except (AttributeError, OSError, ValueError, LauncherError) as exc:

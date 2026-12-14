@@ -144,12 +144,14 @@ def test_gui_failure_is_bounded_and_observable(monkeypatch, tmp_path, failure) -
         assert report["error"]
 
 
-@pytest.mark.parametrize("available", [True, False])
+@pytest.mark.parametrize("available", [True, False, None])
 def test_windows_smoke_checks_the_control_without_connecting(monkeypatch, tmp_path, available) -> None:
+    from types import SimpleNamespace
+
     pytest.importorskip("PyQt6")
     from PyQt6.QtWidgets import QApplication
 
-    from remote_ops_workspace import windows_rdp
+    from remote_ops_workspace import gui_rdp_host
 
     home = tmp_path / "gui-home"
     monkeypatch.setenv("ROW_HOME", str(home))
@@ -158,19 +160,31 @@ def test_windows_smoke_checks_the_control_without_connecting(monkeypatch, tmp_pa
     closed = []
 
     class Control:
-        def __init__(self, parent, width, height):
+        def __init__(self, parent, width, height, target):
             assert parent and width > 0 and height > 0
-            if not available:
-                raise OSError("control unavailable")
+            assert target is None
+            self.first = True
+            if available is False:
+                raise gui_rdp_host.ControlUnavailable("control unavailable")
 
         def state(self):
+            if self.first:
+                self.first = False
+                return 2
             return 0
 
         def close(self):
             closed.append(True)
 
-    monkeypatch.setattr(windows_rdp, "WindowsRdpClient", Control)
+    monkeypatch.setattr(gui_rdp_host, "RdpHost", Control)
     output = home / "result.json"
+    if available is None:
+        clock = iter([0.0, 11.0])
+        monkeypatch.setattr(gui_smoke, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+        assert gui_smoke.run(output) == 1
+        assert "host startup timed out" in json.loads(output.read_bytes())["error"]
+        assert closed == [True]
+        return
     assert gui_smoke.run(output) == 0
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["rdp_control_available"] is available

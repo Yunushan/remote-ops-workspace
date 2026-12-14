@@ -31,7 +31,10 @@ profile, then double-click it. Quick Connect also accepts
 `rdp://operator@[2001:db8::5]:3390`. Keep passwords out of connection strings.
 
 All Windows desktop views use the Microsoft Remote Desktop control inside
-the workspace. The tab fits the remote display to its available area.
+the workspace. Each tab hosts its control in a separate background process.
+Closing the tab releases that process and its Windows resources. It does
+not sign you out of the remote computer. The tab fits the remote display
+to its available area.
 Set `geometry=1600x900` for a specific initial resolution. Windows handles
 sign-in and certificate prompts. An account such as `LAB\operator` or a
 separate `domain=LAB` requests the Windows credential prompt by default.

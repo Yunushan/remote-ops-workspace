@@ -6,7 +6,7 @@
 
 ![build](https://img.shields.io/badge/build-source--available-brightgreen)
 [![unsigned previews](https://img.shields.io/badge/downloads-unsigned%20previews-orange)](https://github.com/Yunushan/remote-ops-workspace/releases)
-![candidate](https://img.shields.io/badge/candidate-v1.0.35-yellow)
+![candidate](https://img.shields.io/badge/candidate-v1.0.36-yellow)
 ![license](https://img.shields.io/badge/license-0BSD-blue)
 ![runtime](https://img.shields.io/badge/runtime-Python%203.10--3.15-orange)
 ![interfaces](https://img.shields.io/badge/interfaces-CLI%20%7C%20GUI%20%7C%20Web-purple)
@@ -35,7 +35,7 @@ Proje bilincli olarak **adapter-first** tasarlanmistir: CLI, profil deposu, guve
 
 Aşağıdaki Windows ekran görüntüleri aynı dokuz örnek bağlantıyı iki farklı
 düzende gösteriyor. Üst araç çubuğundaki listeden açık oturumlarınızı
-kapatmadan görünüm değiştirebilirsiniz. v1.0.35 önizlemesi yenilenen beş
+kapatmadan görünüm değiştirebilirsiniz. v1.0.36 önizlemesi yenilenen beş
 düzeni de içeriyor.
 
 | MobaXterm tarzı | mRemoteNG tarzı |
@@ -313,7 +313,7 @@ python scripts/check_repository_cleanup.py
 python scripts/check_repository_cleanup.py --require-clean
 ```
 
-`1.0.35` yayin adayidir. On yayinlara ve yayin notlarina
+`1.0.36` yayin adayidir. On yayinlara ve yayin notlarina
 [GitHub Releases](https://github.com/Yunushan/remote-ops-workspace/releases)
 sayfasindan ulasilabilir.
 
@@ -324,10 +324,10 @@ imzasi, korumali platform kaniti veya uretim sertifikasyonu iddia edilmez.
 `.github/workflows/unsigned-preview.yml` ise yalnizca `preview` dallarindan
 benzersiz `unsigned-preview-*` etiketiyle kaynak/Python on yayini uretir.
 
-Yayin akisi `v1.0.35` gibi tag'lerde wheel/sdist, kaynak zip, platform tar/zip
+Yayin akisi `v1.0.36` gibi tag'lerde wheel/sdist, kaynak zip, platform tar/zip
 paketleri, Windows `x86`/`x64`/`arm64`, macOS `x64`/`arm64` ve Linux
 `x86_64`/`aarch64` native paketleri, release manifestleri ve
-`remote-ops-workspace-v1.0.35-SHA256SUMS.txt` uretir. Linux `i386`/`i686` ve
+`remote-ops-workspace-v1.0.36-SHA256SUMS.txt` uretir. Linux `i386`/`i686` ve
 `armhf` ciktisi eslesen builder ile betik desteklidir, fakat varsayilan GitHub
 release is akisinda accepted evidence olmadan yuklenmez. Makine tarafindan
 okunabilen yayin karari `configs/release_matrix.json` icindedir;

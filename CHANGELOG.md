@@ -14,6 +14,25 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.36]
+
+### Added
+
+- Check for updates from the desktop. Compare the installed version with
+  GitHub releases, choose whether to include previews and open the release
+  notes before downloading an installer.
+- Connect to Remote Desktop in a Windows workspace tab. Disconnect,
+  reconnect or explicitly choose the separate Windows client. Windows
+  handles credentials and server authentication.
+
+### Fixed
+
+- Show the correct version in macOS Finder. Verify both app version fields
+  on the mounted disk image and after package installation and reinstallation.
+- Pass custom RDP ports and IPv6 addresses correctly, detect versioned
+  FreeRDP clients and handle their interactive prompts and clipboard flags.
+- Keep the last session closed when leaving a MobaXterm-style tab.
+
 ## [1.0.35]
 
 ### Changed
@@ -165,7 +184,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.35...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.36...HEAD
+[1.0.36]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.36
 [1.0.35]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.35
 [1.0.34]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34
 [1.0.33]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.33

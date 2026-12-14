@@ -253,7 +253,7 @@ The separate Windows Python 3.14.10 suite passed 9,170 tests with 168
 skips, covering all 39,817 statements and 11,042 branches. These source
 checks are local candidate evidence.
 
-## Latest numeric assessment
+## Earlier local verification
 
 On 2026-12-13, a separate offline build of `045b23c` produced wheel SHA-256
 `a5ccf6f19bf5e098ebb6e9d72304c71d88a93539153dbdcd7dc4a9dda46e87bf`.
@@ -264,14 +264,21 @@ Vim screen restoration and terminal modes. All three local reports recorded
 `production_acceptance: false`. GitHub listed zero repository runners for
 the protected platform and native parity workflows.
 
+## Latest numeric assessment
+
+This assessment covers the latest published source at the time of review.
+The [Finder fix](https://github.com/Yunushan/remote-ops-workspace/pull/228)
+passed [Intel and Apple silicon installer checks](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49224651929)
+on a subsequent candidate. The v1.0.35 files remain unchanged.
+
 | Field | Value |
 | --- | --- |
-| Assessed on | 2026-12-13 |
-| Source version | 1.0.34, ahead of the published preview |
-| Assessed main commit | [`5ced3be72490dddf5215ee62407e9c0ebd4af11e`](https://github.com/Yunushan/remote-ops-workspace/commit/5ced3be72490dddf5215ee62407e9c0ebd4af11e) |
+| Assessed on | 2026-12-14 |
+| Source version | 1.0.35 |
+| Assessed main commit | [`e6f7812ae085070e80b83fc604adebd9eb44556e`](https://github.com/Yunushan/remote-ops-workspace/commit/e6f7812ae085070e80b83fc604adebd9eb44556e) |
 | Overall engineering score | **82 / 100** |
 | Strict certification gate | **Pending signed release evidence** |
-| Release status | No tag at assessed HEAD. [v1.0.34](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34) remains an unsigned preview of `a8403a8`. |
+| Release status | [v1.0.35](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.35) is an immutable unsigned preview of the assessed commit. |
 
 The 2026-11-25 assessment also scored 82/100 at the v1.0.28 candidate.
 PR #194 supplied the maintainability credit. The forward-compatibility
@@ -282,13 +289,13 @@ retry supplied the final code-quality point.
 
 | Area | Weight | Score | Basis |
 | --- | --- | --- | --- |
-| Code quality and tests | 15 | 15 | [Main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816) passed all 65 jobs on attempt 1, including Python 3.15 compatibility. [Windows coverage](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816/job/151084183185) recorded 9,230 passes, 151 skips and 100% coverage of 40,844 statements and 11,296 branches. The [browser run](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324855) passed. |
-| Runtime security | 20 | 20 | [CodeQL](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324914) passed. The repository had no open code scanning or Dependabot alerts at assessment. Runtime digest checks, XML declaration rejection, FTP credential checks and explicit plugin and X11 TCP opt-ins remain in place. |
-| Supply chain and CI | 15 | 15 | [Web/PWA provenance and SBOM checks](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816/job/151084315995) passed on main after the [native lock update](https://github.com/Yunushan/remote-ops-workspace/pull/220) and [editor fixture refresh](https://github.com/Yunushan/remote-ops-workspace/pull/218). The 48 published asset attestations apply only to the December 10 preview. |
-| Release and distribution | 15 | 5 | [Seven native builds](https://github.com/Yunushan/remote-ops-workspace/actions/runs/48951517943) passed on the earlier `3c2a5b2`. [Windows x64 installer smoke](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49110957458/job/151070415785) passed on the same source tree as the assessed commit. The published preview predates [the Web/PWA ZIP fix](https://github.com/Yunushan/remote-ops-workspace/pull/223) and [the desktop changes](https://github.com/Yunushan/remote-ops-workspace/pull/225). Signing and independent redistribution approval remain open. |
+| Code quality and tests | 15 | 15 | [Main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697834) passed all 65 jobs on the first attempt. The [coverage job](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697834/job/151187129880) passed 9,253 tests with 151 skips and covered all 40,867 statements and 11,310 branches. [Browser qualification](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697840) passed. |
+| Runtime security | 20 | 20 | [CodeQL](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697845) passed. The authenticated audit at publication found zero open code scanning or Dependabot alerts. |
+| Supply chain and CI | 15 | 15 | [Web/PWA container attestations](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697834/job/151188756383) passed. Each of the 48 published files matched the GitHub digest and the SLSA build attestation for the exact workflow, tag, commit and attempt. |
+| Release and distribution | 15 | 5 | All ten [preview jobs](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49152287934) passed. Seven native build inventories, 21 package records and 14 Windows and macOS GUI reports matched the release. Both macOS bundles had incorrect Finder metadata. Signing and independent redistribution approval remain open. |
 | Platform and parity evidence | 10 | 3 | The strict registries accept 0/4 protected platforms and 0/8 MobaXterm articles. The local platform and workflow rehearsals recorded above provide preliminary evidence. [Platform registry](../configs/platform_verified_evidence.json) / [Parity registry](../configs/mobaxterm_parity_evidence.json) |
-| Operability and observability | 10 | 9 | The [Web/PWA backup and restore drill](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816/job/151084183107) passed on main. The [Windows x64 upgrade and recovery check](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49110957458/job/151070415785) used unsigned installers from the PR. [Signed MSI recovery](../.github/workflows/windows-msi-upgrade-qualification.yml) remains open. |
-| Maintainability | 10 | 10 | The separated Qt and CLI modules remain in use. Local quick verification and lint passed with native Windows Qt. Non-GUI typing passed for Linux, Windows and macOS. [Main CI artifacts](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816#artifacts) |
+| Operability and observability | 10 | 9 | The [backup and restore drill](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697834/job/151187130007) passed. Static checks covered three Windows MSI databases and five embedded launchers. [Signed MSI recovery](../.github/workflows/windows-msi-upgrade-qualification.yml) remains open. |
+| Maintainability | 10 | 10 | The [policy, lint and type checks](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49147697834) passed. Offline installation of the wheel, source distribution and portable source reproduced all 136 runtime files in each copy. |
 | Docs and governance | 5 | 5 | Protected main requires five checks. The active [version tag ruleset](https://github.com/Yunushan/remote-ops-workspace/rules/24350907) has no bypass actors. The independent auditor and signed production tag snapshot remain outstanding. |
 | **Total** | **100** | **82** | |
 
@@ -310,9 +317,9 @@ A certified release requires the evidence below.
 
 | Gate | State | Blocker type |
 | --- | --- | --- |
-| Production maturity | Production/Stable metadata matches v1.0.34. No release tag identifies the assessed main commit. | internal |
-| Quality and product workflows | Exact-commit main CI and coverage passed. The strict audit stopped at preflight with 14 missing inputs when given the repository and source SHA. | internal |
-| Default release artifacts | Seven native preview targets published for the older tag. No signed production assets for this commit. | depends on signing and promotion |
+| Production maturity | Production/Stable metadata matches the v1.0.35 tag. The published release is a preview. | internal |
+| Quality and product workflows | Main CI, coverage and product checks passed. With the exact tag, commit and 48 downloaded assets, strict preflight still identified 12 missing inputs. | internal and external |
+| Default release artifacts | All seven native preview targets published. Production signing and promotion remain open. | depends on signing and promotion |
 | Certified-inventory provenance | Requires the immutable release and its successful production-promotion attempt. | depends on promotion |
 | Third-party redistribution and realized runtime | blocked | external: independent approver + Ed25519 key |
 | Production signing | blocked | external: Windows and macOS certificates |
@@ -361,6 +368,7 @@ steps 6-8. See the backlog for the owner's production scope decision (D1).
 | 2026-12-10 | Reassessed v1.0.34 against its published assets, Debian loader reports, unsigned XP receipts and tag governance. | 82 | Certification incomplete |
 | 2026-12-13 | Reassessed main at `ec50386` after PRs #223, #220 and #218. Verified push CI, local quality checks and outstanding evidence requirements. | 82 | Certification incomplete |
 | 2026-12-13 | Verified all 65 jobs on [`5ced3be`](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816) after PRs #224 and #225. The [desktop render](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49115324816/job/151084183157) passed. The registries still accept 0/4 protected platforms and 0/8 strict parity articles. | 82 | Certification incomplete |
+| 2026-12-14 | Reviewed the [v1.0.35 release](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.35), all 48 published downloads and the exact source gates. The strict registries accept 0/4 platforms and 0/8 parity articles. | 82 | Certification incomplete |
 
 ## How to re-score
 

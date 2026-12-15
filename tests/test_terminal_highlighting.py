@@ -29,6 +29,49 @@ def test_default_terminal_highlighting_marks_mobaxterm_style_tokens() -> None:
     assert "error" in terminal_syntax_rule_keys()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ordinary text with 12345 and spaces",
+        "oK",
+        "SUCCESS",
+        "ready",
+        "connected",
+        "passed",
+        "[WARN] text",
+        "warning",
+        "timeout",
+        "timeD OUT",
+        "ERROR",
+        "[fatal] stopping",
+        "failed",
+        "denied",
+        "refused",
+        "[note] check",
+        "$ whoami",
+        "http://example.test",
+        "HTTPS://example.test/status",
+        "192.0.2.1",
+        r"C:\Data\status.txt",
+        "/var/tmp",
+        "ſucceſſ",
+        "warnİng",
+        "ok /tmp 192.0.2.1\n$ echo ready\n[note] DENIED",
+    ],
+)
+def test_default_highlights_match_full_regex_scan(text):
+    # The extra expression never matches. It exercises the unrestricted
+    # custom-rule path, including Unicode case folding and overlapping spans.
+    rules = default_terminal_syntax_rules()
+    full_scan = (*rules, TerminalSyntaxRule("never", "Never", r"(?!)", "#ffffff"))
+    assert highlight_terminal_text(text) == highlight_terminal_text(text, full_scan)
+
+
+def test_custom_rule_with_a_builtin_name_uses_its_own_pattern():
+    rule = TerminalSyntaxRule("url", "Ticket", r"TICKET-\d+", "#ffffff")
+    assert highlight_terminal_text("TICKET-42", (rule,))[0].text == "TICKET-42"
+
+
 def test_terminal_highlight_fragments_cover_plain_and_colored_text() -> None:
     text = (
         "ok on 192.0.2.10\n"

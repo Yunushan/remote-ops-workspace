@@ -126,6 +126,21 @@ def parse_terminal_syntax_rules(items: list[dict[str, Any]]) -> tuple[TerminalSy
     return tuple(rules)
 
 
+# Each built-in expression needs at least one of these literal strings.
+# Apply this only to the exact built-ins and ASCII input. Custom expressions
+# and Unicode case folding can have different matching rules.
+_REQUIRED_LITERALS = {
+    "url": ("://",),
+    "prompt": ("$ ",),
+    "note": ("[note]",),
+    "error": ("error", "failed", "denied", "refused", "fatal"),
+    "warning": ("warn", "timeout", "timed out"),
+    "success": ("ok", "success", "ready", "connected", "passed"),
+    "ipv4": (".",),
+    "path": ("/", "\\"),
+}
+
+
 def highlight_terminal_text(
     text: str,
     rules: tuple[TerminalSyntaxRule, ...] | None = None,
@@ -135,7 +150,11 @@ def highlight_terminal_text(
         return ()
     spans: list[TerminalHighlightSpan] = []
     occupied = [False] * len(source)
-    for rule in rules or DEFAULT_TERMINAL_SYNTAX_RULES:
+    active = rules or DEFAULT_TERMINAL_SYNTAX_RULES
+    folded = source.lower() if source.isascii() and active == DEFAULT_TERMINAL_SYNTAX_RULES else None
+    for rule in active:
+        if folded is not None and not any(token in folded for token in _REQUIRED_LITERALS[rule.key]):
+            continue
         for match in rule.compile().finditer(source):
             start, end = match.span()
             if start == end:

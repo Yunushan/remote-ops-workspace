@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -101,6 +104,58 @@ def test_xp_signing_stays_explicit(old, new, error) -> None:
     errors = checker.check_windows_xp_legacy_candidate_workflow(workflow)
 
     assert any(f"missing {error}" in message for message in errors)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows file version resources")
+def test_xp_builder_rejects_stale_managed_and_file_versions(tmp_path: Path) -> None:
+    """Check metadata without launching unsigned executables or using a signing key."""
+    compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework/v4.0.30319/csc.exe"
+    shell = shutil.which("pwsh")
+    if not compiler.is_file() or not shell:
+        pytest.skip("requires the Windows XP builder's .NET compiler and PowerShell Core")
+    template = Path("legacy/xp_host/RemoteOpsXpHost.template.cs").read_text(encoding="utf-8")
+    assert '[assembly: TargetFramework(".NETFramework,Version=v4.0")]' in template
+    source = template.replace("@VERSION@", "2.3.45")
+    builder = Path("scripts/make_windows_xp_legacy.ps1")
+    steps = builder.read_text(encoding="utf-8")
+    assert steps.index("Assert-XpHostMetadata $HostExe $Version") < steps.index("Sign-XpExecutable $HostExe")
+    for case, content in {
+        "x86": source,
+        "x64": source,
+        "assembly": source.replace('AssemblyVersion("2.3.45.0")', 'AssemblyVersion("0.0.0.0")'),
+        "file": source.replace('AssemblyFileVersion("2.3.45")', 'AssemblyFileVersion("2.3.44")'),
+    }.items():
+        root = tmp_path / case
+        root.mkdir()
+        (root / "host.cs").write_text(content, encoding="utf-8")
+        arch = "x64" if case == "x64" else "x86"
+        subprocess.run(
+            [compiler, "/nologo", "/noconfig", "/target:exe", f"/platform:{arch}",
+             "/reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll",
+             "/out:row-xp-host.exe", "host.cs"],
+            cwd=root, check=True, timeout=60,
+        )
+    shutil.copyfile(builder, tmp_path / "builder.ps1")
+    check = r"""
+$ErrorActionPreference = "Stop"
+$tokens = $errors = $null
+$tree = [Management.Automation.Language.Parser]::ParseFile(
+    (Resolve-Path ./builder.ps1).Path, [ref]$tokens, [ref]$errors)
+if ($errors) { throw $errors }
+$guard = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                      $n.Name -eq "Assert-XpHostMetadata" }, $false)
+. ([scriptblock]::Create($guard.Extent.Text))
+foreach ($case in "x86","x64","assembly","file") {
+    $failure = ""
+    try { Assert-XpHostMetadata (Resolve-Path "./$case/row-xp-host.exe").Path "2.3.45" }
+    catch { $failure = $_.Exception.Message }
+    if ($case -eq "assembly" -and $failure -match "assembly name or version") { continue }
+    if ($case -eq "file" -and $failure -match "product metadata") { continue }
+    if ($case -in "x86","x64" -and !$failure) { continue }
+    throw "Unexpected metadata result for $case ($failure)"
+}
+"""
+    subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", check], cwd=tmp_path, check=True, timeout=60)
 
 
 def _load_checker():

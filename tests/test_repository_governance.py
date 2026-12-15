@@ -334,6 +334,12 @@ def test_exact_sha_check_run_response_over_page_limit_fails_closed() -> None:
     ]
 
 
+def test_duplicate_check_id_is_ambiguous_even_across_events() -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    payload["check_runs"][0]["id"] = payload["check_runs"][-2]["id"]
+    assert _audit_check_runs(payload, suites=suites, workflows=workflows) == ["check-runs ids must be unique"]
+
+
 def test_latest_required_check_run_controls_result() -> None:
     payload = _check_runs()
     payload["check_runs"].append(
@@ -358,6 +364,81 @@ def test_latest_required_check_run_controls_result() -> None:
     assert errors == [
         "required check run Repository policy and lint conclusion must be success, got 'failure'"
     ]
+
+
+def _with_weekly_codeql() -> tuple[dict, dict, dict]:
+    payload, suites, workflows = _check_runs(), _check_suites(), _workflow_runs()
+    weekly = [
+        {
+            **run,
+            "id": run["id"] + 100,
+            "check_suite": {"id": 103},
+            "details_url": run["details_url"].replace("/runs/1002/", "/runs/1003/"),
+        }
+        for run in payload["check_runs"]
+        if run["name"].startswith("CodeQL ")
+    ]
+    payload["check_runs"] = weekly + payload["check_runs"]
+    payload["total_count"] += len(weekly)
+    suites["check_suites"].append({**suites["check_suites"][-1], "id": 103})
+    suites["total_count"] += 1
+    workflows["workflow_runs"].append(
+        {**workflows["workflow_runs"][-1], "id": 1003, "check_suite_id": 103, "event": "schedule"}
+    )
+    workflows["total_count"] += 1
+    return payload, suites, workflows
+
+
+def test_recurring_codeql_and_push_must_both_pass_on_same_sha() -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    assert _audit_check_runs(payload, suites=suites, workflows=workflows) == []
+    payload["check_runs"][-1]["conclusion"] = "failure"
+    assert any("conclusion must be success" in e for e in _audit_check_runs(payload, suites=suites, workflows=workflows))
+
+
+@pytest.mark.parametrize("event", ["push", "schedule"])
+def test_codeql_missing_language_cannot_borrow_other_event(event: str) -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    del payload["check_runs"][0 if event == "schedule" else -1]
+    payload["total_count"] -= 1
+    assert any(f"missing {event}" in e for e in _audit_check_runs(payload, suites=suites, workflows=workflows))
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("head_sha", "b" * 40), ("head_branch", "other"), ("event", "workflow_dispatch"),
+        ("path", ".github/workflows/lookalike.yml"), ("status", "in_progress"),
+        ("conclusion", "cancelled"), ("check_suite_id", 101), ("repository", {"full_name": "other/repo"}),
+    ],
+)
+def test_scheduled_codeql_is_fully_verified(field: str, value: object) -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    workflows["workflow_runs"][-1][field] = value
+    assert _audit_check_runs(payload, suites=suites, workflows=workflows)
+
+
+def test_older_schedule_cannot_supply_missing_new_run_checks() -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    workflows["workflow_runs"].append({**workflows["workflow_runs"][-1], "id": 1004, "check_suite_id": 104})
+    workflows["total_count"] += 1
+    assert any("1004" in e for e in _audit_check_runs(payload, suites=suites, workflows=workflows))
+
+
+def test_scheduled_run_cannot_replace_push_checks() -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    workflows["workflow_runs"][1]["event"] = "schedule"
+    assert any("missing push" in e for e in _audit_check_runs(payload, suites=suites, workflows=workflows))
+
+
+def test_latest_schedule_retry_must_pass_even_after_new_push_retry() -> None:
+    payload, suites, workflows = _with_weekly_codeql()
+    payload["check_runs"].extend([
+        {**payload["check_runs"][0], "id": 200, "conclusion": "failure"},
+        {**payload["check_runs"][-2], "id": 201},
+    ])
+    payload["total_count"] += 2
+    assert any("conclusion must be success" in e for e in _audit_check_runs(payload, suites=suites, workflows=workflows))
 
 
 def test_release_tag_requires_active_non_bypassable_update_and_deletion_rules() -> None:
@@ -481,16 +562,19 @@ def test_fetch_check_suite_and_workflow_evidence_is_sha_and_branch_scoped(monkey
 
     def fake_fetch(url: str, *, label: str) -> dict:
         seen.append((url, label))
+        if "event=schedule" in url:
+            return {"total_count": 1, "workflow_runs": [_with_weekly_codeql()[2]["workflow_runs"][-1]]}
         return _check_suites() if label == "check-suites" else _workflow_runs()
 
     monkeypatch.setattr(governance, "_fetch_github_object", fake_fetch)
 
     assert governance.fetch_check_suites("example/project", SHA) == _check_suites()
-    assert governance.fetch_workflow_runs("example/project", SHA, "main") == _workflow_runs()
+    assert governance.fetch_workflow_runs("example/project", SHA, "main") == _with_weekly_codeql()[2]
     assert f"commits/{SHA}/check-suites?per_page=100" in seen[0][0]
     assert "branch=main" in seen[1][0]
     assert "event=push" in seen[1][0]
     assert f"head_sha={SHA}" in seen[1][0]
+    assert f"branch=main&event=schedule&head_sha={SHA}" in seen[2][0]
 
 
 def test_release_governance_resolves_required_checks_and_provenance_on_later_pages(monkeypatch) -> None:
@@ -510,6 +594,9 @@ def test_release_governance_resolves_required_checks_and_provenance_on_later_pag
         pages[label, f"{endpoint}&page=1"] = {"total_count": total, key: first_page}
         pages[label, f"{endpoint}&page=2"] = {"total_count": total, key: evidence[key]}
 
+    pages["workflow-runs", f"{base}/actions/runs?branch=main&event=schedule&head_sha={SHA}&per_page=100&page=1"] = {
+        "total_count": 0, "workflow_runs": [],
+    }
     monkeypatch.setattr(governance, "_fetch_github_object", lambda url, *, label: pages.pop((label, url)))
     runs = governance.fetch_check_runs("fixture/fixture", SHA)
     suites = governance.fetch_check_suites("fixture/fixture", SHA)

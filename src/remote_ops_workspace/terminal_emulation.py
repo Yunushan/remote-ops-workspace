@@ -585,9 +585,22 @@ class AnsiTerminalTranscript:
             position = 0
         else:
             rows = self._cached_render_rows()
-            offsets = self._cached_render_row_offsets()
-            row_start_index = max(0, bisect_right(offsets, lower) - 1)
-            position = offsets[row_start_index]
+            if (
+                lower > len(source) // 2
+                and not self._alternate_screen
+                and self._render_row_offsets_cache is None
+            ):
+                # Suffix updates need only the changed tail. Each separator,
+                # including a primary soft wrap, occupies one character.
+                row_start_index = len(rows) - 1
+                position = len(source) - len(rows[row_start_index][0])
+                while position > lower:
+                    row_start_index -= 1
+                    position -= len(rows[row_start_index][0]) + 1
+            else:
+                offsets = self._cached_render_row_offsets()
+                row_start_index = max(0, bisect_right(offsets, lower) - 1)
+                position = offsets[row_start_index]
         fragments: list[AnsiTerminalFragment] = []
         fragment_start = lower
         parts: list[str] = []

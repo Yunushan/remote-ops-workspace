@@ -3022,14 +3022,21 @@ class TerminalPane(QWidget):
     def update_remote_cursor_overlay(self, transcript: str) -> None:
         """Place the painted cursor at the emulator's active grid cell."""
 
-        lines = transcript.replace(SOFT_LINE_BREAK, "\n").split("\n")
         grid_row, grid_column = self.terminal_emulator.cursor_display_position()
-        row = max(0, min(len(lines) - 1, grid_row))
         column = max(0, grid_column)
-        line = lines[row]
         offset, trailing_cells = self.terminal_emulator.cursor_text_column()
-        document_position = sum(_qt_text_units(value) + 1 for value in lines[:row])
-        document_position += _qt_text_units(line[:offset])
+        if SOFT_LINE_BREAK in transcript or "\u2029" in transcript:
+            lines = transcript.replace(SOFT_LINE_BREAK, "\n").split("\n")
+            row = max(0, min(len(lines) - 1, grid_row))
+            document_position = sum(_qt_text_units(value) + 1 for value in lines[:row])
+            document_position += _qt_text_units(lines[row][:offset])
+        else:
+            # Qt already indexes normal rows in UTF-16 units. A soft wrap
+            # splits one block across grid rows and needs the path above.
+            document = _required_gui_value(self.output.document(), "terminal text document")
+            row = max(0, min(document.blockCount() - 1, grid_row))
+            block = document.findBlockByNumber(row)
+            document_position = block.position() + _qt_text_units(block.text()[:offset])
         self.output.setProperty("terminalRemoteCursorRow", row)
         self.output.setProperty("terminalRemoteCursorColumn", column)
         self.output.setProperty(

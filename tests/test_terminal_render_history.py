@@ -108,3 +108,25 @@ def test_split_cursor_restore_and_erase_invalidate_completed_rows():
     assert model.styled_fragments()[0].style.foreground == "#cd3131"
     assert model.feed("\x1b[E\x1b[1J") == "\n wo\nthree"
     assert model._cached_render_rows() == tuple(model._render_rows())
+
+
+@pytest.mark.parametrize("reflow", [False, True])
+def test_suffix_styles_and_partial_ranges_match_the_complete_index(reflow):
+    model = AnsiTerminalTranscript(primary_reflow=reflow)
+    indexed = AnsiTerminalTranscript(primary_reflow=reflow)
+    for engine in (model, indexed):
+        engine.set_screen_size(20, 20)
+        engine.feed(
+            "prefix\r\n" * 4
+            + "\x1b[34m界 e\u0301 "
+            + "wrap" * 10
+            + "\x1b[0m\r\n\r\n\x1b[31m尾😀\x1b[0m\r\n"
+        )
+    indexed._cached_render_row_offsets()
+    end = len(model.text())
+    for start in range(end // 2 + 1, end):
+        for stop in (start + 1, start + 3, end):
+            assert model.styled_fragments(start, stop) == indexed.styled_fragments(start, stop)
+    assert model._render_row_offsets_cache is None
+    assert model.styled_fragments(0) == indexed.styled_fragments(0)
+    assert model._render_row_offsets_cache == indexed._render_row_offsets_cache

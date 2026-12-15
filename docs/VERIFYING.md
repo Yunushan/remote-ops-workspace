@@ -397,9 +397,14 @@ python -m pip install --require-hashes --only-binary=:all: --no-deps -r tests/fi
 python -m pytest -q -o faulthandler_timeout=120 -n 3 --dist=loadfile --max-worker-restart=0 --durations=10
 ```
 
-On Windows ARM64, a vcpkg download that fails with the curl TLS connection
-error (35) gets one retry with the same pinned toolchain. Certificate and
-checksum verification stay enabled. A second failure stops the job.
+Windows ARM64 CI and packaging build OpenSSL from the pinned vcpkg checkout.
+The [triplet overlay](../configs/vcpkg-triplets/arm64-windows-static-md.cmake)
+keeps ARM64, static libraries and the dynamic C runtime. It builds only the
+release libraries that the Python extension links. The three CI jobs still
+compile cryptography from source and check the loaded OpenSSL version.
+If a CI download fails with curl TLS connection error 35, it gets one retry
+with the same pinned toolchain. Certificate and checksum verification stay
+enabled. A second failure stops the job.
 
 The stable `Native Windows readiness` job aggregates the native
 Windows ConPTY/OpenSSH and GUI evidence job. Live branch protection must require

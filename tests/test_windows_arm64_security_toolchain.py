@@ -51,7 +51,11 @@ def test_vcpkg_retry_keeps_exact_command_and_propagates_second_result(
     from scripts import ci_install_windows_openssl as installer
 
     triplet = "arm64-windows-static-md"
-    command = ["vcpkg.exe", "install", f"openssl:{triplet}", "--clean-after-build"]
+    overlay = Path("configs/vcpkg-triplets").resolve()
+    command = [
+        "vcpkg.exe", "install", f"openssl:{triplet}", "--clean-after-build",
+        f"--overlay-triplets={overlay}",
+    ]
     events = []
     answers = iter([first, second])
 
@@ -63,6 +67,31 @@ def test_vcpkg_retry_keeps_exact_command_and_propagates_second_result(
     monkeypatch.setattr(installer.time, "sleep", events.append)
     assert installer.install_openssl("vcpkg.exe", triplet) == expected
     assert events == ([command, 5, command] if second else [command])
+
+
+def test_windows_arm64_overlay_builds_only_the_static_release_libraries() -> None:
+    triplet = Path("configs/vcpkg-triplets/arm64-windows-static-md.cmake")
+    settings = [
+        line.strip() for line in triplet.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert settings == [
+        "set(VCPKG_TARGET_ARCHITECTURE arm64)",
+        "set(VCPKG_CRT_LINKAGE dynamic)",
+        "set(VCPKG_LIBRARY_LINKAGE static)",
+        "set(VCPKG_BUILD_TYPE release)",
+    ]
+
+
+@pytest.mark.parametrize("workflow", [
+    "native-candidate-validation.yml", "versioned-unsigned-release.yml", "release.yml",
+])
+def test_windows_packaging_uses_the_same_arm64_overlay(workflow: str) -> None:
+    steps = (Path(".github/workflows") / workflow).read_text(encoding="utf-8").splitlines()
+    assert [line.strip() for line in steps if line.strip().startswith("& $Vcpkg install")] == [
+        '& $Vcpkg install "openssl:arm64-windows-static-md" --clean-after-build '
+        r'"--overlay-triplets=$env:GITHUB_WORKSPACE\configs\vcpkg-triplets"'
+    ]
 
 
 def test_vcpkg_only_recognizes_the_observed_tls_error_and_preserves_output(capsys) -> None:

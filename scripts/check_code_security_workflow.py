@@ -29,8 +29,9 @@ def check_code_security_workflow(workflow: str | None = None) -> list[str]:
         "name: code-security": "clear workflow name",
         "branches: [main]": "main-branch push or pull-request scope",
         "schedule:": "scheduled recurring scan",
-        "concurrency:\n  group: code-security-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true": (
-            "same-ref superseded-run cancellation"
+        "concurrency:\n  group: code-security-${{ github.workflow }}-${{ github.event_name }}-"
+        "${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: true": (
+            "event-scoped same-ref superseded-run cancellation"
         ),
         "security-events: write": "CodeQL security-event permission",
         "actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10": "pinned checkout action",

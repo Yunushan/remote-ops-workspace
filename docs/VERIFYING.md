@@ -420,6 +420,12 @@ The aggregate production gate additionally runs
 that command verifies both the configured branch-protection contexts and the
 latest exact-SHA check run for every required context, rejecting missing,
 incomplete, pending, skipped, stale-SHA, or unsuccessful results.
+Each protected check needs a successful push to the selected branch at the
+release commit. When a weekly CodeQL scan also exists there, both languages
+must pass on the latest scheduled run as well. The verifier checks the app,
+suite, workflow and repository separately for each event. A retry of one
+event cannot replace the results of the other. The two events also use
+separate concurrency groups so the weekly scan cannot cancel a push.
 
 Regenerate README media after GUI preview changes:
 

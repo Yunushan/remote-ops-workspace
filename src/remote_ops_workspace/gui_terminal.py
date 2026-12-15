@@ -50,9 +50,9 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QSizePolicy,
     QStyle,
-    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -163,8 +163,8 @@ def _same_qt_selection(before: str, after: str, start: int, end: int) -> bool:
     return upper <= len(old_units) and upper <= len(new_units) and old_units[lower:upper] == new_units[lower:upper]
 
 
-class TerminalTextEdit(QTextEdit):
-    """Read-only transcript view with a stable remote-terminal cursor overlay."""
+class TerminalTextEdit(QPlainTextEdit):
+    """Lay out visible blocks on demand, retaining ANSI formats and the remote cursor."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -542,8 +542,8 @@ class TerminalPane(QWidget):
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
-        self.output.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
-        # The QTextEdit caret is not the remote PTY cursor.  Leaving it
+        self.output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        # The QPlainTextEdit caret is not the remote PTY cursor.  Leaving it
         # visible makes a tiny blinking mark appear at the document end
         # during tab transitions and Vim redraws, which users perceive as
         # a second miniature terminal.  Remote cursor state is retained by
@@ -557,7 +557,7 @@ class TerminalPane(QWidget):
         )
         document.setUndoRedoEnabled(False)
         # Keep a runaway command or redraw-heavy session from making
-        # QTextEdit's document grow without bound.  The ANSI model
+        # QPlainTextEdit's document grow without bound.  The ANSI model
         # remains authoritative for the terminal screen and scrollback.
         document.setMaximumBlockCount(10_256)
         self.setFocusProxy(self.output)
@@ -987,7 +987,8 @@ class TerminalPane(QWidget):
             self.output.verticalScrollBar(),
             "terminal vertical scroll bar",
         )
-        following = int(value) >= max(0, scroll_bar.maximum() - 2)
+        # QPlainTextEdit scrolls in lines. Moving even one line up leaves live follow.
+        following = int(value) >= scroll_bar.maximum()
         self._terminal_follow_output = following
         if not following:
             self._terminal_force_follow_output = False
@@ -1131,7 +1132,7 @@ class TerminalPane(QWidget):
             selection = self.output.textCursor().selectedText()
             if self.is_terminal_selection_navigation(event):
                 # A terminal still needs a usable local scrollback selection.
-                # Let QTextEdit extend the cursor selection instead of sending
+                # Let QPlainTextEdit extend the cursor selection instead of sending
                 # Shift+Arrow/Home/End/Page keys to the remote PTY.
                 return super().eventFilter(watched, event)
             if (
@@ -2344,7 +2345,7 @@ class TerminalPane(QWidget):
         """Coalesce one event-loop burst before rebuilding the transcript.
 
         Full-screen programs redraw by emitting many small chunks. Feeding
-        every chunk directly into QTextEdit can starve key events and make
+        every chunk directly into QPlainTextEdit can starve key events and make
         the terminal look frozen. A frame-bounded 16 ms timer preserves
         ordering, collapses the burst into one render pass, and leaves time
         for keyboard, resize and tab events when a command floods the PTY.
@@ -2794,7 +2795,7 @@ class TerminalPane(QWidget):
         alternate_screen_active = self.terminal_emulator.alternate_screen_active
         full_redraw_hint = self.terminal_emulator.consume_full_redraw_hint()
         # An alternate-screen application owns a fixed terminal grid, not
-        # the transcript's scrollback.  Keeping QTextEdit's scrollbar
+        # the transcript's scrollback.  Keeping QPlainTextEdit's scrollbar
         # visible while replacing that grid lets Qt change the viewport
         # width and vertical offset between redraws, which produces the
         # one-frame gaps seen during tab switches and Vim repaints.
@@ -2814,7 +2815,7 @@ class TerminalPane(QWidget):
                 alternate_screen_active,
             )
         was_scrolled_to_end = (
-            not alternate_screen_active and scroll_value >= scroll_bar.maximum() - 2
+            not alternate_screen_active and scroll_value >= scroll_bar.maximum()
         )
         follow_output = self._terminal_follow_output or was_scrolled_to_end
         self.output.setProperty(
@@ -2839,7 +2840,7 @@ class TerminalPane(QWidget):
             self.refresh_terminal_input_security(transcript)
             return
         updates_were_enabled = self.output.updatesEnabled()
-        # QTextEdit paints synchronously while its document is edited. A
+        # Editing the terminal document can trigger painting. A
         # single guard for every frame prevents blank intermediate pages,
         # including normal shell output arriving beside an alternate screen.
         self.output.setProperty("terminalAlternateScreenRedraw", True)
@@ -3049,7 +3050,7 @@ class TerminalPane(QWidget):
             return
         if self.terminal_emulator.alternate_screen_active:
             # Alternate-screen applications own the viewport. Moving the
-            # QTextEdit cursor to document end fights Vim's cursor
+            # QPlainTextEdit cursor to document end fights Vim's cursor
             # addressing and produces a visible flash on every redraw.
             self._terminal_scroll_generation += 1
             self._set_terminal_scroll_value(0)

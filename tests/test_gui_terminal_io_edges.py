@@ -993,6 +993,36 @@ def test_background_refresh_callback_and_main_edges(gui_window, monkeypatch, cap
     assert "missing platform plugin" in output
 
 
+def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "one-line-up", role="terminal")
+    pane.append_process_text("log line\r\n" * 400 + "\x1b[31mred\x1b[0m https://example.test/status\r\n")
+    app.processEvents()
+    bar = pane.output.verticalScrollBar()
+    assert bar.maximum() > 2
+    previous = bar.maximum() - 1
+    bar.setValue(previous)
+    assert pane.output.property("terminalFollowOutput") is False
+    pane.append_process_text("more log lines\r\n" * 10)
+    app.processEvents()
+    assert bar.value() == previous
+    assert pane.output.property("terminalFollowOutput") is False
+
+    block = pane.output.document().findBlockByNumber(400)
+    assert block.text() == "red https://example.test/status"
+    cursor = QTextCursor(block)
+    cursor.setPosition(block.position() + 1)
+    assert cursor.charFormat().foreground().color().name() == "#cd3131"
+    cursor.setPosition(block.position() + 5)
+    assert cursor.charFormat().anchorHref() == "https://example.test/status"
+    pane.scroll_terminal_to_end()
+    app.processEvents()
+    assert bar.value() == bar.maximum()
+
+
 def test_terminal_scroll_follows_normal_output_but_not_vim_edges(gui_window) -> None:
     app, window = gui_window
     pane = _new_pane(window)

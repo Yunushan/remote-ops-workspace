@@ -490,11 +490,11 @@ def run(
         source.setProperty("tabPaintProbeRole", "source")
         target.setProperty("tabPaintProbeRole", "target")
         source.output.setStyleSheet(
-            "QPlainTextEdit#terminalOutput { background: #003366; color: #f4fbff; "
+            "#terminalOutput { background: #003366; color: #f4fbff; "
             "border: 4px solid #19a7ce; }"
         )
         target.output.setStyleSheet(
-            "QPlainTextEdit#terminalOutput { background: #663300; color: #fff8e8; "
+            "#terminalOutput { background: #663300; color: #fff8e8; "
             "border: 4px solid #ffb000; }"
         )
         source_index = window.add_workspace_tab(

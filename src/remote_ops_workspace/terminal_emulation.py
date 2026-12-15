@@ -195,6 +195,11 @@ class AnsiTerminalTranscript:
         init=False,
         repr=False,
     )
+    # The non-reflowing transcript never wraps a completed row. Its display
+    # text and styles stay valid until we edit or discard that source row.
+    _completed_render_rows: list[tuple[str, list[AnsiTextStyle]]] = field(
+        default_factory=list, init=False, repr=False, compare=False,
+    )
     _render_row_offsets_cache: tuple[int, ...] | None = field(
         default=None,
         init=False,
@@ -390,7 +395,7 @@ class AnsiTerminalTranscript:
         as raw escape characters or control payloads.
         """
 
-        self._invalidate_render_cache()
+        self._invalidate_render_cache(keep_completed=True)
         self._full_redraw_hint = False
         if directory_report is None:
             self._observe_escape = False
@@ -632,7 +637,9 @@ class AnsiTerminalTranscript:
             )
         return tuple(fragments)
 
-    def _invalidate_render_cache(self) -> None:
+    def _invalidate_render_cache(self, *, keep_completed: bool = False) -> None:
+        if not keep_completed:
+            self._completed_render_rows.clear()
         self._render_revision += 1
         self._render_rows_cache = None
         self._render_row_offsets_cache = None
@@ -716,19 +723,14 @@ class AnsiTerminalTranscript:
                 projected.append(_display_cells(cells, styles))
             self._render_rows_cache = tuple(projected)
         if self._render_rows_cache is None:
-            self._render_rows_cache = tuple(
-                [
-                    *(
-                        _display_cells(line, styles)
-                        for line, styles in zip(
-                            self._lines,
-                            self._line_styles,
-                            strict=True,
-                        )
-                    ),
-                    _display_cells(self._line, self._styles),
-                ]
+            cached = self._completed_render_rows
+            first = len(cached)
+            cached.extend(
+                _display_cells(line, styles)
+                for line, styles in zip(self._lines[first:], self._line_styles[first:], strict=True)
             )
+            # Never reuse the mutable line, even when its text did not change.
+            self._render_rows_cache = (*cached, _display_cells(self._line, self._styles))
         return self._render_rows_cache
 
     def _cached_render_row_offsets(self) -> tuple[int, ...]:
@@ -867,6 +869,7 @@ class AnsiTerminalTranscript:
         # used by subsequent text, so treating every colour escape as a full
         # repaint makes fast terminal programs unnecessarily sluggish.
         if command not in {"m", "n", "c"}:
+            self._completed_render_rows.clear()
             self._full_redraw_hint = True
             self._alternate_margin_written = False
         if private and command in {"h", "l"} and any(
@@ -1377,6 +1380,9 @@ class AnsiTerminalTranscript:
         )
         if self._normal_cursor_row == len(self._lines):
             return self._line, self._styles
+        # A restored cursor (including ESC 8) may edit a completed row
+        # without a new CSI control in the same feed.
+        del self._completed_render_rows[self._normal_cursor_row:]
         return (
             self._lines[self._normal_cursor_row],
             self._line_styles[self._normal_cursor_row],
@@ -1648,6 +1654,7 @@ class AnsiTerminalTranscript:
         if overflow > 0:
             del self._lines[:overflow]
             del self._line_styles[:overflow]
+            del self._completed_render_rows[:overflow]
             self._discarded_scrollback_rows += overflow
             top_row, top_column = self._primary_view_start
             self._primary_view_start = (top_row - overflow, top_column) if top_row >= overflow else (0, 0)

@@ -993,6 +993,60 @@ def test_background_refresh_callback_and_main_edges(gui_window, monkeypatch, cap
     assert "missing platform plugin" in output
 
 
+@pytest.mark.parametrize("action", ["live", "scrolled", "selected"])
+def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
+    gui_window, monkeypatch, action,
+) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    index = window.tabs.addTab(pane, "Hidden output")
+    window.tabs.setCurrentIndex(index)
+    pane.append_process_text("first\r\n" * 400)
+    app.processEvents()
+    other = _new_pane(window)
+    window.tabs.setCurrentIndex(window.tabs.addTab(other, "Foreground"))
+    app.processEvents()
+    assert not pane.isVisible()
+    scroll = pane.scroll_terminal_to_end
+    calls = []
+
+    def count_scroll():
+        calls.append(True)
+        scroll()
+
+    monkeypatch.setattr(pane, "scroll_terminal_to_end", count_scroll)
+    for chunk in ("new output\r\n", "\x1b[32mready\x1b[0m\r\n", "Password: "):
+        pane.append_process_text(chunk)
+    assert not calls
+    assert pane._follow_terminal_on_show
+    assert pane.output.toPlainText().endswith("new output\nready\nPassword: ")
+    assert pane._secret_prompt_active
+    bar = pane.output.verticalScrollBar()
+    if action == "scrolled":
+        bar.setValue(0)
+        assert not pane._terminal_follow_output
+    if action == "selected":
+        cursor = QTextCursor(pane.output.document())
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        pane.output.setTextCursor(cursor)
+
+    window.tabs.setCurrentIndex(index)
+    app.processEvents()
+    assert pane.isVisible()
+    assert not pane._follow_terminal_on_show
+    if action == "live":
+        assert calls == [True]
+        assert bar.value() == bar.maximum()
+    elif action == "scrolled":
+        assert not calls
+        assert bar.value() == 0
+    else:
+        assert not calls
+        assert pane.output.textCursor().selectedText() == "first"
+
+
 def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 

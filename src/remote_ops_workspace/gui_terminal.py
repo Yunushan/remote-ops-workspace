@@ -480,6 +480,7 @@ class TerminalPane(QWidget):
         self._terminal_scroll_generation = 0
         self._terminal_scroll_settle_generation = 0
         self._terminal_scroll_closed = False
+        self._follow_terminal_on_show = False
         self._terminal_follow_output = True
         self._terminal_scroll_programmatic = 0
         self._terminal_force_follow_output = False
@@ -892,6 +893,13 @@ class TerminalPane(QWidget):
         """Attach a host callback for interactive auth-prompt transitions."""
 
         self._authentication_change_handler = handler
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._follow_terminal_on_show:
+            self._follow_terminal_on_show = False
+            if self._terminal_follow_output and not self.output.textCursor().hasSelection():
+                self.scroll_terminal_to_end()
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -1778,6 +1786,7 @@ class TerminalPane(QWidget):
         """Prevent deferred restart work while a tab or window is closing."""
 
         self._terminal_scroll_closed = True
+        self._follow_terminal_on_show = False
         self._terminal_scroll_generation += 1
         self._terminal_scroll_timer.stop()
         self.setProperty("terminalClosing", True)
@@ -2707,6 +2716,7 @@ class TerminalPane(QWidget):
 
     def _clear_terminal_document(self) -> None:
         self.output.clear()
+        self._follow_terminal_on_show = False
         self._rendered_terminal_text = ""
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row = None
@@ -2864,6 +2874,7 @@ class TerminalPane(QWidget):
         self._rendered_terminal_text = transcript
         self._rendered_terminal_revision = terminal_revision
         self._rendered_terminal_start_row = start_row
+        self._follow_terminal_on_show = False
         if alternate_screen_active:
             # The retained screen is a viewport, not scrollback.  Always
             # anchor it at row zero even if the previous shell page had a
@@ -2886,6 +2897,12 @@ class TerminalPane(QWidget):
             self._terminal_follow_output = follow_output
             self.output.setProperty("terminalFollowOutput", follow_output)
             self.output.setProperty("terminalSelectionPreservedOnOutput", True)
+        elif follow_output and self.parentWidget() is not None and not self.isVisible():
+            # Keep the hidden document, styles and prompt state current. Moving
+            # the viewport would force layout of every newly appended block.
+            self._terminal_follow_output = True
+            self._follow_terminal_on_show = True
+            self.output.setProperty("terminalFollowOutput", True)
         elif follow_output:
             self.scroll_terminal_to_end()
         else:

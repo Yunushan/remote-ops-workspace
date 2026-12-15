@@ -4,9 +4,13 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.Versioning;
 using System.Windows.Forms;
 
+[assembly: TargetFramework(".NETFramework,Version=v4.0")]
+[assembly: AssemblyTitle("Remote Ops Workspace XP Host")]
 [assembly: AssemblyProduct("Remote Ops Workspace")]
+[assembly: AssemblyVersion("@VERSION@.0")]
 [assembly: AssemblyFileVersion("@VERSION@")]
 [assembly: AssemblyInformationalVersion("@VERSION@")]
 
@@ -14,7 +18,7 @@ namespace RemoteOpsWorkspace.XpHost
 {
     internal static class Program
     {
-        private const string ProductVersion = "@VERSION@";
+        private static readonly string ProductVersion = typeof(Program).Assembly.GetName().Version.ToString(3);
         private const int ProbeTimeoutMilliseconds = 3000;
 
         [STAThread]

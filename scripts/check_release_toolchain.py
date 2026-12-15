@@ -474,9 +474,10 @@ def check_workflow(
     for snippet, label in {
         f'$VcpkgCommit = "{vcpkg_commit}"': "pinned Windows ARM64 vcpkg commit",
         "git -C $VcpkgRoot checkout --detach $VcpkgCommit": "detached pinned vcpkg checkout",
-        f'& $Vcpkg install "openssl:{triplet}" --clean-after-build': (
-            f"OpenSSL {openssl_version} ARM64 vcpkg install"
-        ),
+        (
+            f'& $Vcpkg install "openssl:{triplet}" --clean-after-build '
+            r'"--overlay-triplets=$env:GITHUB_WORKSPACE\configs\vcpkg-triplets"'
+        ): f"OpenSSL {openssl_version} ARM64 vcpkg install with release libraries only",
         f'installed\\{triplet}': "architecture-correct ARM64 OpenSSL root",
         '$env:OPENSSL_DIR = $OpenSslRoot': "explicit OpenSSL source-build root",
         '$env:OPENSSL_STATIC = "1"': "static OpenSSL linkage policy",

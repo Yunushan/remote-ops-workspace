@@ -150,7 +150,7 @@
           "windows-arm64"
         ],
         "linkage": "static",
-        "purpose": "Architecture-correct OpenSSL used only for the cryptography 50 Windows ARM64 source build; weak cipher features remain disabled."
+        "purpose": "Static release libraries for the Windows ARM64 cryptography source build. Weak cipher features remain disabled."
       }
     ],
     "linux": [

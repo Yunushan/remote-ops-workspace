@@ -361,6 +361,14 @@ def test_release_toolchain_checker_requires_arm64_openssl_hardening() -> None:
     assert any("no untracked vendored OpenSSL fallback" in error for error in errors)
 
 
+def test_release_toolchain_requires_arm64_overlay() -> None:
+    checker = _load_release_toolchain_checker()
+    manifest = json.loads(Path("configs/release_toolchain.json").read_text(encoding="utf-8"))
+    workflow = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
+    errors = checker.check_workflow(manifest, workflow.replace("--overlay-triplets=", "--overlay-ports="))
+    assert any("ARM64 vcpkg install" in error for error in errors)
+
+
 def test_release_toolchain_checker_requires_pinned_arm64_build_isolation_policy() -> None:
     checker = _load_release_toolchain_checker()
     manifest = json.loads(Path("configs/release_toolchain.json").read_text(encoding="utf-8"))

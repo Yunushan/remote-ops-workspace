@@ -20,12 +20,12 @@ import sys
 from collections.abc import Mapping
 from fnmatch import fnmatchcase
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .check_platform_evidence_source_ref import resolve_tag_commit
     from .github_evidence_pages import collect_evidence_pages
 else:
@@ -299,20 +299,9 @@ def audit_check_runs(
     created by another GitHub App cannot satisfy the production gate.
     """
 
-    raw_runs = payload.get("check_runs")
-    if not isinstance(raw_runs, list):
-        return ["check-runs response must contain check_runs"]
-    total_count = payload.get("total_count")
-    if not isinstance(total_count, int) or isinstance(total_count, bool) or total_count < 0:
-        return ["check-runs response must contain a non-negative integer total_count"]
-    # The live request intentionally asks for one 100-item page. Refuse to
-    # certify a truncated response instead of treating unseen checks as green.
-    if total_count != len(raw_runs):
-        return [
-            "check-runs response is incomplete or inconsistent: "
-            f"total_count={total_count}, received={len(raw_runs)}"
-        ]
-
+    raw_runs, run_errors = _complete_evidence_rows(payload, key="check_runs", label="check-runs")
+    if run_errors:
+        return run_errors
     suites, suite_errors = _complete_evidence_rows(
         check_suites_payload,
         key="check_suites",
@@ -345,11 +334,7 @@ def audit_check_runs(
         ):
             errors.append(f"required check run identity is invalid: {check}")
             continue
-        candidates = [
-            run
-            for run in raw_runs
-            if isinstance(run, dict) and run.get("name") == check
-        ]
+        candidates = [run for run in raw_runs if run.get("name") == check]
         if not candidates:
             errors.append(f"required check run missing for SHA {sha}: {check}")
             continue
@@ -367,96 +352,146 @@ def audit_check_runs(
                 f"({expected_slug}); observed apps={observed}"
             )
             continue
-        if any(not _positive_int(run.get("id")) for run in authentic):
-            errors.append(f"required check run ids must be positive integers: {check}")
-            continue
-        latest = max(authentic, key=lambda run: cast(int, run["id"]))
-        actual_sha = latest.get("head_sha")
-        if not isinstance(actual_sha, str) or actual_sha.lower() != expected_sha:
-            errors.append(
-                f"required check run {check} is not bound to SHA {sha}: "
-                f"got {actual_sha!r}"
-            )
-        if latest.get("status") != "completed":
-            errors.append(
-                f"required check run {check} status must be completed, "
-                f"got {latest.get('status')!r}"
-            )
-        if latest.get("conclusion") != "success":
-            errors.append(
-                f"required check run {check} conclusion must be success, "
-                f"got {latest.get('conclusion')!r}"
-            )
-
-        suite_ref = latest.get("check_suite")
-        suite_id = suite_ref.get("id") if isinstance(suite_ref, dict) else None
-        if not _positive_int(suite_id):
-            errors.append(f"required check run {check} has no valid check_suite.id")
-            continue
-        suite = suite_by_id.get(cast(int, suite_id))
-        if suite is None:
-            errors.append(f"required check run {check} check suite {suite_id} is missing")
-        else:
-            if not _app_matches(suite.get("app"), identity):
-                errors.append(
-                    f"required check run {check} check suite {suite_id} is not owned by "
-                    f"app_id {expected_app_id} ({expected_slug})"
-                )
-            suite_sha = suite.get("head_sha")
-            if not isinstance(suite_sha, str) or suite_sha.lower() != expected_sha:
-                errors.append(
-                    f"required check run {check} check suite {suite_id} is not bound to SHA {sha}"
-                )
-
-        actions_run_id = _actions_run_id(latest.get("details_url"), repository)
-        if actions_run_id is None:
-            errors.append(
-                f"required check run {check} details_url is not a repository GitHub Actions job"
-            )
-            continue
-        workflow = workflow_by_id.get(actions_run_id)
-        if workflow is None:
-            errors.append(
-                f"required check run {check} GitHub Actions run {actions_run_id} is missing"
-            )
-            continue
-        expected_repository = repository.casefold() if repository else None
-        workflow_head_sha = workflow.get("head_sha")
-        checks = {
-            "check_suite_id": (workflow.get("check_suite_id"), suite_id),
-            "head_sha": (
-                workflow_head_sha.lower()
-                if isinstance(workflow_head_sha, str)
-                else workflow_head_sha,
-                expected_sha,
-            ),
-            "head_branch": (workflow.get("head_branch"), branch),
-            "event": (workflow.get("event"), "push"),
-            "status": (workflow.get("status"), "completed"),
-            "conclusion": (workflow.get("conclusion"), "success"),
+        # Check names are shared across CodeQL triggers. A weekly run is
+        # additional evidence, never a substitute for the main push.
+        workflows_for_check = {
+            run_id: workflow for run_id, workflow in workflow_by_id.items()
+            if _workflow_path_matches(workflow.get("path"), expected_workflow, branch)
         }
-        for field, (actual, expected) in checks.items():
-            if actual != expected:
-                errors.append(
-                    f"required check run {check} workflow run {actions_run_id} {field} "
-                    f"must be {expected!r}, got {actual!r}"
-                )
-        workflow_path = workflow.get("path")
-        if not _workflow_path_matches(workflow_path, expected_workflow, branch):
-            errors.append(
-                f"required check run {check} workflow run {actions_run_id} path must identify "
-                f"{expected_workflow!r} on {branch!r}, got {workflow_path!r}"
+        scheduled_ids = {
+            run_id for run_id, workflow in workflows_for_check.items()
+            if expected_workflow == ".github/workflows/codeql.yml" and workflow.get("event") == "schedule"
+        }
+        by_event: dict[str, list[dict[str, Any]]] = {"push": []}
+        if scheduled_ids:
+            by_event["schedule"] = []
+        for run in authentic:
+            run_id = _actions_run_id(run.get("details_url"), repository)
+            # Unknown identities must still face the full push validation.
+            event = "schedule" if run_id in scheduled_ids else "push"
+            by_event[event].append(run)
+
+        for event, matches in by_event.items():
+            if not matches:
+                errors.append(f"required check run {check} missing {event} evidence for SHA {sha}")
+                continue
+            latest = max(matches, key=lambda run: cast(int, run["id"]))
+            latest_workflow_id = max(
+                (key for key, row in workflows_for_check.items() if row.get("event") == event),
+                default=None,
             )
-        for field in ("repository", "head_repository"):
-            actual_repository = _repository_name(workflow.get(field))
-            if expected_repository is None or (
-                not isinstance(actual_repository, str)
-                or actual_repository.casefold() != expected_repository
+            if (
+                latest_workflow_id is not None
+                and _actions_run_id(latest.get("details_url"), repository) != latest_workflow_id
             ):
-                errors.append(
-                    f"required check run {check} workflow run {actions_run_id} {field} "
-                    f"must be {repository!r}, got {actual_repository!r}"
-                )
+                errors.append(f"required check run {check} does not identify latest {event} run {latest_workflow_id}")
+            errors.extend(_audit_check_result(
+                latest, check, identity, event, expected_sha, repository, branch, suite_by_id, workflow_by_id,
+            ))
+    return errors
+
+
+def _audit_check_result(
+    latest: dict[str, Any],
+    check: str,
+    identity: Mapping[str, Any],
+    event: str,
+    expected_sha: str,
+    repository: str | None,
+    branch: str,
+    suite_by_id: dict[int, dict[str, Any]],
+    workflow_by_id: dict[int, dict[str, Any]],
+) -> list[str]:
+    errors: list[str] = []
+    if event == "schedule":
+        check = f"{check} (schedule)"
+    actual_sha = latest.get("head_sha")
+    if not isinstance(actual_sha, str) or actual_sha.lower() != expected_sha:
+        errors.append(
+            f"required check run {check} is not bound to SHA {expected_sha}: "
+            f"got {actual_sha!r}"
+        )
+    if latest.get("status") != "completed":
+        errors.append(
+            f"required check run {check} status must be completed, "
+            f"got {latest.get('status')!r}"
+        )
+    if latest.get("conclusion") != "success":
+        errors.append(
+            f"required check run {check} conclusion must be success, "
+            f"got {latest.get('conclusion')!r}"
+        )
+
+    suite_ref = latest.get("check_suite")
+    suite_id = suite_ref.get("id") if isinstance(suite_ref, dict) else None
+    if not _positive_int(suite_id):
+        errors.append(f"required check run {check} has no valid check_suite.id")
+        return errors
+    suite = suite_by_id.get(cast(int, suite_id))
+    if suite is None:
+        errors.append(f"required check run {check} check suite {suite_id} is missing")
+    else:
+        if not _app_matches(suite.get("app"), identity):
+            errors.append(
+                f"required check run {check} check suite {suite_id} is not owned by "
+                f"app_id {identity['app_id']} ({identity['app_slug']})"
+            )
+        suite_sha = suite.get("head_sha")
+        if not isinstance(suite_sha, str) or suite_sha.lower() != expected_sha:
+            errors.append(
+                f"required check run {check} check suite {suite_id} is not bound to SHA {expected_sha}"
+            )
+
+    actions_run_id = _actions_run_id(latest.get("details_url"), repository)
+    if actions_run_id is None:
+        errors.append(
+            f"required check run {check} details_url is not a repository GitHub Actions job"
+        )
+        return errors
+    workflow = workflow_by_id.get(actions_run_id)
+    if workflow is None:
+        errors.append(
+            f"required check run {check} GitHub Actions run {actions_run_id} is missing"
+        )
+        return errors
+    expected_repository = repository.casefold() if repository else None
+    workflow_head_sha = workflow.get("head_sha")
+    checks = {
+        "check_suite_id": (workflow.get("check_suite_id"), suite_id),
+        "head_sha": (
+            workflow_head_sha.lower()
+            if isinstance(workflow_head_sha, str)
+            else workflow_head_sha,
+            expected_sha,
+        ),
+        "head_branch": (workflow.get("head_branch"), branch),
+        "event": (workflow.get("event"), event),
+        "status": (workflow.get("status"), "completed"),
+        "conclusion": (workflow.get("conclusion"), "success"),
+    }
+    for field, (actual, expected) in checks.items():
+        if actual != expected:
+            errors.append(
+                f"required check run {check} workflow run {actions_run_id} {field} "
+                f"must be {expected!r}, got {actual!r}"
+            )
+    workflow_path = workflow.get("path")
+    expected_workflow = identity["workflow_path"]
+    if not _workflow_path_matches(workflow_path, expected_workflow, branch):
+        errors.append(
+            f"required check run {check} workflow run {actions_run_id} path must identify "
+            f"{expected_workflow!r} on {branch!r}, got {workflow_path!r}"
+        )
+    for field in ("repository", "head_repository"):
+        actual_repository = _repository_name(workflow.get(field))
+        if expected_repository is None or (
+            not isinstance(actual_repository, str)
+            or actual_repository.casefold() != expected_repository
+        ):
+            errors.append(
+                f"required check run {check} workflow run {actions_run_id} {field} "
+                f"must be {repository!r}, got {actual_repository!r}"
+            )
     return errors
 
 
@@ -700,7 +735,11 @@ def fetch_check_suites(repository: str, sha: str) -> dict[str, Any]:
 
 def fetch_workflow_runs(repository: str, sha: str, branch: str) -> dict[str, Any]:
     url = f"https://api.github.com/repos/{repository}/actions/runs"
-    return _fetch_evidence_listing(url, "workflow_runs", branch=branch, event="push", head_sha=sha)
+    rows: list[dict[str, Any]] = []
+    for event in ("push", "schedule"):
+        payload = _fetch_evidence_listing(url, "workflow_runs", branch=branch, event=event, head_sha=sha)
+        rows.extend(payload["workflow_runs"])
+    return {"total_count": len(rows), "workflow_runs": rows}
 
 
 def fetch_tag_rulesets(repository: str) -> dict[str, Any]:

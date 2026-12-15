@@ -23,6 +23,12 @@ def test_code_security_workflow_requires_superseded_run_cancellation() -> None:
     assert any("superseded-run cancellation" in error for error in errors)
 
 
+def test_weekly_codeql_cannot_cancel_the_required_push() -> None:
+    checker = _load_checker()
+    workflow = checker.WORKFLOW.read_text(encoding="utf-8").replace("${{ github.event_name }}-", "")
+    assert any("event-scoped" in error for error in checker.check_code_security_workflow(workflow))
+
+
 def test_code_security_workflow_requires_pinned_codeql_analysis() -> None:
     checker = _load_checker()
     workflow = Path(".github/workflows/codeql.yml").read_text(encoding="utf-8").replace(

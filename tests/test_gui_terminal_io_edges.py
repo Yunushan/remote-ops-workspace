@@ -380,6 +380,24 @@ def test_remote_cursor_paints_each_shape_and_obeys_desktop_blink_setting(gui_win
         assert changed_pixels() == (True, True, True)
 
 
+def test_terminal_cursor_flash_subscription_ends_with_the_editor(gui_window) -> None:
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    from remote_ops_workspace.gui_terminal import TerminalTextEdit
+
+    app, _window = gui_window
+    hints = app.styleHints()
+    assert hints is not None
+    initial = hints.receivers(hints.cursorFlashTimeChanged)
+    for _ in range(3):
+        output = TerminalTextEdit()
+        assert hints.receivers(hints.cursorFlashTimeChanged) > initial
+        output.deleteLater()
+        QCoreApplication.sendPostedEvents(output, QEvent.Type.DeferredDelete)
+        # Releasing a terminal must not require a later system settings change.
+        assert hints.receivers(hints.cursorFlashTimeChanged) == initial
+
+
 def test_terminal_auth_prompt_transitions_are_notified_once(gui_window) -> None:
     _app, window = gui_window
     pane_without_handler = _new_pane(window)

@@ -23,6 +23,7 @@ from PyQt6.QtCore import (
     QTimer,
     QUrl,
     pyqtSignal,
+    pyqtSlot,
 )
 from PyQt6.QtGui import (
     QClipboard,
@@ -240,6 +241,9 @@ class TerminalTextEdit(QPlainTextEdit):
         )
         self._sync_remote_cursor_blink()
 
+    # QStyleHints outlives every tab. A Qt slot lets Qt disconnect the
+    # editor on destruction even if the flash interval never changes.
+    @pyqtSlot()
     def _sync_remote_cursor_blink(self) -> None:
         flash_time = QApplication.cursorFlashTime() if self._remote_cursor_style[1] else 0
         if self._remote_cursor_visible and self.isVisible() and flash_time > 0:

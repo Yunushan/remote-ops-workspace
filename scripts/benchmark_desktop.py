@@ -1,0 +1,479 @@
+"""Visible Qt terminal benchmark with isolated, synthetic local echo processes.
+
+Invoke with python scripts/benchmark_desktop.py. No remote session data is used.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import platform
+import struct
+import sys
+import tempfile
+from pathlib import Path
+from time import perf_counter, sleep
+
+START = perf_counter()
+HERE = Path(__file__).resolve()
+if __name__ == "__main__":
+    sys.path[:0] = [str(HERE.parents[1] / "src"), str(HERE.parents[1])]
+
+from scripts.benchmark_terminal import BATCH, COLOR, GRID, LINE, p95  # noqa: E402
+
+PERIOD = 0.25
+READY = b"ready\r\n" * 40 + b"ROW-READY\r\n"
+MARK = b"ROW-ECHO-"
+SCHEDULE = struct.Struct("!dI")
+
+
+def frame(number: int) -> bytes:
+    """Keep the reply visible in the final complete line of every 16 KiB frame."""
+    tail = b"\r\n" + MARK + b"%06d\r\n" % number
+    unit = (COLOR if number % 2 else LINE).encode()
+    repeats, extra = divmod(BATCH - len(tail), len(unit))
+    return unit * repeats + b" " * extra + tail
+
+
+def produce() -> None:
+    sys.stdout.buffer.write(READY)
+    sys.stdout.buffer.flush()
+    while token := sys.stdin.buffer.read(6):
+        if token == b"stream":
+            start, count = SCHEDULE.unpack(sys.stdin.buffer.read(SCHEDULE.size))
+            for n in range(count):
+                sleep(max(0, start + PERIOD * n - perf_counter()))
+                sys.stdout.buffer.write(frame(n))
+                sys.stdout.buffer.flush()
+        elif len(token) == 6 and token.isdigit():
+            sys.stdout.buffer.write(frame(int(token)))
+            sys.stdout.buffer.flush()
+        else:
+            return
+
+
+def wait(seconds: float) -> None:
+    from PyQt6.QtCore import QEventLoop, Qt, QTimer
+
+    loop = QEventLoop()
+    QTimer.singleShot(max(0, math.ceil(seconds * 1000)), Qt.TimerType.PreciseTimer, loop.quit)
+    loop.exec()
+
+
+def until(test, description: str, limit: float = 12.0) -> None:
+    deadline = perf_counter() + limit
+    while not test():
+        if perf_counter() >= deadline:
+            raise TimeoutError(description)
+        wait(0.002)
+
+
+def visible_marker(editor, event) -> str:
+    from PyQt6.QtGui import QTextCursor
+
+    if not editor.isVisible() or editor.property("terminalTabPaintFrozen"):
+        return ""
+    block = editor.document().lastBlock()
+    if not block.text():
+        block = block.previous()
+    marker = block.text()
+    if not marker.startswith("ROW-"):
+        return ""
+    rect = editor.cursorRect(QTextCursor(block))
+    if not editor.viewport().rect().intersects(rect) or not event.region().intersects(rect):
+        return ""
+    return marker
+
+
+class Probe:
+    """Observe completed paints and bytes delivered to the real terminal decoder."""
+
+    def __init__(self, pane):
+        self.pane = pane
+        self.paint = 0
+        self.ready = None
+        self.pending = {}
+        self.latency = {}
+        self.roll = hashlib.sha256()
+        self.bytes = 0
+        self.max_queued = 0
+        original = pane.append_decoded_process_output
+
+        def receive(data):
+            self.roll.update(data)
+            self.bytes += len(data)
+            self.max_queued = max(self.max_queued, len(pane._process_output_buffer))
+            original(data)
+
+        pane.append_decoded_process_output = receive
+        pane.output.benchmark_probe = self
+
+    def painted(self, editor, event) -> None:
+        if editor.property("terminalTabPaintFrozen"):
+            return
+        now = perf_counter()
+        self.paint += 1
+        if not self.pending and self.ready is not None:
+            return
+        marker = visible_marker(editor, event)
+        if marker == "ROW-READY" and self.ready is None:
+            self.ready = now
+        if marker in self.pending:
+            seq, sent = self.pending.pop(marker)
+            self.latency[seq] = (now - sent) * 1000
+
+    def request(self, number: int) -> float:
+        command = b"%06d" % number
+        sent = perf_counter()
+        self.pending[(MARK + command).decode()] = number, sent
+        self.pane.send_raw_input(command)
+        if self.pane.output.property("terminalLastInputBytesAccepted") != len(command):
+            raise RuntimeError("local echo input rejected")
+        return sent
+
+
+def observe_paints():
+    from remote_ops_workspace import gui_terminal
+
+    class TimedEdit(gui_terminal.TerminalTextEdit):
+        def paintEvent(self, event):  # noqa: N802
+            super().paintEvent(event)
+            if probe := getattr(self, "benchmark_probe", None):
+                probe.painted(self, event)
+
+    gui_terminal.TerminalTextEdit = TimedEdit
+
+
+def open_session(window, index):
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    plan = TerminalPanePlan(
+        title=f"Local echo {index + 1}",
+        command=[sys.executable, "-I", "-B", str(HERE), "--producer"],
+        source="benchmark",
+    )
+    window.open_terminal_tab(plan)
+    pane = window.tabs.currentWidget()
+    probe = Probe(pane)
+    try:
+        until(lambda: probe.ready is not None, "local echo prompt was not painted")
+    except TimeoutError:
+        pane.prepare_for_close()
+        pane.stop()
+        raise
+    return probe
+
+
+def size_window(window, probe):
+    pane = probe.pane
+    window.workspace.setSizes([1, 0])
+    wait(0.25)
+    cell_w, cell_h = pane.terminal_cell_size()
+    margin = int(2 * pane.output.document().documentMargin())
+    for _ in range(6):
+        size = pane.output_viewport.size()
+        dx = GRID[0] * cell_w + margin + cell_w // 2 - size.width()
+        dy = GRID[1] * cell_h + margin + cell_h // 2 - size.height()
+        window.resize(window.width() + dx, window.height() + dy)
+        wait(0.24)
+        if dimensions(probe) == GRID:
+            return
+    raise RuntimeError(f"could not establish a {GRID} grid, got {dimensions(probe)}")
+
+
+def dimensions(probe):
+    model = probe.pane.terminal_emulator
+    return model._screen_columns, model._screen_rows
+
+
+def close_sessions(window, probes):
+    for probe in probes:
+        if probe.pane.is_running():
+            probe.pane.process.write(b"finish")
+    until(lambda: all(not x.pane.is_running() for x in probes), "live child after close")
+    until(lambda: not any(x.pane.process_output_pending() for x in probes), "undrained EOF")
+    for probe in probes:
+        # Release the instrumentation callbacks before Qt deletes the pane.
+        del probe.pane.append_decoded_process_output
+        del probe.pane.output.benchmark_probe
+        window.close_tab(window.tabs.indexOf(probe.pane))
+    wait(0.08)
+
+
+def resources(probes):
+    """Sample the benchmark and its own child processes on the Windows reference host."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Memory(ctypes.Structure):
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("faults", wintypes.DWORD),
+            ("peak", ctypes.c_size_t),
+            ("resident", ctypes.c_size_t),
+            ("other", ctypes.c_size_t * 6),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    memory = ctypes.WinDLL("psapi", use_last_error=True)
+    cpu = 0
+    rss = 0
+    for pid in [os.getpid(), *(p.pane.process.processId() for p in probes)]:
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        handle = wintypes.HANDLE(handle)
+        try:
+            counters = Memory()
+            counters.size = ctypes.sizeof(counters)
+            if not memory.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.size):
+                raise ctypes.WinError(ctypes.get_last_error())
+            times = [ctypes.c_uint64() for _ in range(4)]
+            if not kernel.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            cpu += times[2].value + times[3].value
+            rss += counters.resident
+        finally:
+            kernel.CloseHandle(handle)
+    return {"cpu_s": cpu / 1e7, "rss_bytes": rss}
+
+
+def interaction(window, probes, smoke):
+    """Measure idle, tab and design changes after the echo processes have settled."""
+
+    def switched(probe, old):
+        return (
+            probe.paint > old
+            and probe.pane.output.isVisible()
+            and not probe.pane.output.property("terminalTabPaintFrozen")
+            and not window.property("designTransitionActive")
+            and not window.tabs.property("terminalTabTransitionActive")
+        )
+
+    before = resources(probes)
+    start = perf_counter()
+    wait(1 if smoke else 60)
+    duration = perf_counter() - start
+    after = resources(probes)
+    idle = None
+    if before and after:
+        idle = 100 * (after["cpu_s"] - before["cpu_s"]) / (duration * (os.cpu_count() or 1))
+
+    tabs = []
+    for i in range(4 if smoke else 30):
+        dest = probes[(i + 1) % len(probes)]
+        old = dest.paint
+        start = perf_counter()
+        window.set_workspace_tab_index(window.tabs.indexOf(dest.pane))
+        until(lambda: switched(dest, old), "destination tab paint")  # noqa: B023
+        tabs.append((perf_counter() - start) * 1000)
+        wait(0.05)
+
+    presets = []
+    for _ in range(1 if smoke else 10):
+        start = perf_counter()
+        for preset in ("mobaxterm", "native"):
+            old = dest.paint
+            window.set_design_preset(preset)
+            until(lambda: switched(dest, old), "preset paint")  # noqa: B023
+            if window.current_design_id() != preset:
+                raise RuntimeError("preset change was ignored")
+        presets.append((perf_counter() - start) * 1000)
+        wait(0.1)
+
+    cycles = []
+    for i in range(2 if smoke else 10):
+        one = open_session(window, len(probes) + i)
+        close_sessions(window, [one])
+        cycles.append(resources(probes))
+    return {
+        "idle_s": duration,
+        "idle_cpu_pct": idle,
+        "idle_start": before,
+        "idle_end": after,
+        "tab_ms": tabs,
+        "preset_ms": presets,
+        "p95_tab_ms": p95(tabs),
+        "p95_preset_ms": p95(presets),
+        "after_close": cycles,
+    }
+
+
+def run_load(probes, warm, count):
+    from PyQt6.QtCore import Qt, QTimer
+
+    front = probes[0]
+    beats = []
+    timer = QTimer()
+    timer.setTimerType(Qt.TimerType.PreciseTimer)
+    timer.timeout.connect(lambda: beats.append(perf_counter()))
+    timer.start(10)
+    usage = []
+    # Give each background process a staggered absolute schedule. A blocked
+    # GUI cannot quietly lower the offered load by postponing the next burst.
+    start = perf_counter() + 0.3
+    for i, probe in enumerate(probes[1:], 1):
+        packet = b"stream" + SCHEDULE.pack(start + PERIOD * i / len(probes), warm + count)
+        if probe.pane.process.write(packet) != len(packet):
+            raise RuntimeError("failed to start background producer")
+    delay = []
+    for n in range(warm + count):
+        due = start + n * PERIOD
+        wait(due - perf_counter())
+        sent = front.request(n)
+        if n >= warm:
+            delay.append((sent - due) * 1000)
+        if n % 4 == 3:
+            usage.append(resources(probes))
+    wait(start + (warm + count) * PERIOD - perf_counter())
+    dispatch_s = perf_counter() - start
+    queued = [len(p.pane._process_output_buffer) for p in probes]
+    until(lambda: all(p.bytes >= (warm + count) * BATCH for p in probes), "missing output", 480)
+    wait(0.12)
+    timer.stop()
+    elapsed = perf_counter() - start
+    expected = hashlib.sha256()
+    for i in range(warm + count):
+        expected.update(frame(i))
+    samples = [front.latency.get(i) for i in range(warm, warm + count)]
+    valid = [value for value in samples if value is not None]
+    ordered = list(front.latency) == sorted(front.latency)
+    identical = all(p.roll.digest() == expected.digest() for p in probes)
+    complete = identical and ordered and not front.pending and len(valid) == count
+    return {
+        "dispatch_s": dispatch_s,
+        "resources": usage,
+        "peak_rss_bytes": max((v["rss_bytes"] for v in usage if v), default=None),
+        "samples_ms": samples,
+        "p95_ms": p95(valid) if complete else None,
+        "missing": list(front.pending),
+        "timer_late_ms": delay,
+        "late_p95_ms": p95(delay),
+        "duration_s": elapsed,
+        "max_event_gap_ms": 1000 * max(b - a for a, b in zip(beats, beats[1:], strict=False)),
+        "observed_echoes": len(valid),
+        "foreground_echo_ordered": ordered,
+        "expected_bytes_each": (warm + count) * BATCH,
+        "received": [p.bytes for p in probes],
+        "max_queued": [p.max_queued for p in probes],
+        "queued_at_end": queued,
+        "identical_streams": identical,
+        "foreground_paints": front.paint,
+    }
+
+
+def run(args):
+    from PyQt6.QtCore import PYQT_VERSION_STR, Qt, qVersion
+
+    from remote_ops_workspace import __version__, gui
+
+    observe_paints()
+    app, window = gui.create_main_window(["desktop-benchmark"], show=False, preview_samples=False)
+    app.setQuitOnLastWindowClosed(False)
+    window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    if app.platformName() in {"offscreen", "minimal"}:
+        raise RuntimeError("use a visible Qt platform for paint timing")
+    window.setWindowTitle("Remote Ops Workspace · Synthetic desktop benchmark")
+    window.resize(1440, 900)
+    window.show()
+    probes = []
+    try:
+        for i in range(args.sessions):
+            probe = open_session(window, i)
+            probes.append(probe)
+            if not i:
+                size_window(window, probe)
+        window.set_workspace_tab_index(window.tabs.indexOf(probes[0].pane))
+        wait(0.3)
+        grids = [dimensions(probe) for probe in probes]
+        if any(grid != GRID for grid in grids):
+            raise RuntimeError(f"unexpected terminal grids {grids}")
+        first = probes[0]
+        result = {
+            "schema": 1,
+            "app": __version__,
+            "python": platform.python_version(),
+            "platform": app.platformName(),
+            "source_sha256": {
+                name: hashlib.sha256(Path(gui.__file__).with_name(name).read_bytes()).hexdigest()
+                for name in ("terminal_emulation.py", "gui_terminal.py")
+            },
+            "harness_sha256": hashlib.sha256(HERE.read_bytes()).hexdigest(),
+            "qt": qVersion(),
+            "pyqt": PYQT_VERSION_STR,
+            "sessions": args.sessions,
+            "startup_ms": (first.ready - START) * 1000,
+            "scale": window.devicePixelRatioF(),
+            "size": [window.width(), window.height()],
+            "font": first.pane.output.font().toString(),
+            "grids": grids,
+            "smoke": args.smoke,
+            "mode": args.mode,
+        }
+        for p in probes:
+            p.bytes = 0
+            p.roll = hashlib.sha256()
+        if args.mode == "load":
+            result.update(run_load(probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
+        else:
+            result.update(interaction(window, probes, args.smoke))
+        close_sessions(window, probes)
+        probes.clear()
+        result["cleanup"] = True
+        return result
+    finally:
+        for probe in probes:
+            if probe.pane.is_running():
+                probe.pane.prepare_for_close()
+                probe.pane.stop()
+        window.close()
+        app.processEvents()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sessions", type=int, choices=(1, 10), default=1)
+    parser.add_argument("--mode", choices=["load", "interaction"], default="load")
+    parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.mode == "interaction" and args.sessions < 2:
+        parser.error("interaction needs --sessions 10")
+    with tempfile.TemporaryDirectory(prefix="row-bench-") as home:
+        os.environ["ROW_HOME"] = home
+        result = run(args)
+    args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(
+        {
+            key: result[key]
+            for key in (
+                "sessions",
+                "mode",
+                "smoke",
+                "startup_ms",
+                "p95_ms",
+                "observed_echoes",
+                "identical_streams",
+                "dispatch_s",
+                "p95_tab_ms",
+                "p95_preset_ms",
+                "cleanup",
+            )
+            if key in result
+        }
+    )
+    if args.mode == "load" and result["p95_ms"] is None:
+        raise SystemExit("invalid timing run, see recorded stream and paint diagnostics")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--producer"]:
+        produce()
+    else:
+        main()

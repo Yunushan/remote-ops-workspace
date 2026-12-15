@@ -21,3 +21,21 @@ Only `feed()` is timed. Decoding, hashing and fixture generation stay outside th
 Run the visible application under an isolated profile on the same Windows x64 machine, power plan and display scale. Record the source SHA, CPU, memory, Python, Qt, application version, font and viewport. Use one foreground session alone and then with nine background sessions. Each session should receive a staggered 16 KiB burst every 250 ms, alternating plain and colored data. Warm up for 10 seconds. Dispatch 240 uniquely numbered echo requests over 60 seconds. Measure dispatch through completion of the first visible Qt paint containing each marker.
 
 Preserve raw samples, pending and delivered bytes, missed deadlines and lost, repeated or misordered echoes. Compare five paired runs per configuration, alternating which build goes first. Record startup, tab switches, preset changes, idle CPU, peak resident memory and cleanup in separate trials. Keep profiling separate from latency timing. A model replay cannot establish desktop responsiveness.
+
+### Collect a Windows comparison
+
+Use the desktop extra and native Qt platform on an unlocked desktop. Keep the test window visible. Run from a clean source checkout. Use different output paths for every trial.
+
+```powershell
+$env:QT_QPA_PLATFORM = 'windows'
+python scripts/benchmark_desktop.py --sessions 1 --output one.json
+python scripts/benchmark_desktop.py --sessions 10 --output ten.json
+python scripts/benchmark_desktop.py --sessions 10 --mode interaction --output switches.json
+```
+
+Use `--smoke` to validate the setup first. Exclude smoke runs and profiles from performance comparisons. For a system at 125% scaling, a process-local `QT_SCALE_FACTOR=0.8` gives an effective 100% scale. Verify the recorded scale and 120 × 36 grids. The script uses a temporary application home, the actual Native window and local Python child processes. It requires no SSH service. This measures the pipe backend. Test ConPTY, SSH and remote hosts separately.
+
+- Each foreground request travels through the terminal input path. Its reply is the last complete line of a 16 KiB frame. The background children use independent staggered schedules. The end of a paint covering a matching visible line is the timing endpoint. Monitor refresh time and human input devices are outside the measurement.
+- Inspect `timer_late_ms` and `dispatch_s` alongside `samples_ms`. A slow event loop can delay dispatch. Review queue depths, warm-up, byte counts, ordering and frame digests before drawing a conclusion. A missed paint produces a null p95 and a nonzero exit after writing the diagnostic JSON. Never impute a missing sample or average incomplete runs.
+- Interaction mode records startup to the first painted prompt, 60 seconds idle, 30 tab switches, ten Native → MobaXterm-style → Native round trips and ten extra open/close cycles. The Windows counters sum the application and its own echo processes. Idle CPU is normalized across logical processors. The sampled working set can count shared pages in several processes.
+- For each workload collect five fresh runs per build. Alternate the order within each pair. Keep the exact code hashes, environment, raw reports and all failures. Run the same harness against each build. The measurements are local evidence. They do not change release requirements.

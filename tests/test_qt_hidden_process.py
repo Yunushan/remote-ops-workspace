@@ -946,6 +946,54 @@ def test_hidden_waiter_bounds_inherited_reader_cleanup() -> None:
     process.close()
 
 
+def test_pipe_wakeup_coalesces_worker_signals_on_the_owner_thread(qt_app) -> None:
+    process = QtHiddenProcess()
+    owner = threading.get_ident()
+    delivered = []
+    wakeups = []
+    process.readyReadStandardOutput.connect(lambda: delivered.append(("out", threading.get_ident())))
+    process.readyReadStandardError.connect(lambda: delivered.append(("err", threading.get_ident())))
+    process._wakeup.pending.connect(wakeups.append, qt_core.Qt.ConnectionType.DirectConnection)
+
+    def produce():
+        for _ in range(25):
+            process._queue_notification("stdout", process._generation)
+            process._queue_notification("stderr", process._generation)
+
+    worker = threading.Thread(target=produce)
+    worker.start()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert wakeups == [process._generation]
+    assert not delivered
+    _process_events_until(qt_app, lambda: len(delivered) == 2)
+    assert delivered == [("out", owner), ("err", owner)]
+    process._queue_notification("stdout", process._generation)
+    assert len(wakeups) == 2
+    _process_events_until(qt_app, lambda: len(delivered) == 3)
+    assert delivered[-1] == ("out", owner)
+    process.close()
+
+
+def test_cancelled_pipe_wakeup_cannot_drain_the_next_generation(qt_app) -> None:
+    process = QtHiddenProcess()
+    delivered = []
+    process.readyReadStandardOutput.connect(lambda: delivered.append("output"))
+    previous = process._generation
+    process._queue_notification("stdout", previous)
+    process.close()
+    qt_app.processEvents()
+    assert not delivered
+
+    process._disposed = False
+    process._queue_notification("stdout", process._generation)
+    process._deliver_pending(previous)
+    assert not delivered
+    assert process._pending_stdout_ready
+    _process_events_until(qt_app, lambda: delivered == ["output"])
+    process.close()
+
+
 def test_hidden_notification_dispatch_and_deleted_owner_guards() -> None:
     process = QtHiddenProcess()
     process._generation = 8

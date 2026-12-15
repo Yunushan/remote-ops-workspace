@@ -39,3 +39,14 @@ Use `--smoke` to validate the setup first. Exclude smoke runs and profiles from 
 - Inspect `timer_late_ms` and `dispatch_s` alongside `samples_ms`. A slow event loop can delay dispatch. Review queue depths, warm-up, byte counts, ordering and frame digests before drawing a conclusion. A missed paint produces a null p95 and a nonzero exit after writing the diagnostic JSON. Never impute a missing sample or average incomplete runs.
 - Interaction mode records startup to the first painted prompt, 60 seconds idle, 30 tab switches, ten Native → MobaXterm-style → Native round trips and ten extra open/close cycles. The Windows counters sum the application and its own echo processes. Idle CPU is normalized across logical processors. The sampled working set can count shared pages in several processes.
 - For each workload collect five fresh runs per build. Alternate the order within each pair. Keep the exact code hashes, environment, raw reports and all failures. Run the same harness against each build. The measurements are local evidence. They do not change release requirements.
+
+### Use the same harness for a separate runtime checkout
+
+From the checkout containing the benchmark, use a fresh PowerShell session and point `PYTHONPATH` at the other checkout's `src` directory. The module entry point honors this path. The standalone script above uses the runtime beside it.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path '..\candidate\src').Path
+python -B -c "from scripts.benchmark_desktop import main; main()" --sessions 10 --output ten-candidate.json
+```
+
+Check that `harness_sha256` matches across both builds and that `source_sha256` identifies each selected runtime. The benchmark waits for each visible terminal to finish negotiating its grid before changing tabs. `queued_at_end` samples the application buffer at the end of dispatch. `queued_after_drain` samples it after the expected bytes have reached the decoder. Neither counter measures bytes still in the operating system pipe. The per-session byte totals and hashes check the full stream.

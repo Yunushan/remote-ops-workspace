@@ -55,3 +55,15 @@ def test_paint_must_match_once_and_frozen_paints_do_not_count(monkeypatch):
     probe.painted(editor, None)
     assert probe.latency == {120: 125.0}
     assert not probe.pending
+
+
+def test_wait_for_the_final_grid_before_switching_away():
+    model = SimpleNamespace(_screen_columns=120, _screen_rows=36)
+    pane = SimpleNamespace(terminal_emulator=model, _pending_terminal_size=(120, 35))
+    probe = SimpleNamespace(pane=pane)
+    assert not bench.grid_settled(probe)
+    pane._pending_terminal_size = None
+    model._screen_rows = 35
+    assert not bench.grid_settled(probe)
+    model._screen_rows = 36
+    assert bench.grid_settled(probe)

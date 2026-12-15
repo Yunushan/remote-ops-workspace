@@ -189,6 +189,13 @@ def dimensions(probe):
     return model._screen_columns, model._screen_rows
 
 
+def grid_settled(probe):
+    # The first paint can precede the debounced resize, including a second
+    # resize when a temporary scrollbar disappears. Keep this tab visible
+    # until the actual model agrees with the negotiated dimensions.
+    return probe.pane._pending_terminal_size is None and dimensions(probe) == GRID
+
+
 def close_sessions(window, probes):
     for probe in probes:
         if probe.pane.is_running():
@@ -363,6 +370,7 @@ def run_load(probes, warm, count):
         "received": [p.bytes for p in probes],
         "max_queued": [p.max_queued for p in probes],
         "queued_at_end": queued,
+        "queued_after_drain": [len(p.pane._process_output_buffer) for p in probes],
         "identical_streams": identical,
         "foreground_paints": front.paint,
     }
@@ -389,6 +397,7 @@ def run(args):
             probes.append(probe)
             if not i:
                 size_window(window, probe)
+            until(lambda p=probe: grid_settled(p), "terminal grid did not settle")
         window.set_workspace_tab_index(window.tabs.indexOf(probes[0].pane))
         wait(0.3)
         grids = [dimensions(probe) for probe in probes]

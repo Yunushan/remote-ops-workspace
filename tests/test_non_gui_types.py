@@ -66,6 +66,21 @@ def test_non_gui_type_gate_rejects_unparseable_mypy_failure() -> None:
     ]
 
 
+def test_type_gate_reports_the_cause_of_startup_failure(monkeypatch, capsys):
+    checker = _load_checker()
+    monkeypatch.setattr(checker.importlib.util, "find_spec", lambda _: object())
+    monkeypatch.setattr(
+        checker.subprocess, "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(
+            cmd, 1, stdout="", stderr="Traceback\nImportError: dependency unavailable\n"
+        ),
+    )
+    assert checker.main() == 1
+    errors = capsys.readouterr().err
+    assert "non-GUI type gate [win32]: ImportError: dependency unavailable" in errors
+    assert "Traceback" not in errors
+
+
 def test_non_gui_type_gate_accepts_fully_clean_source() -> None:
     checker = _load_checker()
 

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec sh scripts/local_ci_hook.sh quick # Check the current working tree.

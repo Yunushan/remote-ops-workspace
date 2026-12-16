@@ -143,7 +143,11 @@ def check_desktop_gui(tmp_path: Path, *, render_timeout_seconds: int = 60) -> tu
         return [f"desktop/PyQt6 live render smoke exceeded {render_timeout_seconds + 15} seconds"], []
     output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
     if result.returncode != 0:
-        detail = output.splitlines()[-1] if output else f"exit code {result.returncode}"
+        # The wrapper appends a generic exit code after the render diagnostic.
+        lines = output.splitlines()
+        if len(lines) > 1 and lines[-1].startswith("real GUI render: child exited with "):
+            lines.pop()
+        detail = lines[-1] if lines else f"exit code {result.returncode}"
         return [f"desktop/PyQt6 live render smoke failed: {detail}"], []
     return [], ["desktop/PyQt6 bounded live render smoke passed for native preset"]
 

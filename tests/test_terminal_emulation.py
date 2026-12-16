@@ -643,6 +643,20 @@ def test_ansi_transcript_slices_fragments_and_consumes_osc_payloads() -> None:
     assert fragments[1].text == "\n"
 
 
+def test_compact_history_range_matches_materialized_rows() -> None:
+    terminal = AnsiTerminalTranscript()
+    terminal.feed("start\n")
+    text = terminal.feed("\x1b[32mgreen\x1b[0m row\r\n" * 500)
+    assert terminal._render_rows_cache is None
+    ranges = [(0, 6), (8, 38), (17, 19), (100, 200), (len(text) - 57, len(text))]
+    windows = [terminal.styled_fragments(start=a, end=b) for a, b in ranges]
+    assert terminal._render_rows_cache is None
+    terminal.styled_fragments()
+    for (a, b), fragments in zip(ranges, windows, strict=True):
+        assert "".join(f.text for f in fragments) == text[a:b]
+        assert fragments == terminal.styled_fragments(start=a, end=b)
+
+
 def test_ansi_transcript_incremental_fragments_seek_into_large_scrollback() -> None:
     terminal = AnsiTerminalTranscript(max_scrollback_lines=3_000)
     terminal.feed("".join(f"line-{index}\n" for index in range(2_000)))

@@ -644,6 +644,24 @@ class AnsiTerminalTranscript:
             rows = self._alternate_all_render_rows()
             row_start_index = 0
             position = 0
+        elif (
+            not self._alternate_screen and not self.primary_reflow and self._render_rows_cache is None
+            and upper - lower < len(source) // 2
+        ):
+            # A compact log can have cached text without materialized rows.
+            # Hard newlines map directly to model rows. Include the row
+            # after a trailing newline so the separator itself is emitted.
+            first = source.count("\n", 0, lower)
+            last = first + source.count("\n", lower, upper)
+            position = source.rfind("\n", 0, lower) + 1
+            window = [
+                _display_cells(self._lines[i], self._line_styles[i])
+                for i in range(first, min(last + 1, len(self._lines)))
+            ]
+            if last == len(self._lines):
+                window.append(_display_cells(self._line, self._styles))
+            rows = window
+            row_start_index = 0
         else:
             rows = self._cached_render_rows()
             if (

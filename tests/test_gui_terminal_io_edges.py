@@ -1120,6 +1120,52 @@ def test_hidden_bulk_output_materializes_on_unfrozen_show(gui_window) -> None:
     assert pane.output.toPlainText().endswith("message\n" * 600)
 
 
+@pytest.mark.parametrize("bulk", [True, False])
+def test_hidden_history_formats_visible_rows_after_scroll_and_eviction(gui_window, bulk) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    pane.terminal_emulator.max_scrollback_lines = 500
+    index = window.tabs.addTab(pane, "Styled history")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Other"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    line = "\x1b[31mred\x1b[0m https://example.test/status " + "x" * 100 + "\r\n"
+    pane.append_process_text(line * (500 if bulk else 40))
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert bool(pane._deferred_style_end) == bulk
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    bar = pane.output.verticalScrollBar()
+    assert bar.value() == bar.maximum()
+
+    def assert_styled(row):
+        block = pane.output.document().findBlockByNumber(row)
+        cursor = QTextCursor(block)
+        cursor.setPosition(block.position() + 1)
+        assert cursor.charFormat().foreground().color().name() == "#cd3131"
+        cursor.setPosition(block.position() + 5)
+        assert cursor.charFormat().anchorHref() == "https://example.test/status"
+
+    assert_styled(499 if bulk else 39)
+    bar.setValue(0)
+    assert_styled(0)
+    if bulk:
+        bar.setValue(180)
+        assert_styled(180)
+        previous = pane._deferred_style_end
+        pane.append_process_text(line * 8)
+        assert pane._deferred_style_end < previous
+        assert bar.value() == 180
+        assert_styled(180)
+        pane.set_terminal_transcript("new session")
+        assert pane._deferred_style_end == 0
+        assert pane.output.toPlainText() == "new session"
+
+
 def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 

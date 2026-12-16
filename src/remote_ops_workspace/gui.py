@@ -1008,7 +1008,7 @@ def create_main_window(
             self.show_transient_status_message(f"Not found: {needle}")
 
         @staticmethod
-        def find_in_text_widget(widget: QTextEdit, needle: str) -> bool:
+        def find_in_text_widget(widget: QTextEdit | TerminalTextEdit, needle: str) -> bool:
             find = widget.find_terminal_text if isinstance(widget, TerminalTextEdit) else widget.find
             if find(needle):
                 return True

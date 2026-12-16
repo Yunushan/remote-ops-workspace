@@ -104,7 +104,7 @@ class RemminaWorkspace:
             "QToolButton#remminaNativeTerminalToggle { background: #ffffff; color: #354d64; border: 1px solid #aab8c6; padding: 4px 8px; }"
             "QLabel#remminaNativeViewerDetails { background: #ffffff; color: #334352; border: 1px solid #b7c2cc; padding: 8px; }"
             "QFrame#remminaNativeTerminalDrawer { background: #1c1f22; border: 1px solid #8d99a5; }"
-            "QTextEdit#terminalOutput { background: #1c1f22; color: #e9edf2; border: 0px;"
+            "QPlainTextEdit#terminalOutput { background: #1c1f22; color: #e9edf2; border: 0px;"
             "font-family: Consolas, 'Courier New'; font-size: 9pt; }"
             "QLineEdit#terminalInput { background: #252a2f; color: #f2f5f8; border: 1px solid #8d99a5;"
             "padding: 3px 6px; font-family: Consolas, 'Courier New'; }"

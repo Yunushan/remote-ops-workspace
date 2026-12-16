@@ -1184,7 +1184,7 @@ QLabel#paneStatus[state="error"], QLabel#paneStatus[state="blocked"] {
   color: ${danger_text};
   border-color: ${danger};
 }
-QTextEdit#terminalOutput, QPlainTextEdit {
+QPlainTextEdit {
   background: ${terminal};
   color: ${terminal_text};
   selection-background-color: ${terminal_text};

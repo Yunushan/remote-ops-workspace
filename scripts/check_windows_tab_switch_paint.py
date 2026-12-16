@@ -98,6 +98,14 @@ def maximum_tiled_rgb_distance(
     return maximum
 
 
+def alternate_screen_probe_text(heading: str, sentinel: str) -> str:
+    """Redraw a fixed grid without scrolling at the terminal's bottom margin."""
+
+    # A smaller ConPTY grid clamps addressed rows to the last visible row.
+    # Repeating that same sentinel is stable even halfway through a repaint.
+    return heading + "".join(f"\x1b[{row};1H{sentinel}" for row in range(2, 30))
+
+
 def matches_stable_terminal_reference(
     *,
     source_distance: float,
@@ -438,13 +446,13 @@ def run(
         window.activateWindow()
         _settle(app, 4)
 
-        source_probe_text = (
-            "SOURCE TERMINAL TAB - REAL PTY ALTERNATE-SCREEN REFERENCE\n"
-            + "source geometry sentinel 0123456789\n" * 28
+        source_probe_text = alternate_screen_probe_text(
+            "SOURCE TERMINAL TAB - REAL PTY ALTERNATE-SCREEN REFERENCE",
+            "source geometry sentinel 0123456789",
         )
-        target_probe_text = (
-            "TARGET TERMINAL TAB - REAL PTY ALTERNATE-SCREEN REFERENCE\n"
-            + "target geometry sentinel ABCDEFGHIJ\n" * 28
+        target_probe_text = alternate_screen_probe_text(
+            "TARGET TERMINAL TAB - REAL PTY ALTERNATE-SCREEN REFERENCE",
+            "target geometry sentinel ABCDEFGHIJ",
         )
 
         def real_alternate_screen_plan(role: str, probe_text: str) -> TerminalPanePlan:
@@ -490,11 +498,11 @@ def run(
         source.setProperty("tabPaintProbeRole", "source")
         target.setProperty("tabPaintProbeRole", "target")
         source.output.setStyleSheet(
-            "QTextEdit#terminalOutput { background: #003366; color: #f4fbff; "
+            "#terminalOutput { background: #003366; color: #f4fbff; "
             "border: 4px solid #19a7ce; }"
         )
         target.output.setStyleSheet(
-            "QTextEdit#terminalOutput { background: #663300; color: #fff8e8; "
+            "#terminalOutput { background: #663300; color: #fff8e8; "
             "border: 4px solid #ffb000; }"
         )
         source_index = window.add_workspace_tab(

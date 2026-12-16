@@ -676,6 +676,7 @@ def test_hidden_writer_handles_absent_stale_and_control_items() -> None:
     empty_queue = qt_terminal_process.queue.Queue()
     process._write_main(_FakeProcess(stdin=None), 4, empty_queue)
 
+    process._write_generation = 3
     stale_stream = _FakeStream()
     stale_queue = qt_terminal_process.queue.Queue()
     stale_queue.put_nowait(b"discarded")
@@ -684,6 +685,7 @@ def test_hidden_writer_handles_absent_stale_and_control_items() -> None:
     assert stale_stream.closed.is_set()
     assert process._pending_write_bytes == 0
 
+    process._write_generation = 4
     for item in (qt_terminal_process._WRITE_CLOSE, object()):
         stream = _FakeStream()
         write_queue = qt_terminal_process.queue.Queue()
@@ -748,7 +750,7 @@ def test_hidden_writer_waits_briefly_when_child_is_alive_and_queue_is_empty() ->
 
 def test_hidden_writer_reports_active_errors_and_drains_queue() -> None:
     process = QtHiddenProcess()
-    process._generation = 1
+    process._generation = process._write_generation = 1
     process._disposed = False
     stream = _FakeStream(write_error=BrokenPipeError("write failed"))
     fake = _FakeProcess(stdin=stream, poll_result=None)
@@ -769,7 +771,7 @@ def test_hidden_writer_reports_active_errors_and_drains_queue() -> None:
 
 def test_hidden_writer_suppresses_exit_errors_and_tolerates_close_failure() -> None:
     process = QtHiddenProcess()
-    process._generation = 1
+    process._generation = process._write_generation = 1
     process._disposed = False
     stream = _FakeStream(
         flush_error=ValueError("flush after exit"),
@@ -943,6 +945,233 @@ def test_hidden_waiter_bounds_inherited_reader_cleanup() -> None:
     process._generation = 3
     process._wait_for_process(_FakeProcess(), 2, [], stale_event)
     assert stale_event.is_set() is False
+    process.close()
+
+
+@pytest.mark.parametrize("payload", [b"previous run", OSError("previous error")])
+def test_blocked_pipe_read_cannot_modify_the_replacement_run(qt_app, monkeypatch, payload) -> None:
+    process = QtHiddenProcess()
+    process.setProgram("synthetic")
+    monkeypatch.setattr(process, "_start_process_worker", lambda *_: None)
+    reading = threading.Event()
+    release = threading.Event()
+
+    class DelayedStream(_FakeStream):
+        def read(self, size):
+            reading.set()
+            if not release.wait(5):
+                raise AssertionError("reader was not released")
+            return super().read(size)
+
+    stream = DelayedStream(reads=(payload,))
+    reader = process._start_reader(stream, process._stdout, "stdout", process._generation)
+    assert reader is not None
+    try:
+        assert reading.wait(5)
+        process.close()
+        process.start()
+        process._stdout.extend(b"current run")
+        release.set()
+        reader.join(timeout=5)
+        assert not reader.is_alive()
+        assert stream.closed.is_set()
+        assert process.readAllStandardOutput() == b"current run"
+        assert process.errorString() == ""
+        assert not process._pending_stdout_ready
+        assert not process._pending_errors
+    finally:
+        release.set()
+        process.close()
+
+
+def test_retired_waiter_reaps_its_child_without_closing_replacement_input() -> None:
+    process = QtHiddenProcess()
+    process._generation = process._write_generation = 2
+    process._process = current = _FakeProcess(stdin=_FakeStream())
+    process._state = qt_core.QProcess.ProcessState.Running
+    process.setOutputPaused(True)
+    retired_input = _FakeStream()
+    retired_output = _FakeStream()
+    old_event = threading.Event()
+    process._wait_for_process(
+        _FakeProcess(stdin=retired_input),
+        1,
+        [_ReaderDouble((True,), stream=retired_output)],
+        old_event,
+    )
+    assert retired_input.closed.is_set()
+    assert retired_output.closed.wait(1)
+    assert not old_event.is_set()
+    assert process._process is current
+    assert process._output_paused
+    assert process._reader_shutdown_generation is None
+    assert not process._write_close_requested
+    assert process.write(b"new input") == len(b"new input")
+    process.close()
+
+
+def test_delayed_write_does_not_release_replacement_backpressure() -> None:
+    process = QtHiddenProcess()
+    process._generation = process._write_generation = 1
+    process._pending_write_bytes = len(b"old")
+    old_queue = process._write_queue
+    old_queue.put_nowait(b"old")
+    old_queue.put_nowait(b"discard")
+    queued = qt_terminal_process._HIDDEN_INPUT_HIGH_WATER_BYTES
+
+    class ReplacedDuringWrite(_FakeStream):
+        def write(self, payload):
+            process._generation = process._write_generation = 2
+            process._write_queue = qt_terminal_process.queue.Queue()
+            process._pending_write_bytes = queued
+            return super().write(payload)
+
+        def close(self):
+            assert process._pending_write_bytes == queued
+            super().close()
+
+    stream = ReplacedDuringWrite()
+    process._write_main(_FakeProcess(stdin=stream), 1, old_queue)
+    assert stream.closed.is_set()
+    assert old_queue.empty()
+    assert process._pending_write_bytes == queued
+    process.close()
+
+
+@pytest.mark.parametrize("reason", ["finish", "failed_start"])
+def test_wait_for_finished_does_not_wait_on_restart_in_slot(qt_app, monkeypatch, reason) -> None:
+    process = QtHiddenProcess()
+    process.setProgram("synthetic")
+    monkeypatch.setattr(process, "_start_process_worker", lambda *_: None)
+    old_event = process._finished_event
+    if reason == "finish":
+        process.finished.connect(lambda *_: process.start())
+        process._queue_notification(
+            "finished", process._generation, 0, qt_core.QProcess.ExitStatus.NormalExit,
+        )
+    else:
+        process.errorOccurred.connect(lambda *_: process.start())
+        process._state = qt_core.QProcess.ProcessState.Starting
+        old_event.clear()
+        process._pending_start = (process._generation, None, ValueError("first start failed"))
+
+    try:
+        assert process.waitForFinished(0)
+        assert old_event.is_set()
+        assert process.state() == qt_core.QProcess.ProcessState.Starting
+        assert not process._finished_event.is_set()
+    finally:
+        process.close()
+
+
+def test_finish_callback_can_restart_real_child_with_fresh_output(qt_app) -> None:
+    process = QtHiddenProcess()
+    process.setProgram(sys.executable)
+    process.setArguments([
+        "-I", "-B", "-c",
+        "import os, sys; sys.stdout.buffer.write(os.environ['ROW_SYNTHETIC_RUN'].encode())",
+    ])
+    runs = ["first", "second", "third"]
+    results = []
+    errors = []
+
+    def start_child(name):
+        env = qt_core.QProcessEnvironment.systemEnvironment()
+        env.insert("ROW_SYNTHETIC_RUN", name)
+        process.setProcessEnvironment(env)
+        process.start()
+
+    def finished(code, status):
+        results.append((code, status, process.readAllStandardOutput()))
+        if len(results) < len(runs):
+            start_child(runs[len(results)])
+
+    process.errorOccurred.connect(errors.append)
+    process.finished.connect(finished)
+    try:
+        start_child(runs[0])
+        _process_events_until(qt_app, lambda: len(results) == len(runs) or errors, timeout=10)
+        qt_app.processEvents()
+        assert not errors
+        assert results == [(0, qt_core.QProcess.ExitStatus.NormalExit, name.encode()) for name in runs]
+        assert process.state() == qt_core.QProcess.ProcessState.NotRunning
+    finally:
+        process.close()
+
+
+def test_reentrant_restart_suppresses_the_rest_of_the_old_signal_batch(qt_app, monkeypatch) -> None:
+    process = QtHiddenProcess()
+    process.setProgram("synthetic")
+    monkeypatch.setattr(process, "_start_process_worker", lambda *_: None)
+    events = []
+
+    def restart():
+        events.append("restart")
+        process.close()
+        process.start()
+
+    process.readyReadStandardOutput.connect(restart)
+    process.readyReadStandardError.connect(lambda: events.append("stderr"))
+    process.errorOccurred.connect(lambda *_: events.append("error"))
+    process.finished.connect(lambda *_: events.append("finish"))
+    old = process._generation
+    process._queue_notification("stdout", old)
+    process._queue_notification("stderr", old)
+    process._queue_notification("error", old, qt_core.QProcess.ProcessError.ReadError)
+    process._queue_notification("finished", old, 0, qt_core.QProcess.ExitStatus.NormalExit)
+    _process_events_until(qt_app, lambda: bool(events))
+    assert events == ["restart"]
+    process._queue_notification("stderr", process._generation)
+    _process_events_until(qt_app, lambda: len(events) == 2)
+    assert events == ["restart", "stderr"]
+    process.close()
+
+
+def test_pipe_wakeup_coalesces_worker_signals_on_the_owner_thread(qt_app) -> None:
+    process = QtHiddenProcess()
+    owner = threading.get_ident()
+    delivered = []
+    wakeups = []
+    process.readyReadStandardOutput.connect(lambda: delivered.append(("out", threading.get_ident())))
+    process.readyReadStandardError.connect(lambda: delivered.append(("err", threading.get_ident())))
+    process._wakeup.pending.connect(wakeups.append, qt_core.Qt.ConnectionType.DirectConnection)
+
+    def produce():
+        for _ in range(25):
+            process._queue_notification("stdout", process._generation)
+            process._queue_notification("stderr", process._generation)
+
+    worker = threading.Thread(target=produce)
+    worker.start()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert wakeups == [process._generation]
+    assert not delivered
+    _process_events_until(qt_app, lambda: len(delivered) == 2)
+    assert delivered == [("out", owner), ("err", owner)]
+    process._queue_notification("stdout", process._generation)
+    assert len(wakeups) == 2
+    _process_events_until(qt_app, lambda: len(delivered) == 3)
+    assert delivered[-1] == ("out", owner)
+    process.close()
+
+
+def test_cancelled_pipe_wakeup_cannot_drain_the_next_generation(qt_app) -> None:
+    process = QtHiddenProcess()
+    delivered = []
+    process.readyReadStandardOutput.connect(lambda: delivered.append("output"))
+    previous = process._generation
+    process._queue_notification("stdout", previous)
+    process.close()
+    qt_app.processEvents()
+    assert not delivered
+
+    process._disposed = False
+    process._queue_notification("stdout", process._generation)
+    process._deliver_pending(previous)
+    assert not delivered
+    assert process._pending_stdout_ready
+    _process_events_until(qt_app, lambda: delivered == ["output"])
     process.close()
 
 

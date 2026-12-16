@@ -47,6 +47,24 @@ def required_interaction_frames(checker) -> list[dict[str, object]]:
     ]
 
 
+@pytest.mark.parametrize("rows", [12, 28, 29, 32])
+def test_repeated_paint_probe_never_scrolls_a_partial_frame(rows: int) -> None:
+    from remote_ops_workspace.terminal_emulation import AnsiTerminalTranscript
+
+    checker = load_checker()
+    text = checker.alternate_screen_probe_text("Title", "Probe")
+    redraw = "\x1b[H" + text
+    terminal = AnsiTerminalTranscript()
+    terminal.set_screen_size(84, rows)
+    terminal.feed("\x1b[?1049h\x1b[2J" + redraw)
+    reference = terminal.text()
+    assert reference.splitlines() == ["Title"] + ["Probe"] * min(28, rows - 1)
+    # The GUI can paint after any read, including part of an escape sequence.
+    for character in redraw:
+        terminal.feed(character)
+        assert terminal.text() == reference
+
+
 def test_normalized_rgb_distance_distinguishes_matching_and_blank_frames() -> None:
     checker = load_checker()
 

@@ -380,6 +380,28 @@ def test_remote_cursor_paints_each_shape_and_obeys_desktop_blink_setting(gui_win
         assert changed_pixels() == (True, True, True)
 
 
+def test_terminal_cursor_flash_subscription_ends_with_the_editor(gui_window, monkeypatch) -> None:
+    from PyQt6.QtCore import QCoreApplication, QEvent, QObject, pyqtSignal
+    from PyQt6.QtWidgets import QApplication
+
+    from remote_ops_workspace.gui_terminal import TerminalTextEdit
+
+    # Some PyQt builds restrict receivers() to Python-created senders.
+    # Keep a real Qt signal alive across multiple editor destructions.
+    class StyleHints(QObject):
+        cursorFlashTimeChanged = pyqtSignal(int)
+
+    hints = StyleHints()
+    monkeypatch.setattr(QApplication, "styleHints", staticmethod(lambda: hints))
+    for _ in range(3):
+        output = TerminalTextEdit()
+        assert hints.receivers(hints.cursorFlashTimeChanged) == 1
+        output.deleteLater()
+        QCoreApplication.sendPostedEvents(output, QEvent.Type.DeferredDelete)
+        # Releasing a terminal must not require a later system settings change.
+        assert hints.receivers(hints.cursorFlashTimeChanged) == 0
+
+
 def test_terminal_auth_prompt_transitions_are_notified_once(gui_window) -> None:
     _app, window = gui_window
     pane_without_handler = _new_pane(window)
@@ -991,6 +1013,96 @@ def test_background_refresh_callback_and_main_edges(gui_window, monkeypatch, cap
     output = capsys.readouterr().out
     assert "GUI unavailable" in output
     assert "missing platform plugin" in output
+
+
+@pytest.mark.parametrize("reflow", [False, True])
+@pytest.mark.parametrize("action", ["live", "scrolled", "selected"])
+def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
+    gui_window, monkeypatch, action, reflow,
+) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = reflow
+    index = window.tabs.addTab(pane, "Hidden output")
+    window.tabs.setCurrentIndex(index)
+    pane.append_process_text("first\r\n" * 400)
+    app.processEvents()
+    other = _new_pane(window)
+    window.tabs.setCurrentIndex(window.tabs.addTab(other, "Foreground"))
+    app.processEvents()
+    assert not pane.isVisible()
+    scroll = pane.scroll_terminal_to_end
+    calls = []
+
+    def count_scroll():
+        calls.append(True)
+        scroll()
+
+    monkeypatch.setattr(pane, "scroll_terminal_to_end", count_scroll)
+    for chunk in ("new output\r\n", "\x1b[32mready\x1b[0m\r\n", "Password: "):
+        pane.append_process_text(chunk)
+    assert not calls
+    assert pane._follow_terminal_on_show
+    assert pane.output.toPlainText().endswith("new output\nready\nPassword: ")
+    assert pane._secret_prompt_active
+    bar = pane.output.verticalScrollBar()
+    if action == "scrolled":
+        bar.setValue(0)
+        assert not pane._terminal_follow_output
+    if action == "selected":
+        cursor = QTextCursor(pane.output.document())
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        pane.output.setTextCursor(cursor)
+
+    window.tabs.setCurrentIndex(index)
+    # showEvent runs synchronously. Count its scroll before processing the
+    # independent resize timer, which can reflow the visible Linux terminal.
+    assert pane.isVisible()
+    assert not pane._follow_terminal_on_show
+    assert calls == ([True] if action == "live" else [])
+    pane.resize_terminal_backend()
+    pane.flush_terminal_resize()
+    app.processEvents()
+    if action == "live":
+        assert bar.value() == bar.maximum()
+    elif action == "scrolled":
+        assert not calls
+        assert bar.value() == 0
+    else:
+        assert not calls
+        assert pane.output.textCursor().selectedText() == "first"
+
+
+def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "one-line-up", role="terminal")
+    pane.append_process_text("log line\r\n" * 400 + "\x1b[31mred\x1b[0m https://example.test/status\r\n")
+    app.processEvents()
+    bar = pane.output.verticalScrollBar()
+    assert bar.maximum() > 2
+    previous = bar.maximum() - 1
+    bar.setValue(previous)
+    assert pane.output.property("terminalFollowOutput") is False
+    pane.append_process_text("more log lines\r\n" * 10)
+    app.processEvents()
+    assert bar.value() == previous
+    assert pane.output.property("terminalFollowOutput") is False
+
+    block = pane.output.document().findBlockByNumber(400)
+    assert block.text() == "red https://example.test/status"
+    cursor = QTextCursor(block)
+    cursor.setPosition(block.position() + 1)
+    assert cursor.charFormat().foreground().color().name() == "#cd3131"
+    cursor.setPosition(block.position() + 5)
+    assert cursor.charFormat().anchorHref() == "https://example.test/status"
+    pane.scroll_terminal_to_end()
+    app.processEvents()
+    assert bar.value() == bar.maximum()
 
 
 def test_terminal_scroll_follows_normal_output_but_not_vim_edges(gui_window) -> None:

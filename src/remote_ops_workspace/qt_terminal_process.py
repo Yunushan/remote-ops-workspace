@@ -10,7 +10,7 @@ import time
 from collections.abc import Sequence
 from typing import Any, Final
 
-from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, pyqtSignal, pyqtSlot
 
 from .linux_pty import LinuxPtyProcess
 from .process_launch import hidden_process_options
@@ -722,6 +722,12 @@ def hidden_process_creation_flags(system_name: str | None = None) -> int:
     return int(hidden_process_options(system_name).get("creationflags", 0))
 
 
+class _PipeWakeup(QObject):
+    """A sender held by Python while reader threads may outlive their Qt owner."""
+
+    pending = pyqtSignal(int)  # type: ignore[call-arg]
+
+
 class QtHiddenProcess(QObject):
     """Small QProcess-compatible adapter for invisible helper commands.
 
@@ -785,9 +791,13 @@ class QtHiddenProcess(QObject):
         self._pending_stderr_ready = False
         self._pending_errors: list[object] = []
         self._pending_finished: tuple[int, object] | None = None
-        self._notification_timer = QTimer(self)
-        self._notification_timer.setInterval(10)
-        self._notification_timer.timeout.connect(self._dispatch_notifications)
+        # Leave the sender unparented. A reader can still finish after the
+        # pane deletes its children. Qt disconnects the receiver on deletion.
+        self._wakeup = _PipeWakeup()
+        # PyQt6's bound-signal stub omits the connection type argument.
+        self._wakeup.pending.connect(  # type: ignore[call-arg]
+            self._deliver_pending, Qt.ConnectionType.QueuedConnection,
+        )
         self._startup_timer = QTimer(self)
         self._startup_timer.setInterval(10)
         self._startup_timer.timeout.connect(self._poll_startup)
@@ -837,26 +847,29 @@ class QtHiddenProcess(QObject):
         if not self._program:
             self._fail_start("empty process program")
             return
-        self._disposed = False
+        # Retire the old workers before resetting any shared state. A blocked
+        # read or write can complete after this adapter has been reused.
+        with self._lifecycle_lock:
+            self._generation += 1
+            generation = self._generation
+            self._disposed = False
+            self._error_string = ""
+            self._forced_termination = False
+            self._reader_shutdown_generation = None
+            self._pending_start = None
+            self._pending_start_input.clear()
+            self._pending_start_close_write = False
+        with self._buffer_lock:
+            self._stdout.clear()
+            self._stderr.clear()
         with self._output_pause_condition:
             self._output_paused = False
             self._output_pause_condition.notify_all()
-        self._stdout.clear()
-        self._stderr.clear()
-        self._error_string = ""
-        self._forced_termination = False
-        self._reader_shutdown_generation = None
         with self._notification_lock:
             self._pending_stdout_ready = False
             self._pending_stderr_ready = False
             self._pending_errors.clear()
             self._pending_finished = None
-        with self._lifecycle_lock:
-            self._generation += 1
-            generation = self._generation
-            self._pending_start = None
-            self._pending_start_input.clear()
-            self._pending_start_close_write = False
         self._finished_event = threading.Event()
         self._state = QProcess.ProcessState.Starting
         options: dict[str, Any] = {
@@ -946,7 +959,6 @@ class QtHiddenProcess(QObject):
             daemon=True,
         )
         self._write_thread.start()
-        self._notification_timer.start()
         self.started.emit()
         readers = [
             self._start_reader(
@@ -1047,43 +1059,39 @@ class QtHiddenProcess(QObject):
                     # A normal child exit closes stdin while the writer may
                     # still be draining. Do not turn that expected teardown
                     # into a second GUI error notification.
-                    if (
-                        generation == self._generation
-                        and not self._disposed
-                        and process.poll() is None
-                    ):
-                        self._error_string = str(exc)
-                        self._queue_notification(
-                            "error",
-                            generation,
-                            QProcess.ProcessError.WriteError,
-                        )
+                    if process.poll() is None:
+                        self._report_worker_error(generation, QProcess.ProcessError.WriteError, exc)
                     break
                 finally:
                     with self._write_condition:
-                        self._pending_write_bytes = max(
-                            0,
-                            self._pending_write_bytes - len(payload),
-                        )
-                        self._write_condition.notify_all()
+                        if self._write_generation == generation:
+                            self._pending_write_bytes = max(0, self._pending_write_bytes - len(payload))
+                            self._write_condition.notify_all()
         finally:
             try:
                 stream.close()
             except (OSError, ValueError):
                 pass
             with self._write_condition:
+                # Always empty this writer's own queue. Only its owner can
+                # retire the active byte count and release backpressure.
                 while True:
                     try:
-                        item = write_queue.get_nowait()
+                        write_queue.get_nowait()
                     except queue.Empty:
                         break
-                    if isinstance(item, bytes):
-                        self._pending_write_bytes = max(
-                            0,
-                            self._pending_write_bytes - len(item),
-                        )
-                self._pending_write_bytes = 0
-                self._write_condition.notify_all()
+                if self._write_generation == generation:
+                    self._pending_write_bytes = 0
+                    self._write_condition.notify_all()
+
+    def _report_worker_error(
+        self, generation: int, error: QProcess.ProcessError, exc: BaseException,
+    ) -> None:
+        with self._lifecycle_lock:
+            if self._disposed or generation != self._generation:
+                return
+            self._error_string = str(exc)
+        self._queue_notification("error", generation, error)
 
     def _fail_start(self, detail: str) -> None:
         self._process = None
@@ -1124,20 +1132,13 @@ class QtHiddenProcess(QObject):
                     if not payload:
                         break
                     with self._buffer_lock:
+                        if generation != self._generation:
+                            break
                         target.extend(payload)
                     self._queue_notification(notification, generation)
             except (OSError, ValueError) as exc:
-                if (
-                    not self._forced_termination
-                    and not self._disposed
-                    and generation != self._reader_shutdown_generation
-                ):
-                    self._error_string = str(exc)
-                    self._queue_notification(
-                        "error",
-                        generation,
-                        QProcess.ProcessError.ReadError,
-                    )
+                if not self._forced_termination and generation != self._reader_shutdown_generation:
+                    self._report_worker_error(generation, QProcess.ProcessError.ReadError, exc)
             finally:
                 try:
                     stream.close()
@@ -1166,24 +1167,19 @@ class QtHiddenProcess(QObject):
         try:
             return_code = int(process.wait())
         except OSError as exc:
-            if generation != self._generation:
-                return
-            self._error_string = str(exc)
-            self._queue_notification(
-                "error",
-                generation,
-                QProcess.ProcessError.Crashed,
-            )
+            self._report_worker_error(generation, QProcess.ProcessError.Crashed, exc)
             return_code = -1
         # A terminal pane can pause its pipe reader at the bounded high-water
         # mark while a tab is being replaced. Once the child has exited there
         # is no future producer to protect, so release that pause before
         # joining readers; otherwise a stopped process can wait forever for a
         # GUI drain that will never arrive.
-        self._resume_output_reader_after_shutdown()
-        with self._write_condition:
-            self._write_close_requested = True
-            self._write_condition.notify_all()
+        with self._lifecycle_lock:
+            if generation == self._generation:
+                self._resume_output_reader_after_shutdown()
+                with self._write_condition:
+                    self._write_close_requested = True
+                    self._write_condition.notify_all()
         if process.stdin is not None:
             try:
                 process.stdin.close()
@@ -1198,7 +1194,9 @@ class QtHiddenProcess(QObject):
             # reader blocked forever. Closing that stream can itself wait for
             # the blocked Windows read, so perform it on a daemon cleanup
             # thread and keep the waiter bounded as well.
-            self._reader_shutdown_generation = generation
+            with self._lifecycle_lock:
+                if generation == self._generation:
+                    self._reader_shutdown_generation = generation
             for reader in blocked_readers:
                 stream = getattr(reader, "_remote_ops_stream", None)
                 if stream is None:
@@ -1217,15 +1215,16 @@ class QtHiddenProcess(QObject):
                 ).start()
             for reader in blocked_readers:
                 reader.join(timeout=_HIDDEN_READER_JOIN_TIMEOUT_SECONDS)
-        if generation != self._generation:
-            return
-        self._process = None
-        self._state = QProcess.ProcessState.NotRunning
-        exit_status = (
-            QProcess.ExitStatus.CrashExit
-            if self._forced_termination
-            else QProcess.ExitStatus.NormalExit
-        )
+        with self._lifecycle_lock:
+            if generation != self._generation:
+                return
+            self._process = None
+            self._state = QProcess.ProcessState.NotRunning
+            exit_status = (
+                QProcess.ExitStatus.CrashExit
+                if self._forced_termination
+                else QProcess.ExitStatus.NormalExit
+            )
         self._queue_notification("finished", generation, return_code, exit_status)
         # A finished callback may synchronously start the same adapter again.
         # Signal the event belonging to this process generation, not whatever
@@ -1250,6 +1249,12 @@ class QtHiddenProcess(QObject):
         with self._notification_lock:
             if self._disposed or generation != self._generation:
                 return
+            pending = (
+                self._pending_stdout_ready
+                or self._pending_stderr_ready
+                or bool(self._pending_errors)
+                or self._pending_finished is not None
+            )
             if kind == "stdout":
                 self._pending_stdout_ready = True
             elif kind == "stderr":
@@ -1258,29 +1263,40 @@ class QtHiddenProcess(QObject):
                 self._pending_errors.append(arguments[0])
             elif kind == "finished" and len(arguments) == 2:
                 self._pending_finished = (int(arguments[0]), arguments[1])
+            else:
+                return
+        # Coalesce worker activity until the GUI consumes the current batch.
+        if not pending:
+            self._wakeup.pending.emit(generation)
+
+    @pyqtSlot(int)
+    def _deliver_pending(self, generation: int) -> None:
+        if generation == self._generation:
+            self._dispatch_notifications()
 
     def _dispatch_notifications(self) -> None:
         """Emit queued notifications only from the QObject's GUI thread."""
 
+        deliveries: list[tuple[str, tuple[object, ...]]] = []
         with self._notification_lock:
-            stdout_ready = self._pending_stdout_ready
-            stderr_ready = self._pending_stderr_ready
-            errors = tuple(self._pending_errors)
-            finished = self._pending_finished
+            generation = self._generation
+            if self._pending_stdout_ready:
+                deliveries.append(("readyReadStandardOutput", ()))
+            if self._pending_stderr_ready:
+                deliveries.append(("readyReadStandardError", ()))
+            for error in self._pending_errors:
+                deliveries.append(("errorOccurred", (error,)))
+            if self._pending_finished is not None:
+                deliveries.append(("finished", self._pending_finished))
             self._pending_stdout_ready = False
             self._pending_stderr_ready = False
             self._pending_errors.clear()
             self._pending_finished = None
-        if finished is not None:
-            self._notification_timer.stop()
-        if stdout_ready:
-            self._emit_named_signal("readyReadStandardOutput")
-        if stderr_ready:
-            self._emit_named_signal("readyReadStandardError")
-        for error in errors:
-            self._emit_named_signal("errorOccurred", error)
-        if finished is not None:
-            self._emit_named_signal("finished", *finished)
+        for name, arguments in deliveries:
+            # Any slot can synchronously close and restart this adapter.
+            if self._generation != generation:
+                break
+            self._emit_named_signal(name, *arguments)
 
     def _emit_named_signal(self, name: str, *arguments) -> None:
         try:
@@ -1423,8 +1439,13 @@ class QtHiddenProcess(QObject):
     def waitForFinished(self, milliseconds: int = 30000) -> bool:  # noqa: N802
         timeout = None if milliseconds < 0 else max(0, milliseconds) / 1000
         deadline = None if timeout is None else time.monotonic() + timeout
+        # A startup error or finished slot can start another child inside
+        # this call. Only wait for the run that the caller asked to stop.
+        finished_event = self._finished_event
         while self._state == QProcess.ProcessState.Starting:
             self._poll_startup()
+            if self._finished_event is not finished_event:
+                return True
             if self._state != QProcess.ProcessState.Starting:
                 break
             if deadline is not None and time.monotonic() >= deadline:
@@ -1435,7 +1456,9 @@ class QtHiddenProcess(QObject):
             # bounded shutdown. Keep delivering ready notifications so a full
             # adapter buffer can be consumed and its pipe reader can reach EOF.
             self._dispatch_notifications()
-            if self._finished_event.is_set():
+            if self._finished_event is not finished_event:
+                return True
+            if finished_event.is_set():
                 self._dispatch_notifications()
                 return True
             wait_seconds = 0.01
@@ -1444,7 +1467,7 @@ class QtHiddenProcess(QObject):
                 if remaining <= 0:
                     return False
                 wait_seconds = min(wait_seconds, remaining)
-            self._finished_event.wait(wait_seconds)
+            finished_event.wait(wait_seconds)
 
     def close(self) -> None:
         with self._lifecycle_lock:
@@ -1457,7 +1480,6 @@ class QtHiddenProcess(QObject):
         with self._output_pause_condition:
             self._output_paused = False
             self._output_pause_condition.notify_all()
-        self._notification_timer.stop()
         with self._write_condition:
             self._write_close_requested = True
             self._write_condition.notify_all()

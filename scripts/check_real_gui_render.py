@@ -1902,7 +1902,7 @@ def capture_product_reference_session_actions(window: Any, preset_id: str, refer
 
 
 def capture_product_reference_surface(window: Any, preset_id: str, reference_index: int) -> list[str]:
-    from PyQt6.QtWidgets import QLabel, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QLabel, QPlainTextEdit, QWidget
 
     route = EXPECTED_PRESET_REFERENCE_SURFACE_ROUTES.get(preset_id)
     if route is None:
@@ -1920,7 +1920,7 @@ def capture_product_reference_surface(window: Any, preset_id: str, reference_ind
     title = pane.findChild(QLabel, route.terminal_title_object)
     source = pane.findChild(QLabel, route.terminal_source_object)
     command = pane.findChild(QLabel, route.terminal_command_object)
-    output = pane.findChild(QTextEdit, route.terminal_output_object)
+    output = pane.findChild(QPlainTextEdit, route.terminal_output_object)
     actual_title = title.text() if title is not None else ""
     actual_source = source.text() if source is not None else ""
     actual_command = command.text() if command is not None else ""
@@ -2010,7 +2010,7 @@ def capture_product_reference_input(window: Any, preset_id: str, reference_index
 
 
 def capture_product_reference_transcript(window: Any, preset_id: str, reference_index: int) -> list[str]:
-    from PyQt6.QtWidgets import QTextEdit, QWidget
+    from PyQt6.QtWidgets import QPlainTextEdit, QWidget
 
     route = EXPECTED_PRESET_REFERENCE_TRANSCRIPT_ROUTES.get(preset_id)
     if route is None:
@@ -2024,7 +2024,7 @@ def capture_product_reference_transcript(window: Any, preset_id: str, reference_
         pane = reference_widget.findChild(QWidget, route.terminal_pane_object)
     if pane is None:
         return [f"{preset_id} live GUI reference transcript missing terminal pane"]
-    output_widget = pane.findChild(QTextEdit, route.terminal_output_object)
+    output_widget = pane.findChild(QPlainTextEdit, route.terminal_output_object)
     if output_widget is None:
         return [f"{preset_id} live GUI reference transcript output widget missing"]
     transcript = output_widget.toPlainText()
@@ -2051,8 +2051,8 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
         QFrame,
         QLabel,
         QLineEdit,
+        QPlainTextEdit,
         QTabWidget,
-        QTextEdit,
         QToolButton,
         QTreeWidget,
         QWidget,
@@ -3417,7 +3417,7 @@ def check_preset_live_contract(window: Any, preset_id: str) -> list[str]:
                 errors.append(
                     f"mobaxterm live GUI connected layout must not instantiate {obsolete_object}"
                 )
-        terminal_output = window.findChild(QTextEdit, "terminalOutput")
+        terminal_output = window.findChild(QPlainTextEdit, "terminalOutput")
         terminal_pane = window.findChild(QWidget, "terminalPane")
         if terminal_pane is None:
             errors.append("mobaxterm live GUI terminal pane is missing")
@@ -4733,7 +4733,7 @@ def check_live_preset_home_search_route(window: Any, preset_id: str) -> list[str
 
 
 def check_live_moba_connected_session_route(window: Any) -> list[str]:
-    from PyQt6.QtWidgets import QLineEdit, QTabWidget, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QLineEdit, QPlainTextEdit, QTabWidget, QWidget
 
     route = EXPECTED_MOBA_CONNECTED_SESSION_ROUTE
     errors: list[str] = []
@@ -4790,7 +4790,7 @@ def check_live_moba_connected_session_route(window: Any) -> list[str]:
     path = window.findChild(QLineEdit, route.sftp_path_object)
     if path is not None and path.text() != route.remote_path:
         errors.append("mobaxterm live GUI connected-session route SFTP path text drifted")
-    terminal_output = window.findChild(QTextEdit, route.terminal_output_object)
+    terminal_output = window.findChild(QPlainTextEdit, route.terminal_output_object)
     if terminal_output is not None and not bool(terminal_output.property("mobaPlainTerminalMode")):
         errors.append("mobaxterm live GUI connected-session route terminal output must be plain Moba mode")
     telemetry_identity_cells = [
@@ -5010,12 +5010,12 @@ def check_live_moba_connected_session_action_route(window: Any) -> list[str]:
 
 
 def check_live_moba_connected_session_identity_route(window: Any) -> list[str]:
-    from PyQt6.QtWidgets import QTabWidget, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QPlainTextEdit, QTabWidget, QWidget
 
     route = EXPECTED_MOBA_CONNECTED_SESSION_IDENTITY_ROUTE
     errors: list[str] = []
     tabs = window.findChild(QTabWidget, "sessionTabs")
-    terminal_output = window.findChild(QTextEdit, "terminalOutput")
+    terminal_output = window.findChild(QPlainTextEdit, "terminalOutput")
     telemetry_identity_cells = [
         widget
         for widget in window.findChildren(QWidget, "mobaTelemetryCell")
@@ -5068,12 +5068,12 @@ def check_live_moba_connected_session_identity_route(window: Any) -> list[str]:
 
 def check_live_moba_sftp_terminal_folder_route(window: Any) -> list[str]:
     from PyQt6.QtCore import Qt
-    from PyQt6.QtWidgets import QCheckBox, QLineEdit, QTextEdit, QTreeWidget, QWidget
+    from PyQt6.QtWidgets import QCheckBox, QLineEdit, QPlainTextEdit, QTreeWidget, QWidget
 
     route = EXPECTED_MOBA_SFTP_TERMINAL_FOLDER_ROUTE
     errors: list[str] = []
     terminal_area = window.findChild(QWidget, route.terminal_area_object)
-    terminal_output = window.findChild(QTextEdit, route.terminal_output_object)
+    terminal_output = window.findChild(QPlainTextEdit, route.terminal_output_object)
     source_control = window.findChild(QCheckBox, route.source_control_object)
     browser = window.findChild(QWidget, route.target_browser_object)
     path = window.findChild(QLineEdit, route.target_path_object)
@@ -6438,7 +6438,7 @@ def check_live_preset_reference_session_action_route(window: Any, preset_id: str
 
 
 def check_live_preset_reference_surface_route(window: Any, preset_id: str) -> list[str]:
-    from PyQt6.QtWidgets import QLabel, QTabWidget, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QLabel, QPlainTextEdit, QTabWidget, QWidget
 
     route = EXPECTED_PRESET_REFERENCE_SURFACE_ROUTES.get(preset_id)
     if route is None:
@@ -6511,7 +6511,7 @@ def check_live_preset_reference_surface_route(window: Any, preset_id: str) -> li
     title = pane.findChild(QLabel, route.terminal_title_object)
     source = pane.findChild(QLabel, route.terminal_source_object)
     command = pane.findChild(QLabel, route.terminal_command_object)
-    output = pane.findChild(QTextEdit, route.terminal_output_object)
+    output = pane.findChild(QPlainTextEdit, route.terminal_output_object)
     if title is None or title.text() != route.expected_title:
         errors.append(f"{preset_id} live GUI reference surface title drifted")
     if source is None or source.text() != route.expected_source:
@@ -6681,7 +6681,7 @@ def check_live_preset_reference_input_route(window: Any, preset_id: str) -> list
 
 
 def check_live_preset_reference_transcript_route(window: Any, preset_id: str) -> list[str]:
-    from PyQt6.QtWidgets import QTabWidget, QTextEdit, QWidget
+    from PyQt6.QtWidgets import QPlainTextEdit, QTabWidget, QWidget
 
     route = EXPECTED_PRESET_REFERENCE_TRANSCRIPT_ROUTES.get(preset_id)
     if route is None:
@@ -6740,7 +6740,7 @@ def check_live_preset_reference_transcript_route(window: Any, preset_id: str) ->
         pane = reference_widget.findChild(QWidget, route.terminal_pane_object)
     if pane is None:
         return [*errors, f"{preset_id} live GUI reference transcript terminal pane missing"]
-    output_widget = pane.findChild(QTextEdit, route.terminal_output_object)
+    output_widget = pane.findChild(QPlainTextEdit, route.terminal_output_object)
     if output_widget is None:
         return [*errors, f"{preset_id} live GUI reference transcript output widget missing"]
     output_text = output_widget.toPlainText()

@@ -464,7 +464,7 @@ class MRemoteNgWorkspace:
             "background: #000000; color: #e8e8e8; border: 0px;"
             "font-family: Consolas, 'Courier New'; font-size: 9pt; }"
             "QWidget#terminalPane { background: #000000; border: 0px; }"
-            "QTextEdit#terminalOutput { background: #000000; color: #e8e8e8; border: 0px;"
+            "QPlainTextEdit#terminalOutput { background: #000000; color: #e8e8e8; border: 0px;"
             "font-family: Consolas, 'Courier New'; font-size: 9pt; }"
             "QLineEdit#terminalInput { background: #111111; color: #f2f2f2; border: 1px solid #777777;"
             "padding: 3px 6px; font-family: Consolas, 'Courier New'; }"

@@ -1324,6 +1324,10 @@ def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     pane.set_terminal_paint_frozen(False)
     assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
     assert pane.output.document().lastBlock().previous().text() == "latest"
+    from PyQt6.QtGui import QPaintEvent
+
+    pane.eventFilter(pane.output_viewport, QPaintEvent(pane.output_viewport.rect()))
+    assert pane._history_timer.isActive()
     remaining = pane._pending_history_rows
     pane._restore_history_batch()
     assert pane._pending_history_rows == remaining - pane.HISTORY_BATCH_ROWS

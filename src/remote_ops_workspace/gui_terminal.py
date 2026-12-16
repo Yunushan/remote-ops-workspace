@@ -1052,6 +1052,13 @@ class TerminalPane(QWidget):
         terminal_targets = (self.output, self.output_viewport)
         if watched is self.output_viewport and event.type() == QEvent.Type.Resize:
             self.resize_terminal_backend()
+        if (
+            watched is self.output_viewport and event.type() == QEvent.Type.Paint
+            and self._pending_history_rows and not self._history_timer.isActive()
+        ):
+            # The workspace transition can spend a whole frame in layout.
+            # Allow the live tail to reach the screen before attaching history.
+            self._history_timer.start(16)
         if watched in terminal_targets and event.type() == QEvent.Type.FocusIn:
             # QApplication.focusChanged can lag behind native focus
             # delivery. Track the terminal surface at the source so a
@@ -3065,9 +3072,6 @@ class TerminalPane(QWidget):
                 if not append_only and (row_count := history.count("\n")) > self.HISTORY_BATCH_ROWS:
                     self._pending_history_rows = row_count
                     self._pending_history_end = len(history)
-                    # Give the live frame a refresh interval before doing
-                    # layout work on older, offscreen blocks.
-                    self._history_timer.start(16)
                 else:
                     cursor.insertText(history, QTextCharFormat())
                 replace_from += len(history)

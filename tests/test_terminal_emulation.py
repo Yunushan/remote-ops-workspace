@@ -11,6 +11,48 @@ from remote_ops_workspace.terminal_emulation import (
 )
 
 
+@pytest.mark.parametrize("reflow", [False, True])
+@pytest.mark.parametrize("prefix", ["", "continued", "\x1b[31", "原文\r", "\x1b[?1049h"])
+def test_bulk_transcript_matches_streaming_parser(reflow, prefix) -> None:
+    bulk, streamed = (
+        AnsiTerminalTranscript(max_scrollback_lines=30, primary_reflow=reflow, reflow_on_cursor_address=True)
+        for _ in range(2)
+    )
+    for terminal in (bulk, streamed):
+        terminal.feed("start\n" * 25 + "\x1b[s" + prefix)
+    payload = ("plain\r\n\x1b[32mgreen\x1b[0m\n" + "abcdef" * 23 + "\n") * 12 + "tail\x1b[3"
+    bulk.feed(payload)
+    for offset in range(0, len(payload), 97):
+        streamed.feed(payload[offset:offset + 97])
+    for suffix in ("", "5mnext\x1b[0m", "\x1b[?1049l\x1b[u!\x1b[6n"):
+        if suffix:
+            bulk.feed(suffix)
+            streamed.feed(suffix)
+        assert bulk.screen_text() == streamed.screen_text()
+        assert bulk.styled_fragments() == streamed.styled_fragments()
+        assert bulk.cursor_display_position() == streamed.cursor_display_position()
+        assert bulk.transcript_start_row() == streamed.transcript_start_row()
+        assert bulk.take_pending_responses() == streamed.take_pending_responses()
+
+
+@pytest.mark.parametrize("control", ["\t", "\r", "\x1b[2J", "\x1b[6n", "界", "\x1b[" + "1" * 64 + "m"])
+def test_bulk_parser_leaves_non_log_controls_to_stream_parser(control) -> None:
+    terminal = AnsiTerminalTranscript()
+    assert terminal._append_log_rows("row\n" * 300 + control + "end\n") == 0
+    assert terminal.text() == ""
+
+
+def test_complete_bulk_rows_trim_cached_text_and_keep_ansi_state() -> None:
+    terminal = AnsiTerminalTranscript(max_scrollback_lines=8)
+    terminal.feed("previous\nstart")
+    for batch in ("12345\n" * 200, "\x1b[32mgreen\x1b[m\r\n" * 100, "\n" * 1024):
+        cached = terminal.feed(batch)
+        terminal._text_cache = None
+        assert cached == terminal.text()
+        assert cached.count("\n") == 8
+    assert terminal.feed("z" * 1024).endswith("z" * 1024)
+
+
 def test_ansi_transcript_rewrites_carriage_return_progress_and_backspaces() -> None:
     terminal = AnsiTerminalTranscript()
 

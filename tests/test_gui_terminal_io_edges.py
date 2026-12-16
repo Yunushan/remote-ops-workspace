@@ -1075,6 +1075,36 @@ def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
         assert pane.output.textCursor().selectedText() == "first"
 
 
+def test_hidden_bulk_output_keeps_latest_frame_and_prompt_until_show(gui_window) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    index = window.tabs.addTab(pane, "Background log")
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_transcript("before\n")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Live"))
+    app.processEvents()
+    assert not pane.isVisible()
+    pane.append_process_text("batch\r\n" * 850)
+    pane.append_process_text("\x1b[32mready\x1b[0m\r\nPassword: ")
+    assert pane._background_frame_pending
+    assert pane.output.toPlainText() == "before\n"
+    assert pane._rendered_terminal_text.endswith("ready\nPassword: ")
+    assert pane._secret_prompt_active
+    pane.append_terminal_notice("\nclosed\n")
+    assert not pane._secret_prompt_active
+    assert pane._background_frame_pending
+    pane.set_terminal_paint_frozen(True)
+    pane.append_process_text("newest")
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert pane.isVisible()
+    assert not pane._background_frame_pending
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    assert pane.output.toPlainText().endswith("ready\nPassword: \nclosed\nnewest")
+    assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
+
+
 def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 

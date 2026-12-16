@@ -902,7 +902,7 @@ class TerminalPane(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        if self._background_frame_pending:
+        if self._background_frame_pending and self._pending_terminal_transcript is None:
             self.render_terminal_transcript(self._rendered_terminal_text)
         if self._follow_terminal_on_show:
             self._follow_terminal_on_show = False
@@ -2782,6 +2782,9 @@ class TerminalPane(QWidget):
             # rebuilding the QTextDocument on every chunk; the latest
             # transcript is rendered once the viewport is unfrozen.
             self._pending_terminal_transcript = transcript
+            if self._background_frame_pending:
+                self._rendered_terminal_text = transcript
+                self.refresh_terminal_input_security(transcript)
             return
         # Keep decoding, VT replies and authentication live. Coalesce bulk
         # output and any following trailers until this tab is displayed.

@@ -141,7 +141,6 @@ class _PrimaryRow:
 
 _ASCII_RUN = re.compile(r"[ -~]+")
 _SGR_RUN = re.compile(r"\x1b\[([0-9;:]{0,63})m")
-_NON_LOG_CONTROL = re.compile(r"\x1b(?!\[[0-9;:]{0,63}m)|\r(?!\n)|[^\x1b\r\n -~]")
 
 
 @dataclass(slots=True)
@@ -397,11 +396,12 @@ class AnsiTerminalTranscript:
         as raw escape characters or control payloads.
         """
 
+        previous_text = self._text_cache
         self._invalidate_render_cache(keep_completed=True)
         self._full_redraw_hint = False
         if directory_report is None:
             self._observe_escape = False
-        index = self._append_log_rows(text)
+        index = self._append_log_rows(text, previous_text)
         while index < len(text):
             char = text[index]
             index += 1
@@ -452,7 +452,7 @@ class AnsiTerminalTranscript:
                     self._write(char)
         return self.text()
 
-    def _append_log_rows(self, text: str) -> int:
+    def _append_log_rows(self, text: str, previous_text: str | None = None) -> int:
         """Trim scrollback once for a batch of complete append-only rows."""
         if (
             len(text) < 1024 or self._escape is not None or self._alternate_screen
@@ -460,18 +460,25 @@ class AnsiTerminalTranscript:
         ):
             return 0
         end = text.rfind("\n") + 1
-        if not end or _NON_LOG_CONTROL.search(text, 0, end):
+        rows = text[:end].replace("\r\n", "\n")
+        plain = _SGR_RUN.sub("", rows)
+        if not end or not plain.isascii() or not plain.replace("\n", "").isprintable():
             return 0
         # No addressing, partial escape, Unicode or editing control can
         # observe intermediate cursor positions in this prefix. Leave the
         # incomplete tail for the ordinary streaming parser.
-        for row in text[:end].split("\n")[:-1]:
-            row = row.removesuffix("\r")
+        transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
+        discarded = self._discarded_scrollback_rows
+        for row in rows.split("\n")[:-1]:
             if "\x1b" in row:
                 parts = _SGR_RUN.split(row)
                 for i in range(0, len(parts), 2):
                     if i:
-                        self._apply_sgr(parts[i - 1])
+                        key = self._style, parts[i - 1]
+                        if key not in transitions:
+                            self._apply_sgr(key[1])
+                            transitions[key] = self._style
+                        self._style = transitions[key]
                     self._line.extend(parts[i])
                     self._styles.extend([self._style] * len(parts[i]))
             else:
@@ -484,6 +491,14 @@ class AnsiTerminalTranscript:
         self._column = 0
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()
+        if previous_text is not None and not self.primary_reflow and end == len(text):
+            # Only complete unwrapped rows were appended. Drop the exact
+            # number of evicted rows without projecting the entire history.
+            combined = previous_text + plain
+            offset = 0
+            for _ in range(self._discarded_scrollback_rows - discarded):
+                offset = combined.index("\n", offset) + 1
+            self._text_cache = combined[offset:]
         return end
 
     def feed_literal(self, text: str) -> str:

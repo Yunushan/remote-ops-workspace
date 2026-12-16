@@ -476,6 +476,8 @@ class TerminalPane(QWidget):
         self._rendered_terminal_text = ""
         self._document_text = ""
         self._background_frame_pending = False
+        self._deferred_style_end = 0
+        self._formatting_history = False
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row: int | None = None
         self._rendered_alternate_rows: tuple[TerminalScreenRow, ...] | None = None
@@ -947,6 +949,7 @@ class TerminalPane(QWidget):
         if resize is not None:
             resize(*pending)
         self.terminalGridResized.emit(*pending)
+        self._style_visible_history()
 
     def layout_terminal_actions(self, width: int) -> None:
         # Keep session controls next to the title in a product-style window.
@@ -1009,6 +1012,7 @@ class TerminalPane(QWidget):
         if not following:
             self._terminal_force_follow_output = False
         self.output.setProperty("terminalFollowOutput", following)
+        self._style_visible_history()
 
     def _set_terminal_scroll_value(self, value: int) -> None:
         """Move the scroll bar without treating the move as user input."""
@@ -2601,7 +2605,7 @@ class TerminalPane(QWidget):
             self.set_terminal_transcript(normalized)
             self.output.setProperty("terminalInitialPromptPaddingNormalized", True)
             return
-        if len(text) >= 4096:
+        if len(text) >= 4096 and not self.isVisible() and self.parentWidget() is not None:
             self._background_frame_pending = True
         self.render_terminal_transcript(transcript)
 
@@ -2725,6 +2729,7 @@ class TerminalPane(QWidget):
         self.render_terminal_transcript(transcript)
 
     def _clear_terminal_document(self) -> None:
+        self._deferred_style_end = 0
         self.output.clear()
         self._follow_terminal_on_show = False
         self._rendered_terminal_text = ""
@@ -2797,6 +2802,7 @@ class TerminalPane(QWidget):
             self.refresh_terminal_input_security(transcript)
             return
         previous = self._document_text
+        opening_background = self._background_frame_pending
         self._background_frame_pending = False
         self._rendered_terminal_text = transcript
         selected_cursor = self.output.textCursor()
@@ -2884,11 +2890,14 @@ class TerminalPane(QWidget):
         self.output.setUpdatesEnabled(False)
         try:
             if alternate_changes is None:
-                self._replace_terminal_document(transcript, previous, full_redraw_hint, alternate_screen_active, start_row)
+                self._replace_terminal_document(
+                    transcript, previous, full_redraw_hint, alternate_screen_active, start_row, opening_background
+                )
             else:
                 self._patch_alternate_screen(alternate_changes)
         except Exception:
             self._rendered_terminal_text = ""
+            self._deferred_style_end = 0
             self._document_text = ""
             self._rendered_terminal_revision = -1
             self._rendered_terminal_start_row = None
@@ -2945,6 +2954,7 @@ class TerminalPane(QWidget):
             )
         self.output.setProperty("terminalAlternateScreenRedraw", False)
         self.output.setUpdatesEnabled(updates_were_enabled)
+        self._style_visible_history()
         self.output_viewport.update()
         self.output.update()
         self.update_remote_cursor_overlay(transcript)
@@ -2957,6 +2967,7 @@ class TerminalPane(QWidget):
         full_redraw_hint: bool,
         alternate_screen_active: bool,
         start_row: int | None,
+        opening_background: bool,
     ) -> None:
         retained = previous
         discarded_chars = 0
@@ -2980,6 +2991,7 @@ class TerminalPane(QWidget):
             replace_from = retained.rfind("\n") + 1
             cursor = self.output.textCursor()
             if discarded_chars:
+                self._deferred_style_end = max(0, self._deferred_style_end - discarded_chars)
                 cursor.setPosition(0)
                 cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
@@ -2991,13 +3003,58 @@ class TerminalPane(QWidget):
             cursor.removeSelectedText()
             fragment_source = transcript[replace_from:]
         else:
+            self._deferred_style_end = 0
             self.output.clear()
             cursor = self.output.textCursor()
             fragment_source = transcript
         cursor = self.output.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
+        # A hidden live log can contain thousands of styled blocks. Insert
+        # the entire searchable history, but format only the live tail now.
+        # ASCII, unwrapped rows have identical Python and Qt offsets and the
+        # built-in syntax rules never cross a hard line break.
+        if (
+            opening_background and not alternate_screen_active and not self.terminal_emulator.primary_reflow
+            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+            and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
+        ):
+            tail_rows = max(96, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
+            parts = fragment_source.rsplit("\n", tail_rows)
+            if len(parts) > tail_rows:
+                history = parts[0] + "\n"
+                cursor.insertText(history, QTextCharFormat())
+                replace_from += len(history)
+                self._deferred_style_end = replace_from
+                fragment_source = transcript[replace_from:]
+        self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)
+
+    def _style_visible_history(self) -> None:
+        """Apply ANSI and links in place, leaving selection and scroll position intact."""
+        if not self._deferred_style_end or self._formatting_history or self._background_frame_pending:
+            return
+        bar = _required_gui_value(self.output.verticalScrollBar(), "terminal vertical scroll bar")
+        document = _required_gui_value(self.output.document(), "terminal text document")
+        first = bar.value()  # NoWrap uses one scroll unit per document block.
+        start = document.findBlockByNumber(first).position()
+        if start >= self._deferred_style_end:
+            return
+        rows = self.output_viewport.height() // self.terminal_cell_size()[1] + 8
+        last = min(document.blockCount() - 1, first + rows)
+        end = min(self._deferred_style_end, document.findBlockByNumber(last).position())
+        self._formatting_history = True
+        try:
+            self._write_terminal_spans(
+                QTextCursor(document), self._document_text[start:end], start, False, restyle=True
+            )
+        finally:
+            self._formatting_history = False
+
+    def _write_terminal_spans(
+        self, cursor: QTextCursor, fragment_source: str, source_offset: int,
+        alternate_screen_active: bool, *, restyle: bool = False,
+    ) -> None:
         ansi_fragments = self.terminal_emulator.styled_fragments(
-            start=replace_from if append_only else 0,
+            start=source_offset, end=source_offset + len(fragment_source),
             screen=alternate_screen_active,
         )
         syntax_spans: tuple[TerminalHighlightSpan, ...] = ()
@@ -3016,7 +3073,6 @@ class TerminalPane(QWidget):
                             end=span.end + bisect_left(breaks, span.end))
                     for span in syntax_spans
                 )
-        source_offset = replace_from if append_only else 0
         boundaries = {0, len(fragment_source)}
         ansi_ranges = []
         for fragment in ansi_fragments:
@@ -3061,7 +3117,12 @@ class TerminalPane(QWidget):
                 if char_format is None:
                     char_format = self.terminal_text_format(ansi_style, color, syntax_rule_key=rule, link_target=target)
                     formats[key] = char_format
-                cursor.insertText(fragment_source[start:end], char_format)
+                if restyle:
+                    cursor.setPosition(source_offset + start)
+                    cursor.setPosition(source_offset + end, QTextCursor.MoveMode.KeepAnchor)
+                    cursor.setCharFormat(char_format)
+                else:
+                    cursor.insertText(fragment_source[start:end], char_format)
         finally:
             cursor.endEditBlock()
 

@@ -53,6 +53,18 @@ def test_complete_bulk_rows_trim_cached_text_and_keep_ansi_state() -> None:
     assert terminal.feed("z" * 1024).endswith("z" * 1024)
 
 
+def test_bulk_row_edit_does_not_restyle_neighbouring_rows() -> None:
+    bulk = AnsiTerminalTranscript()
+    reference = AnsiTerminalTranscript()
+    line = "\x1b[32m" + "abcdef" * 10 + "\x1b[0m\r\n"
+    bulk.feed(line * 24)
+    for _ in range(24):
+        reference.feed(line)
+    for edit in ("\x1b[2;1H\x1b[31mZ", "\x1b[1J", "\x1b[J"):
+        assert bulk.feed(edit) == reference.feed(edit)
+        assert bulk.styled_fragments() == reference.styled_fragments()
+
+
 def test_ansi_transcript_rewrites_carriage_return_progress_and_backspaces() -> None:
     terminal = AnsiTerminalTranscript()
 

@@ -1105,6 +1105,21 @@ def test_hidden_bulk_output_keeps_latest_frame_and_prompt_until_show(gui_window)
     assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
 
 
+def test_hidden_bulk_output_materializes_on_unfrozen_show(gui_window) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    index = window.tabs.addTab(pane, "Logs")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Active"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.append_process_text("message\r\n" * 600)
+    assert pane._background_frame_pending
+    window.tabs.setCurrentIndex(index)
+    app.processEvents()
+    assert not pane._background_frame_pending
+    assert pane.output.toPlainText().endswith("message\n" * 600)
+
+
 def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 

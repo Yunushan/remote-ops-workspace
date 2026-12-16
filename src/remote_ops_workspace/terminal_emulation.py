@@ -93,7 +93,9 @@ SOFT_LINE_BREAK = "\u2028"
 MAX_CELL_CODEPOINTS = 32
 
 
-def _display_cells(cells: list[str], styles: list[AnsiTextStyle]) -> tuple[str, list[AnsiTextStyle]]:
+def _display_cells(cells: list[str] | str, styles: list[AnsiTextStyle]) -> tuple[str, list[AnsiTextStyle]]:
+    if isinstance(cells, str):
+        return cells, styles
     text = "".join(cells)
     if text.isascii():
         return text, styles
@@ -150,7 +152,7 @@ class AnsiTerminalTranscript:
     max_scrollback_lines: int = 10_000
     primary_reflow: bool = False
     reflow_on_cursor_address: bool = field(default=False, kw_only=True)
-    _lines: list[list[str]] = field(default_factory=list)
+    _lines: list[list[str] | str] = field(default_factory=list)
     _line_styles: list[list[AnsiTextStyle]] = field(default_factory=list)
     _line: list[str] = field(default_factory=list)
     _styles: list[AnsiTextStyle] = field(default_factory=list)
@@ -181,7 +183,7 @@ class AnsiTerminalTranscript:
     _mouse_encoding: int = 0
     _pending_responses: list[bytes] = field(default_factory=list)
     _saved_normal_state: tuple[
-        list[list[str]],
+        list[list[str] | str],
         list[list[AnsiTextStyle]],
         list[str],
         list[AnsiTextStyle],
@@ -469,7 +471,8 @@ class AnsiTerminalTranscript:
         # incomplete tail for the ordinary streaming parser.
         transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
         discarded = self._discarded_scrollback_rows
-        for row in rows.split("\n")[:-1]:
+        previous_styles: list[AnsiTextStyle] | None = None
+        for row, visible in zip(rows.split("\n")[:-1], plain.split("\n")[:-1], strict=True):
             if "\x1b" in row:
                 parts = _SGR_RUN.split(row)
                 for i in range(0, len(parts), 2):
@@ -479,13 +482,20 @@ class AnsiTerminalTranscript:
                             self._apply_sgr(key[1])
                             transitions[key] = self._style
                         self._style = transitions[key]
-                    self._line.extend(parts[i])
                     self._styles.extend([self._style] * len(parts[i]))
             else:
-                self._line.extend(row)
                 self._styles.extend([self._style] * len(row))
-            self._lines.append(self._line)
-            self._line = []
+            # A completed ASCII row needs no per-cell objects until an edit.
+            # Adjacent rows can share a style vector while both are compact.
+            if self._line:
+                self._line.extend(visible)
+                self._lines.append(self._line)
+                self._line = []
+            else:
+                self._lines.append(visible)
+                if previous_styles is not None and previous_styles == self._styles:
+                    self._styles = previous_styles
+                previous_styles = self._styles
             self._line_styles.append(self._styles)
             self._styles = []
         self._column = 0
@@ -713,7 +723,13 @@ class AnsiTerminalTranscript:
     def _primary_source_row(self, index: int) -> tuple[list[str], list[AnsiTextStyle]]:
         if index == len(self._lines):
             return self._line, self._styles
-        return self._lines[index], self._line_styles[index]
+        cells = self._lines[index]
+        if isinstance(cells, str):
+            # Cursor edits and reflow require independently mutable cells.
+            cells = list(cells)
+            self._lines[index] = cells
+            self._line_styles[index] = self._line_styles[index].copy()
+        return cells, self._line_styles[index]
 
     def _primary_row_spans(self, cells: list[str], source_row: int) -> Iterator[_PrimaryRow]:
         width = self._screen_columns
@@ -1037,12 +1053,12 @@ class AnsiTerminalTranscript:
                 del line[self._column :]
                 del styles[self._column :]
                 for index in range(row + 1, len(self._lines)):
-                    self._lines[index].clear()
-                    self._line_styles[index].clear()
+                    self._lines[index] = []
+                    self._line_styles[index] = []
             elif first == 1:
                 for index in range(min(row, len(self._lines))):
-                    self._lines[index].clear()
-                    self._line_styles[index].clear()
+                    self._lines[index] = []
+                    self._line_styles[index] = []
                 line, styles = self._normal_cursor_line()
                 _blank_wide_boundary(line, self._column + 1)
                 for index in range(min(self._column + 1, len(line))):
@@ -1447,10 +1463,7 @@ class AnsiTerminalTranscript:
         # A restored cursor (including ESC 8) may edit a completed row
         # without a new CSI control in the same feed.
         del self._completed_render_rows[self._normal_cursor_row:]
-        return (
-            self._lines[self._normal_cursor_row],
-            self._line_styles[self._normal_cursor_row],
-        )
+        return self._primary_source_row(self._normal_cursor_row)
 
     def _ensure_alternate_screen(self) -> None:
         if not self._alternate_lines:

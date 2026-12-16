@@ -11,6 +11,60 @@ from remote_ops_workspace.terminal_emulation import (
 )
 
 
+@pytest.mark.parametrize("reflow", [False, True])
+@pytest.mark.parametrize("prefix", ["", "continued", "\x1b[31", "原文\r", "\x1b[?1049h"])
+def test_bulk_transcript_matches_streaming_parser(reflow, prefix) -> None:
+    bulk, streamed = (
+        AnsiTerminalTranscript(max_scrollback_lines=30, primary_reflow=reflow, reflow_on_cursor_address=True)
+        for _ in range(2)
+    )
+    for terminal in (bulk, streamed):
+        terminal.feed("start\n" * 25 + "\x1b[s" + prefix)
+    payload = ("plain\r\n\x1b[32mgreen\x1b[0m\n" + "abcdef" * 23 + "\n") * 12 + "tail\x1b[3"
+    bulk.feed(payload)
+    for offset in range(0, len(payload), 97):
+        streamed.feed(payload[offset:offset + 97])
+    for suffix in ("", "5mnext\x1b[0m", "\x1b[?1049l\x1b[u!\x1b[6n"):
+        if suffix:
+            bulk.feed(suffix)
+            streamed.feed(suffix)
+        assert bulk.screen_text() == streamed.screen_text()
+        assert bulk.styled_fragments() == streamed.styled_fragments()
+        assert bulk.cursor_display_position() == streamed.cursor_display_position()
+        assert bulk.transcript_start_row() == streamed.transcript_start_row()
+        assert bulk.take_pending_responses() == streamed.take_pending_responses()
+
+
+@pytest.mark.parametrize("control", ["\t", "\r", "\x1b[2J", "\x1b[6n", "界", "\x1b[" + "1" * 64 + "m"])
+def test_bulk_parser_leaves_non_log_controls_to_stream_parser(control) -> None:
+    terminal = AnsiTerminalTranscript()
+    assert terminal._append_log_rows("row\n" * 300 + control + "end\n") == 0
+    assert terminal.text() == ""
+
+
+def test_complete_bulk_rows_trim_cached_text_and_keep_ansi_state() -> None:
+    terminal = AnsiTerminalTranscript(max_scrollback_lines=8)
+    terminal.feed("previous\nstart")
+    for batch in ("12345\n" * 200, "\x1b[32mgreen\x1b[m\r\n" * 100, "\n" * 1024):
+        cached = terminal.feed(batch)
+        terminal._text_cache = None
+        assert cached == terminal.text()
+        assert cached.count("\n") == 8
+    assert terminal.feed("z" * 1024).endswith("z" * 1024)
+
+
+def test_bulk_row_edit_does_not_restyle_neighbouring_rows() -> None:
+    bulk = AnsiTerminalTranscript()
+    reference = AnsiTerminalTranscript()
+    line = "\x1b[32m" + "abcdef" * 10 + "\x1b[0m\r\n"
+    bulk.feed(line * 24)
+    for _ in range(24):
+        reference.feed(line)
+    for edit in ("\x1b[2;1H\x1b[31mZ", "\x1b[1J", "\x1b[J"):
+        assert bulk.feed(edit) == reference.feed(edit)
+        assert bulk.styled_fragments() == reference.styled_fragments()
+
+
 def test_ansi_transcript_rewrites_carriage_return_progress_and_backspaces() -> None:
     terminal = AnsiTerminalTranscript()
 
@@ -587,6 +641,20 @@ def test_ansi_transcript_slices_fragments_and_consumes_osc_payloads() -> None:
     assert fragments[-1].end == 7
     assert fragments[0].style.foreground == ANSI_16_COLOR_PALETTE[4]
     assert fragments[1].text == "\n"
+
+
+def test_compact_history_range_matches_materialized_rows() -> None:
+    terminal = AnsiTerminalTranscript()
+    terminal.feed("start\n")
+    text = terminal.feed("\x1b[32mgreen\x1b[0m row\r\n" * 500)
+    assert terminal._render_rows_cache is None
+    ranges = [(0, 6), (8, 38), (17, 19), (100, 200), (len(text) - 57, len(text))]
+    windows = [terminal.styled_fragments(start=a, end=b) for a, b in ranges]
+    assert terminal._render_rows_cache is None
+    terminal.styled_fragments()
+    for (a, b), fragments in zip(ranges, windows, strict=True):
+        assert "".join(f.text for f in fragments) == text[a:b]
+        assert fragments == terminal.styled_fragments(start=a, end=b)
 
 
 def test_ansi_transcript_incremental_fragments_seek_into_large_scrollback() -> None:

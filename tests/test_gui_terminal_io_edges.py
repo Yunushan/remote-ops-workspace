@@ -1075,6 +1075,97 @@ def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
         assert pane.output.textCursor().selectedText() == "first"
 
 
+def test_hidden_bulk_output_keeps_latest_frame_and_prompt_until_show(gui_window) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    index = window.tabs.addTab(pane, "Background log")
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_transcript("before\n")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Live"))
+    app.processEvents()
+    assert not pane.isVisible()
+    pane.append_process_text("batch\r\n" * 850)
+    pane.append_process_text("\x1b[32mready\x1b[0m\r\nPassword: ")
+    assert pane._background_frame_pending
+    assert pane.output.toPlainText() == "before\n"
+    assert pane._rendered_terminal_text.endswith("ready\nPassword: ")
+    assert pane._secret_prompt_active
+    pane.append_terminal_notice("\nclosed\n")
+    assert not pane._secret_prompt_active
+    assert pane._background_frame_pending
+    pane.set_terminal_paint_frozen(True)
+    pane.append_process_text("newest")
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert pane.isVisible()
+    assert not pane._background_frame_pending
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    assert pane.output.toPlainText().endswith("ready\nPassword: \nclosed\nnewest")
+    assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
+
+
+def test_hidden_bulk_output_materializes_on_unfrozen_show(gui_window) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    index = window.tabs.addTab(pane, "Logs")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Active"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.append_process_text("message\r\n" * 600)
+    assert pane._background_frame_pending
+    window.tabs.setCurrentIndex(index)
+    app.processEvents()
+    assert not pane._background_frame_pending
+    assert pane.output.toPlainText().endswith("message\n" * 600)
+
+
+@pytest.mark.parametrize("bulk", [True, False])
+def test_hidden_history_formats_visible_rows_after_scroll_and_eviction(gui_window, bulk) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    pane.terminal_emulator.max_scrollback_lines = 500
+    index = window.tabs.addTab(pane, "Styled history")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Other"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    line = "\x1b[31mred\x1b[0m https://example.test/status " + "x" * 100 + "\r\n"
+    pane.append_process_text(line * (500 if bulk else 40))
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert bool(pane._deferred_style_end) == bulk
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    bar = pane.output.verticalScrollBar()
+    assert bar.value() == bar.maximum()
+
+    def assert_styled(row):
+        block = pane.output.document().findBlockByNumber(row)
+        cursor = QTextCursor(block)
+        cursor.setPosition(block.position() + 1)
+        assert cursor.charFormat().foreground().color().name() == "#cd3131"
+        cursor.setPosition(block.position() + 5)
+        assert cursor.charFormat().anchorHref() == "https://example.test/status"
+
+    assert_styled(499 if bulk else 39)
+    bar.setValue(0)
+    assert_styled(0)
+    if bulk:
+        bar.setValue(180)
+        assert_styled(180)
+        previous = pane._deferred_style_end
+        pane.append_process_text(line * 8)
+        assert pane._deferred_style_end < previous
+        assert bar.value() == 180
+        assert_styled(180)
+        pane.set_terminal_transcript("new session")
+        assert pane._deferred_style_end == 0
+        assert pane.output.toPlainText() == "new session"
+
+
 def test_terminal_scrollback_one_line_up_keeps_position_and_ansi_link(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 
@@ -1186,6 +1277,89 @@ def test_control_c_returns_to_live_prompt(gui_window, monkeypatch, alternate) ->
         assert pane.output.toPlainText().endswith("$ ")
         assert bar.value() == bar.maximum()
         assert pane.output.property("terminalFollowOutput") is True
+
+
+def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monkeypatch) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "Live output", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    frames = []
+    repaint = pane.output_viewport.repaint
+
+    def present():
+        frames.append(pane.output.toPlainText())
+        repaint()
+
+    monkeypatch.setattr(pane.output_viewport, "repaint", present)
+    for data in (b"first\r\n", b"second\r\n"):
+        pane.queue_process_output(data)
+        pane.flush_process_output()
+    assert len(frames) == 1
+    assert frames[0].endswith("first\n")
+    assert pane.output.toPlainText().endswith("first\nsecond\n")
+    pane.set_terminal_paint_frozen(True)
+    pane.queue_process_output(b"frozen\r\n")
+    pane.flush_process_output()
+    assert len(frames) == 1
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert not pane.output.live_frame_pending
+
+
+@pytest.mark.parametrize("action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll"])
+def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    index = window.tabs.addTab(pane, "History")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Other"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.set_terminal_transcript("")
+    pane.append_process_text("oldest\r\n" + "one\r\ntwo\r\n" * 4600 + "latest\r\n")
+    expected = pane.terminal_emulator.text()
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
+    assert pane.output.document().lastBlock().previous().text() == "latest"
+    from PyQt6.QtGui import QPaintEvent
+
+    pane.eventFilter(pane.output_viewport, QPaintEvent(pane.output_viewport.rect()))
+    assert pane._history_timer.isActive()
+    remaining = pane._pending_history_rows
+    pane._restore_history_batch()
+    assert pane._pending_history_rows == remaining - pane.HISTORY_BATCH_ROWS
+    if action == "timer":
+        while pane._pending_history_rows:
+            pane._restore_history_batch()
+        assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
+    elif action == "search":
+        assert window.find_in_text_widget(pane.output, "oldest")
+        assert pane.output.textCursor().selectedText() == "oldest"
+    elif action == "scroll":
+        bar = pane.output.verticalScrollBar()
+        target = bar.maximum() - 5
+        previous = pane._pending_history_rows
+        bar.setValue(target)
+        assert bar.value() == previous + target
+        assert not pane._terminal_follow_output
+    elif action == "select":
+        pane.output.selectAll()
+        assert pane.output.textCursor().selectionEnd() == len(expected)
+    elif action == "append":
+        pane.append_process_text("after")
+        expected += "after"
+    elif action == "clear":
+        pane.set_terminal_transcript("reset")
+        expected = "reset"
+    elif action == "close":
+        pane.prepare_for_close()
+        assert not pane._history_timer.isActive()
+        return
+    assert pane.output.toPlainText() == expected
+    assert not pane._history_timer.isActive()
 
 
 def test_terminal_output_flush_latency_and_atomic_frame_edges(gui_window) -> None:

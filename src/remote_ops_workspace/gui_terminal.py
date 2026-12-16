@@ -167,9 +167,12 @@ def _same_qt_selection(before: str, after: str, start: int, end: int) -> bool:
 class TerminalTextEdit(QPlainTextEdit):
     """Lay out visible blocks on demand, retaining ANSI formats and the remote cursor."""
 
+    historyRequested = pyqtSignal()  # type: ignore[call-arg]
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._remote_cursor_position: int | None = None
+        self.live_frame_pending = False
         self._remote_cursor_trailing_cells = 0
         self._remote_cursor_visible = False
         self._remote_cursor_style = DEFAULT_CURSOR_STYLE
@@ -183,10 +186,16 @@ class TerminalTextEdit(QPlainTextEdit):
 
     def toPlainText(self) -> str:  # noqa: N802
         """Return logical terminal lines, as used by copy and search."""
+        self.historyRequested.emit()
         document = _required_gui_value(self.document(), "terminal output document")
         return document.toRawText().replace(SOFT_LINE_BREAK, "").replace("\u2029", "\n").replace("\u00a0", " ")
 
+    def selectAll(self) -> None:  # noqa: N802
+        self.historyRequested.emit()
+        super().selectAll()
+
     def find_terminal_text(self, needle: str) -> bool:
+        self.historyRequested.emit()
         document = _required_gui_value(self.document(), "terminal output document")
         display = document.toRawText()
         if SOFT_LINE_BREAK not in display:
@@ -374,6 +383,7 @@ class TerminalTextEdit(QPlainTextEdit):
         if bool(self.property("terminalTabPaintFrozen")):
             return
         super().paintEvent(event)
+        self.live_frame_pending = False
         if self._preedit_layout is not None:
             self.paint_input_composition(self._preedit_layout)
             return
@@ -418,6 +428,7 @@ class TerminalPane(QWidget):
     terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
+    HISTORY_BATCH_ROWS = 4096
     OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_READ_CHUNK_BYTES = 64 * 1024
@@ -474,6 +485,10 @@ class TerminalPane(QWidget):
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._restart_after_stop = False
         self._rendered_terminal_text = ""
+        self._document_text = ""
+        self._background_frame_pending = False
+        self._deferred_style_end = 0
+        self._formatting_history = False
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row: int | None = None
         self._rendered_alternate_rows: tuple[TerminalScreenRow, ...] | None = None
@@ -522,6 +537,11 @@ class TerminalPane(QWidget):
         self._terminal_scroll_timer = QTimer(self)
         self._terminal_scroll_timer.setSingleShot(True)
         self._terminal_scroll_timer.timeout.connect(self.settle_terminal_scroll)
+        self._history_timer = QTimer(self)
+        self._history_timer.setSingleShot(True)
+        self._history_timer.timeout.connect(self._restore_history_batch)
+        self._pending_history_rows = 0
+        self._pending_history_end = 0
 
         self.title = QLabel(plan.title)
         self.title.setObjectName("terminalTitle")
@@ -541,6 +561,7 @@ class TerminalPane(QWidget):
         self.command_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.command_preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.output = TerminalTextEdit()
+        self.output.historyRequested.connect(self._restore_terminal_history)
         self.output.setObjectName("terminalOutput")
         self.output.setReadOnly(True)
         self.output.setTextInteractionFlags(
@@ -900,6 +921,8 @@ class TerminalPane(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self._background_frame_pending and self._pending_terminal_transcript is None:
+            self.render_terminal_transcript(self._rendered_terminal_text)
         if self._follow_terminal_on_show:
             self._follow_terminal_on_show = False
             if self._terminal_follow_output and not self.output.textCursor().hasSelection():
@@ -943,6 +966,7 @@ class TerminalPane(QWidget):
         if resize is not None:
             resize(*pending)
         self.terminalGridResized.emit(*pending)
+        self._style_visible_history()
 
     def layout_terminal_actions(self, width: int) -> None:
         # Keep session controls next to the title in a product-style window.
@@ -1004,7 +1028,9 @@ class TerminalPane(QWidget):
         self._terminal_follow_output = following
         if not following:
             self._terminal_force_follow_output = False
+            self._restore_terminal_history()
         self.output.setProperty("terminalFollowOutput", following)
+        self._style_visible_history()
 
     def _set_terminal_scroll_value(self, value: int) -> None:
         """Move the scroll bar without treating the move as user input."""
@@ -1026,6 +1052,13 @@ class TerminalPane(QWidget):
         terminal_targets = (self.output, self.output_viewport)
         if watched is self.output_viewport and event.type() == QEvent.Type.Resize:
             self.resize_terminal_backend()
+        if (
+            watched is self.output_viewport and event.type() == QEvent.Type.Paint
+            and self._pending_history_rows and not self._history_timer.isActive()
+        ):
+            # The workspace transition can spend a whole frame in layout.
+            # Allow the live tail to reach the screen before attaching history.
+            self._history_timer.start(16)
         if watched in terminal_targets and event.type() == QEvent.Type.FocusIn:
             # QApplication.focusChanged can lag behind native focus
             # delivery. Track the terminal surface at the source so a
@@ -1793,6 +1826,8 @@ class TerminalPane(QWidget):
         self._follow_terminal_on_show = False
         self._terminal_scroll_generation += 1
         self._terminal_scroll_timer.stop()
+        self._history_timer.stop()
+        self._pending_history_rows = 0
         self.setProperty("terminalClosing", True)
         if self.ssh_connection is not None:
             self.ssh_connection.begin_close("tab-closed")
@@ -2222,6 +2257,7 @@ class TerminalPane(QWidget):
         self.remote_directory = None
         self.output.clear_input_composition()
         self._process_output_timer.stop()
+        self.output.live_frame_pending = False
         self._process_output_flush_scheduled = False
         self._process_output_buffer.clear()
         self._process_output_decoder.reset()
@@ -2396,13 +2432,27 @@ class TerminalPane(QWidget):
             "terminalOutputFlushCount",
             self._process_output_flush_count,
         )
+        # Consecutive zero timers can run before Qt delivers a queued
+        # update. Present the previous live tail before overwriting it.
+        # Do not enter a nested event loop or force hidden/alternate paints.
+        if self.output.live_frame_pending and self._live_tail_visible():
+            self.output_viewport.repaint()
         self.append_decoded_process_output(payload)
+        self.output.live_frame_pending = self._live_tail_visible()
         if len(self._process_output_buffer) <= self.OUTPUT_BUFFER_LOW_WATER_BYTES:
             self.refill_process_output()
         if self._process_output_buffer:
             self.schedule_process_output_flush(backlog=True)
         else:
             self.finish_deferred_process_output()
+
+    def _live_tail_visible(self) -> bool:
+        return (
+            self.output.isVisible() and self.output.updatesEnabled()
+            and self._terminal_follow_output and not self._terminal_scroll_closed
+            and not self.terminal_emulator.alternate_screen_active
+            and not self.output.textCursor().hasSelection()
+        )
 
     def flush_process_output_now(self) -> None:
         """Drain a bounded prefix at shutdown and defer the remainder.
@@ -2597,6 +2647,8 @@ class TerminalPane(QWidget):
             self.set_terminal_transcript(normalized)
             self.output.setProperty("terminalInitialPromptPaddingNormalized", True)
             return
+        if len(text) >= 4096 and not self.isVisible() and self.parentWidget() is not None:
+            self._background_frame_pending = True
         self.render_terminal_transcript(transcript)
 
     def sync_terminal_emulator_mode_properties(self) -> None:
@@ -2719,9 +2771,14 @@ class TerminalPane(QWidget):
         self.render_terminal_transcript(transcript)
 
     def _clear_terminal_document(self) -> None:
+        self._history_timer.stop()
+        self._pending_history_rows = 0
+        self._deferred_style_end = 0
         self.output.clear()
         self._follow_terminal_on_show = False
         self._rendered_terminal_text = ""
+        self._document_text = ""
+        self._background_frame_pending = False
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row = None
         self._rendered_alternate_rows = None
@@ -2768,14 +2825,31 @@ class TerminalPane(QWidget):
             edit.endEditBlock()
 
     def render_terminal_transcript(self, transcript: str) -> None:
+        self._restore_terminal_history()
         if bool(self.output.property("terminalTabPaintFrozen")):
             # A live SSH session may deliver a burst while Qt is settling
             # a tab close/switch. Keep emulator state current but avoid
             # rebuilding the QTextDocument on every chunk; the latest
             # transcript is rendered once the viewport is unfrozen.
             self._pending_terminal_transcript = transcript
+            if self._background_frame_pending:
+                self._rendered_terminal_text = transcript
+                self.refresh_terminal_input_security(transcript)
             return
-        previous = self._rendered_terminal_text
+        # Keep decoding, VT replies and authentication live. Coalesce bulk
+        # output and any following trailers until this tab is displayed.
+        if (
+            self._background_frame_pending and not self.isVisible()
+            and self.parentWidget() is not None and self._terminal_follow_output
+            and not self.output.textCursor().hasSelection()
+        ):
+            self._rendered_terminal_text = transcript
+            self.refresh_terminal_input_security(transcript)
+            return
+        previous = self._document_text
+        opening_background = self._background_frame_pending
+        self._background_frame_pending = False
+        self._rendered_terminal_text = transcript
         selected_cursor = self.output.textCursor()
         selection_anchor = selected_cursor.anchor()
         selection_position = selected_cursor.position()
@@ -2861,11 +2935,17 @@ class TerminalPane(QWidget):
         self.output.setUpdatesEnabled(False)
         try:
             if alternate_changes is None:
-                self._replace_terminal_document(transcript, previous, full_redraw_hint, alternate_screen_active, start_row)
+                self._replace_terminal_document(
+                    transcript, previous, full_redraw_hint, alternate_screen_active, start_row, opening_background
+                )
             else:
                 self._patch_alternate_screen(alternate_changes)
         except Exception:
             self._rendered_terminal_text = ""
+            self._history_timer.stop()
+            self._pending_history_rows = 0
+            self._deferred_style_end = 0
+            self._document_text = ""
             self._rendered_terminal_revision = -1
             self._rendered_terminal_start_row = None
             self._rendered_alternate_rows = None
@@ -2876,6 +2956,7 @@ class TerminalPane(QWidget):
         self._rendered_alternate_rows = alternate_rows
         self._rendered_alternate_palette = alternate_palette
         self._rendered_terminal_text = transcript
+        self._document_text = transcript
         self._rendered_terminal_revision = terminal_revision
         self._rendered_terminal_start_row = start_row
         self._follow_terminal_on_show = False
@@ -2920,6 +3001,7 @@ class TerminalPane(QWidget):
             )
         self.output.setProperty("terminalAlternateScreenRedraw", False)
         self.output.setUpdatesEnabled(updates_were_enabled)
+        self._style_visible_history()
         self.output_viewport.update()
         self.output.update()
         self.update_remote_cursor_overlay(transcript)
@@ -2932,6 +3014,7 @@ class TerminalPane(QWidget):
         full_redraw_hint: bool,
         alternate_screen_active: bool,
         start_row: int | None,
+        opening_background: bool,
     ) -> None:
         retained = previous
         discarded_chars = 0
@@ -2955,6 +3038,7 @@ class TerminalPane(QWidget):
             replace_from = retained.rfind("\n") + 1
             cursor = self.output.textCursor()
             if discarded_chars:
+                self._deferred_style_end = max(0, self._deferred_style_end - discarded_chars)
                 cursor.setPosition(0)
                 cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
@@ -2966,13 +3050,95 @@ class TerminalPane(QWidget):
             cursor.removeSelectedText()
             fragment_source = transcript[replace_from:]
         else:
+            self._deferred_style_end = 0
             self.output.clear()
             cursor = self.output.textCursor()
             fragment_source = transcript
         cursor = self.output.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
+        # Build the live viewport first. A large replacement can defer its
+        # prefix until the next event turn. Append diffs need it in place.
+        # ASCII, unwrapped rows have identical Python and Qt offsets and the
+        # built-in syntax rules never cross a hard line break.
+        if (
+            opening_background and not alternate_screen_active and not self.terminal_emulator.primary_reflow
+            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+            and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
+        ):
+            tail_rows = max(96, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
+            parts = fragment_source.rsplit("\n", tail_rows)
+            if len(parts) > tail_rows:
+                history = parts[0] + "\n"
+                if not append_only and (row_count := history.count("\n")) > self.HISTORY_BATCH_ROWS:
+                    self._pending_history_rows = row_count
+                    self._pending_history_end = len(history)
+                else:
+                    cursor.insertText(history, QTextCharFormat())
+                replace_from += len(history)
+                self._deferred_style_end = replace_from
+                fragment_source = transcript[replace_from:]
+        self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)
+
+    def _restore_history_batch(self) -> None:
+        self._restore_terminal_history(batch=True)
+
+    def _restore_terminal_history(self, *, batch: bool = False) -> None:
+        """Prepend the unwrapped prefix without disturbing the live viewport."""
+        rows = self._pending_history_rows
+        if not rows:
+            return
+        self._history_timer.stop()
+        end = self._pending_history_end
+        start = 0
+        # During idle turns keep each edit bounded. Search, selection and
+        # incoming data need the complete document before proceeding.
+        if batch and rows > self.HISTORY_BATCH_ROWS:
+            rows = self.HISTORY_BATCH_ROWS
+            start = len(self._document_text[:end].rsplit("\n", rows + 1)[0]) + 1
+            self._history_timer.start(0)
+        self._pending_history_end = start
+        self._pending_history_rows -= rows
+        bar = _required_gui_value(self.output.verticalScrollBar(), "terminal vertical scroll bar")
+        position = bar.value()
+        document = _required_gui_value(self.output.document(), "terminal text document")
+        self._terminal_scroll_programmatic += 1
+        try:
+            QTextCursor(document).insertText(self._document_text[start:end], QTextCharFormat())
+            bar.setValue(bar.maximum() if self._terminal_follow_output else position + rows)
+        finally:
+            self._terminal_scroll_programmatic -= 1
+        self.update_remote_cursor_overlay(self._document_text)
+
+    def _style_visible_history(self) -> None:
+        """Apply ANSI and links in place, leaving selection and scroll position intact."""
+        if (
+            not self._deferred_style_end or self._formatting_history or self._background_frame_pending
+            or self._pending_history_rows
+        ):
+            return
+        bar = _required_gui_value(self.output.verticalScrollBar(), "terminal vertical scroll bar")
+        document = _required_gui_value(self.output.document(), "terminal text document")
+        first = bar.value()  # NoWrap uses one scroll unit per document block.
+        start = document.findBlockByNumber(first).position()
+        if start >= self._deferred_style_end:
+            return
+        rows = self.output_viewport.height() // self.terminal_cell_size()[1] + 8
+        last = min(document.blockCount() - 1, first + rows)
+        end = min(self._deferred_style_end, document.findBlockByNumber(last).position())
+        self._formatting_history = True
+        try:
+            self._write_terminal_spans(
+                QTextCursor(document), self._document_text[start:end], start, False, restyle=True
+            )
+        finally:
+            self._formatting_history = False
+
+    def _write_terminal_spans(
+        self, cursor: QTextCursor, fragment_source: str, source_offset: int,
+        alternate_screen_active: bool, *, restyle: bool = False,
+    ) -> None:
         ansi_fragments = self.terminal_emulator.styled_fragments(
-            start=replace_from if append_only else 0,
+            start=source_offset, end=source_offset + len(fragment_source),
             screen=alternate_screen_active,
         )
         syntax_spans: tuple[TerminalHighlightSpan, ...] = ()
@@ -2991,7 +3157,6 @@ class TerminalPane(QWidget):
                             end=span.end + bisect_left(breaks, span.end))
                     for span in syntax_spans
                 )
-        source_offset = replace_from if append_only else 0
         boundaries = {0, len(fragment_source)}
         ansi_ranges = []
         for fragment in ansi_fragments:
@@ -3036,7 +3201,12 @@ class TerminalPane(QWidget):
                 if char_format is None:
                     char_format = self.terminal_text_format(ansi_style, color, syntax_rule_key=rule, link_target=target)
                     formats[key] = char_format
-                cursor.insertText(fragment_source[start:end], char_format)
+                if restyle:
+                    cursor.setPosition(source_offset + start)
+                    cursor.setPosition(source_offset + end, QTextCursor.MoveMode.KeepAnchor)
+                    cursor.setCharFormat(char_format)
+                else:
+                    cursor.insertText(fragment_source[start:end], char_format)
         finally:
             cursor.endEditBlock()
 
@@ -3055,7 +3225,7 @@ class TerminalPane(QWidget):
             # Qt already indexes normal rows in UTF-16 units. A soft wrap
             # splits one block across grid rows and needs the path above.
             document = _required_gui_value(self.output.document(), "terminal text document")
-            row = max(0, min(document.blockCount() - 1, grid_row))
+            row = max(0, min(document.blockCount() - 1, grid_row - self._pending_history_rows))
             block = document.findBlockByNumber(row)
             document_position = block.position() + _qt_text_units(block.text()[:offset])
         self.output.setProperty("terminalRemoteCursorRow", row)

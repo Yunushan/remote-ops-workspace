@@ -43,6 +43,21 @@ def _pane(window, title: str = "pane", *, profile: Profile | None = None):
     )
 
 
+def test_terminal_lookup_skips_leaf_controls_but_walks_nested_splits(gui_window, monkeypatch) -> None:
+    from PyQt6.QtWidgets import QSplitter
+
+    _, window = gui_window
+    outer = QSplitter()
+    inner = QSplitter()
+    first, second = _pane(window, "first"), _pane(window, "second")
+    outer.addWidget(first)
+    outer.addWidget(inner)
+    inner.addWidget(second)
+    monkeypatch.setattr(first, "findChildren", lambda *_: pytest.fail("scanned terminal controls"))
+    assert window.terminal_panes_in(first) == [first]
+    assert set(window.terminal_panes_in(outer)) == {first, second}
+
+
 def test_add_split_covers_connected_existing_wrapped_and_fallback_tabs(
     gui_window,
     monkeypatch,

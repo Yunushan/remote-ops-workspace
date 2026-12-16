@@ -145,6 +145,7 @@ def _pane():
     pane._terminal_force_follow_output = False
     pane._terminal_scroll_programmatic = 0
     pane._stop_timer = _Timer(pane)
+    pane._history_timer = _Timer(pane)
     pane._restart_when_output_drained = True
     pane._restart_after_stop = True
     pane.cleanup_observations = []
@@ -241,12 +242,16 @@ def test_prepare_closes_stops_and_invalidates_before_native_cleanup():
     pane = _pane()
     pane.scroll_terminal_to_end()
     pane._stop_timer.start(60_000)
+    pane._history_timer.start(16)
+    pane._pending_history_rows = 9_000
     pane.prepare_for_close()
     assert pane.cleanup_observations == [
         ("terminalClosing", True, True, False, 2), "macro-session-invalidated", "pipeline-reset",
     ]
     assert pane._terminal_scroll_timer.stops == 1
     assert pane._stop_timer.active is False
+    assert pane._history_timer.active is False
+    assert pane._pending_history_rows == 0
     assert pane._restart_when_output_drained is False
     assert pane._restart_after_stop is False
     pane.output.deleted = True
@@ -260,6 +265,7 @@ def test_repeated_prepare_remains_closed_and_stopped():
     pane.prepare_for_close()
     assert pane._terminal_scroll_generation == 3
     assert pane._terminal_scroll_timer.stops == 2
+    assert pane._history_timer.stops == 2
     assert pane._terminal_scroll_timer.active is False
     assert pane._terminal_scroll_closed is True
 

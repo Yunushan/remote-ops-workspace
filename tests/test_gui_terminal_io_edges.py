@@ -1279,6 +1279,85 @@ def test_control_c_returns_to_live_prompt(gui_window, monkeypatch, alternate) ->
         assert pane.output.property("terminalFollowOutput") is True
 
 
+def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monkeypatch) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "Live output", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    frames = []
+    repaint = pane.output_viewport.repaint
+
+    def present():
+        frames.append(pane.output.toPlainText())
+        repaint()
+
+    monkeypatch.setattr(pane.output_viewport, "repaint", present)
+    for data in (b"first\r\n", b"second\r\n"):
+        pane.queue_process_output(data)
+        pane.flush_process_output()
+    assert len(frames) == 1
+    assert frames[0].endswith("first\n")
+    assert pane.output.toPlainText().endswith("first\nsecond\n")
+    pane.set_terminal_paint_frozen(True)
+    pane.queue_process_output(b"frozen\r\n")
+    pane.flush_process_output()
+    assert len(frames) == 1
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert not pane.output.live_frame_pending
+
+
+@pytest.mark.parametrize("action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll"])
+def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    index = window.tabs.addTab(pane, "History")
+    window.tabs.setCurrentIndex(window.tabs.addTab(_new_pane(window), "Other"))
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.set_terminal_transcript("")
+    pane.append_process_text("oldest\r\n" + "one\r\ntwo\r\n" * 4600 + "latest\r\n")
+    expected = pane.terminal_emulator.text()
+    window.tabs.setCurrentIndex(index)
+    pane.set_terminal_paint_frozen(False)
+    assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
+    assert pane.output.document().lastBlock().previous().text() == "latest"
+    remaining = pane._pending_history_rows
+    pane._restore_history_batch()
+    assert pane._pending_history_rows == remaining - pane.HISTORY_BATCH_ROWS
+    if action == "timer":
+        while pane._pending_history_rows:
+            pane._restore_history_batch()
+        assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
+    elif action == "search":
+        assert window.find_in_text_widget(pane.output, "oldest")
+        assert pane.output.textCursor().selectedText() == "oldest"
+    elif action == "scroll":
+        bar = pane.output.verticalScrollBar()
+        target = bar.maximum() - 5
+        previous = pane._pending_history_rows
+        bar.setValue(target)
+        assert bar.value() == previous + target
+        assert not pane._terminal_follow_output
+    elif action == "select":
+        pane.output.selectAll()
+        assert pane.output.textCursor().selectionEnd() == len(expected)
+    elif action == "append":
+        pane.append_process_text("after")
+        expected += "after"
+    elif action == "clear":
+        pane.set_terminal_transcript("reset")
+        expected = "reset"
+    elif action == "close":
+        pane.prepare_for_close()
+        assert not pane._history_timer.isActive()
+        return
+    assert pane.output.toPlainText() == expected
+    assert not pane._history_timer.isActive()
+
+
 def test_terminal_output_flush_latency_and_atomic_frame_edges(gui_window) -> None:
     _app, window = gui_window
     pane = _new_pane(window)

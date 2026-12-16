@@ -428,6 +428,7 @@ class TerminalPane(QWidget):
     terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
+    HISTORY_BATCH_ROWS = 4096
     OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_READ_CHUNK_BYTES = 64 * 1024
@@ -1027,6 +1028,7 @@ class TerminalPane(QWidget):
         self._terminal_follow_output = following
         if not following:
             self._terminal_force_follow_output = False
+            self._restore_terminal_history()
         self.output.setProperty("terminalFollowOutput", following)
         self._style_visible_history()
 
@@ -3060,10 +3062,12 @@ class TerminalPane(QWidget):
             parts = fragment_source.rsplit("\n", tail_rows)
             if len(parts) > tail_rows:
                 history = parts[0] + "\n"
-                if not append_only and (row_count := history.count("\n")) > 1024:
+                if not append_only and (row_count := history.count("\n")) > self.HISTORY_BATCH_ROWS:
                     self._pending_history_rows = row_count
                     self._pending_history_end = len(history)
-                    self._history_timer.start(0)
+                    # Give the live frame a refresh interval before doing
+                    # layout work on older, offscreen blocks.
+                    self._history_timer.start(16)
                 else:
                     cursor.insertText(history, QTextCharFormat())
                 replace_from += len(history)
@@ -3084,8 +3088,8 @@ class TerminalPane(QWidget):
         start = 0
         # During idle turns keep each edit bounded. Search, selection and
         # incoming data need the complete document before proceeding.
-        if batch and rows > 1024:
-            rows = 1024
+        if batch and rows > self.HISTORY_BATCH_ROWS:
+            rows = self.HISTORY_BATCH_ROWS
             start = len(self._document_text[:end].rsplit("\n", rows + 1)[0]) + 1
             self._history_timer.start(0)
         self._pending_history_end = start

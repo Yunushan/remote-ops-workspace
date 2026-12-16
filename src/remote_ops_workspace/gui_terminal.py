@@ -538,8 +538,9 @@ class TerminalPane(QWidget):
         self._terminal_scroll_timer.timeout.connect(self.settle_terminal_scroll)
         self._history_timer = QTimer(self)
         self._history_timer.setSingleShot(True)
-        self._history_timer.timeout.connect(self._restore_terminal_history)
+        self._history_timer.timeout.connect(self._restore_history_batch)
         self._pending_history_rows = 0
+        self._pending_history_end = 0
 
         self.title = QLabel(plan.title)
         self.title.setObjectName("terminalTitle")
@@ -3059,8 +3060,9 @@ class TerminalPane(QWidget):
             parts = fragment_source.rsplit("\n", tail_rows)
             if len(parts) > tail_rows:
                 history = parts[0] + "\n"
-                if not append_only and history.count("\n") >= 1024:
-                    self._pending_history_rows = history.count("\n")
+                if not append_only and (row_count := history.count("\n")) > 1024:
+                    self._pending_history_rows = row_count
+                    self._pending_history_end = len(history)
                     self._history_timer.start(0)
                 else:
                     cursor.insertText(history, QTextCharFormat())
@@ -3069,19 +3071,31 @@ class TerminalPane(QWidget):
                 fragment_source = transcript[replace_from:]
         self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)
 
-    def _restore_terminal_history(self) -> None:
+    def _restore_history_batch(self) -> None:
+        self._restore_terminal_history(batch=True)
+
+    def _restore_terminal_history(self, *, batch: bool = False) -> None:
         """Prepend the unwrapped prefix without disturbing the live viewport."""
         rows = self._pending_history_rows
         if not rows:
             return
         self._history_timer.stop()
-        self._pending_history_rows = 0
+        end = self._pending_history_end
+        start = 0
+        # During idle turns keep each edit bounded. Search, selection and
+        # incoming data need the complete document before proceeding.
+        if batch and rows > 1024:
+            rows = 1024
+            start = len(self._document_text[:end].rsplit("\n", rows + 1)[0]) + 1
+            self._history_timer.start(0)
+        self._pending_history_end = start
+        self._pending_history_rows -= rows
         bar = _required_gui_value(self.output.verticalScrollBar(), "terminal vertical scroll bar")
         position = bar.value()
         document = _required_gui_value(self.output.document(), "terminal text document")
         self._terminal_scroll_programmatic += 1
         try:
-            QTextCursor(document).insertText(self._document_text[:self._deferred_style_end], QTextCharFormat())
+            QTextCursor(document).insertText(self._document_text[start:end], QTextCharFormat())
             bar.setValue(bar.maximum() if self._terminal_follow_output else position + rows)
         finally:
             self._terminal_scroll_programmatic -= 1

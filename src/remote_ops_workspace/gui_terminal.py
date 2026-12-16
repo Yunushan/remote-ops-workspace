@@ -170,6 +170,7 @@ class TerminalTextEdit(QPlainTextEdit):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._remote_cursor_position: int | None = None
+        self.live_frame_pending = False
         self._remote_cursor_trailing_cells = 0
         self._remote_cursor_visible = False
         self._remote_cursor_style = DEFAULT_CURSOR_STYLE
@@ -374,6 +375,7 @@ class TerminalTextEdit(QPlainTextEdit):
         if bool(self.property("terminalTabPaintFrozen")):
             return
         super().paintEvent(event)
+        self.live_frame_pending = False
         if self._preedit_layout is not None:
             self.paint_input_composition(self._preedit_layout)
             return
@@ -2230,6 +2232,7 @@ class TerminalPane(QWidget):
         self.remote_directory = None
         self.output.clear_input_composition()
         self._process_output_timer.stop()
+        self.output.live_frame_pending = False
         self._process_output_flush_scheduled = False
         self._process_output_buffer.clear()
         self._process_output_decoder.reset()
@@ -2404,13 +2407,27 @@ class TerminalPane(QWidget):
             "terminalOutputFlushCount",
             self._process_output_flush_count,
         )
+        # Consecutive zero timers can run before Qt delivers a queued
+        # update. Present the previous live tail before overwriting it.
+        # Do not enter a nested event loop or force hidden/alternate paints.
+        if self.output.live_frame_pending and self._live_tail_visible():
+            self.output_viewport.repaint()
         self.append_decoded_process_output(payload)
+        self.output.live_frame_pending = self._live_tail_visible()
         if len(self._process_output_buffer) <= self.OUTPUT_BUFFER_LOW_WATER_BYTES:
             self.refill_process_output()
         if self._process_output_buffer:
             self.schedule_process_output_flush(backlog=True)
         else:
             self.finish_deferred_process_output()
+
+    def _live_tail_visible(self) -> bool:
+        return (
+            self.output.isVisible() and self.output.updatesEnabled()
+            and self._terminal_follow_output and not self._terminal_scroll_closed
+            and not self.terminal_emulator.alternate_screen_active
+            and not self.output.textCursor().hasSelection()
+        )
 
     def flush_process_output_now(self) -> None:
         """Drain a bounded prefix at shutdown and defer the remainder.

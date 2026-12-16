@@ -462,11 +462,11 @@ class SessionTabActions:
 
 
     def terminal_panes_in(self, widget: QWidget) -> list[TerminalPane]:
-        panes: list[TerminalPane] = []
+        # A terminal is a leaf. Splits wrap panes in a separate container.
+        # Avoid walking each terminal's controls on every tab transition.
         if isinstance(widget, TerminalPane):
-            panes.append(widget)
-        panes.extend(widget.findChildren(TerminalPane))
-        return panes
+            return [widget]
+        return widget.findChildren(TerminalPane)
 
     def all_terminal_panes(self) -> list[TerminalPane]:
         panes: list[TerminalPane] = []

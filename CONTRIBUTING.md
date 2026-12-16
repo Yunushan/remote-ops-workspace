@@ -11,9 +11,16 @@ a 3.15 release-candidate result as production evidence.
 ```bash
 python -m venv .venv
 . .venv/bin/activate
-pip install -e ".[desktop,security,dev]"
-python scripts/verify.py
+python -m pip install -r requirements-dev.txt --constraint requirements-release.txt
+python scripts/local_ci.py quick
 ```
+
+On Windows use `.venv\Scripts\python.exe` in place of `python` after creating
+the environment. Run `python scripts/local_ci.py regression` before pushing
+and `python scripts/local_ci.py full` before opening a PR. The full profile
+runs the shared verifier with required Qt rendering. See the
+[local CI guide](docs/VERIFYING.md#local-ci) for optional Git hooks, selection
+rules and the separate Windows coverage check.
 
 Use `python scripts/verify.py --quick` only when dev dependencies such as
 `pytest` are unavailable in a constrained review environment. The quick path is

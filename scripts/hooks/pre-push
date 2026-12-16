@@ -1,0 +1,2 @@
+#!/bin/sh
+exec sh scripts/local_ci_hook.sh regression # Never forward Git transport arguments.

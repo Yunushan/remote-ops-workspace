@@ -1015,14 +1015,16 @@ def test_background_refresh_callback_and_main_edges(gui_window, monkeypatch, cap
     assert "missing platform plugin" in output
 
 
+@pytest.mark.parametrize("reflow", [False, True])
 @pytest.mark.parametrize("action", ["live", "scrolled", "selected"])
 def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
-    gui_window, monkeypatch, action,
+    gui_window, monkeypatch, action, reflow,
 ) -> None:
     from PyQt6.QtGui import QTextCursor
 
     app, window = gui_window
     pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = reflow
     index = window.tabs.addTab(pane, "Hidden output")
     window.tabs.setCurrentIndex(index)
     pane.append_process_text("first\r\n" * 400)
@@ -1055,11 +1057,15 @@ def test_hidden_terminal_keeps_the_document_current_and_scrolls_once_on_show(
         pane.output.setTextCursor(cursor)
 
     window.tabs.setCurrentIndex(index)
-    app.processEvents()
+    # showEvent runs synchronously. Count its scroll before processing the
+    # independent resize timer, which can reflow the visible Linux terminal.
     assert pane.isVisible()
     assert not pane._follow_terminal_on_show
+    assert calls == ([True] if action == "live" else [])
+    pane.resize_terminal_backend()
+    pane.flush_terminal_resize()
+    app.processEvents()
     if action == "live":
-        assert calls == [True]
         assert bar.value() == bar.maximum()
     elif action == "scrolled":
         assert not calls

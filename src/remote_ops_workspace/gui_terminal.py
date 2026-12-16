@@ -2601,21 +2601,8 @@ class TerminalPane(QWidget):
             self.set_terminal_transcript(normalized)
             self.output.setProperty("terminalInitialPromptPaddingNormalized", True)
             return
-        # Keep decoding, VT replies and authentication live. Once a hidden
-        # tab receives bulk output, only materialize its latest snapshot on
-        # show. Keep the document baseline for incremental diff and selection.
-        if (
-            (self._background_frame_pending or len(text) >= 4096)
-            and not self.isVisible()
-            and self.parentWidget() is not None
-            and not self.output.property("terminalTabPaintFrozen")
-            and self._terminal_follow_output
-            and not self.output.textCursor().hasSelection()
-        ):
+        if len(text) >= 4096:
             self._background_frame_pending = True
-            self._rendered_terminal_text = transcript
-            self.refresh_terminal_input_security(transcript)
-            return
         self.render_terminal_transcript(transcript)
 
     def sync_terminal_emulator_mode_properties(self) -> None:
@@ -2796,8 +2783,19 @@ class TerminalPane(QWidget):
             # transcript is rendered once the viewport is unfrozen.
             self._pending_terminal_transcript = transcript
             return
+        # Keep decoding, VT replies and authentication live. Coalesce bulk
+        # output and any following trailers until this tab is displayed.
+        if (
+            self._background_frame_pending and not self.isVisible()
+            and self.parentWidget() is not None and self._terminal_follow_output
+            and not self.output.textCursor().hasSelection()
+        ):
+            self._rendered_terminal_text = transcript
+            self.refresh_terminal_input_security(transcript)
+            return
         previous = self._document_text
         self._background_frame_pending = False
+        self._rendered_terminal_text = transcript
         selected_cursor = self.output.textCursor()
         selection_anchor = selected_cursor.anchor()
         selection_position = selected_cursor.position()

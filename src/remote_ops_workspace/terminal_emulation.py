@@ -140,6 +140,8 @@ class _PrimaryRow:
 
 
 _ASCII_RUN = re.compile(r"[ -~]+")
+_SGR_RUN = re.compile(r"\x1b\[([0-9;:]{0,63})m")
+_NON_LOG_CONTROL = re.compile(r"\x1b(?!\[[0-9;:]{0,63}m)|\r(?!\n)|[^\x1b\r\n -~]")
 
 
 @dataclass(slots=True)
@@ -399,7 +401,7 @@ class AnsiTerminalTranscript:
         self._full_redraw_hint = False
         if directory_report is None:
             self._observe_escape = False
-        index = 0
+        index = self._append_log_rows(text)
         while index < len(text):
             char = text[index]
             index += 1
@@ -449,6 +451,40 @@ class AnsiTerminalTranscript:
                 else:
                     self._write(char)
         return self.text()
+
+    def _append_log_rows(self, text: str) -> int:
+        """Trim scrollback once for a batch of complete append-only rows."""
+        if (
+            len(text) < 1024 or self._escape is not None or self._alternate_screen
+            or self._normal_cursor_row != len(self._lines) or self._column != len(self._line)
+        ):
+            return 0
+        end = text.rfind("\n") + 1
+        if not end or _NON_LOG_CONTROL.search(text, 0, end):
+            return 0
+        # No addressing, partial escape, Unicode or editing control can
+        # observe intermediate cursor positions in this prefix. Leave the
+        # incomplete tail for the ordinary streaming parser.
+        for row in text[:end].split("\n")[:-1]:
+            row = row.removesuffix("\r")
+            if "\x1b" in row:
+                parts = _SGR_RUN.split(row)
+                for i in range(0, len(parts), 2):
+                    if i:
+                        self._apply_sgr(parts[i - 1])
+                    self._line.extend(parts[i])
+                    self._styles.extend([self._style] * len(parts[i]))
+            else:
+                self._line.extend(row)
+                self._styles.extend([self._style] * len(row))
+            self._lines.append(self._line)
+            self._line = []
+            self._line_styles.append(self._styles)
+            self._styles = []
+        self._column = 0
+        self._normal_cursor_row = len(self._lines)
+        self._trim_normal_scrollback()
+        return end
 
     def feed_literal(self, text: str) -> str:
         """Append application-owned text outside the child ANSI parser.

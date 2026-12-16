@@ -85,6 +85,11 @@ def main() -> int:
         failed = True
         for error in errors:
             print(f"non-GUI type gate [{platform}]: {error}", file=sys.stderr)
+        # Import and startup failures have no file:line diagnostic. Preserve
+        # the final exception instead of reporting only a generic exit code.
+        if output.strip() and not any(ERROR_RE.match(line) for line in output.splitlines()):
+            detail = output.strip().splitlines()[-1][:500]
+            print(f"non-GUI type gate [{platform}]: {detail}", file=sys.stderr)
         for line in output.splitlines():
             match = ERROR_RE.match(line)
             if match and match.group("path").replace("\\", "/") != GUI_MODULE:

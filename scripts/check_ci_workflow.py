@@ -3,10 +3,19 @@ from __future__ import annotations
 import hashlib
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+FAST_INSTALL = 'python -m pip install --only-binary=":all:" -r tests/fixtures/ci-fast.txt'
+MOBILE_INSTALL = 'python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest'
+PREFLIGHT_DEPENDENTS = (
+    "repo-policy", "secure-server-runtime", "coverage", "test",
+    "python315-optional-dependencies", "pyqt6-minimum-runtime", "mobile-web",
+    "web-container", "web-recovery", "android-emulator-web", "ios-simulator-web",
+    "apple-27-validation", "gui-render", "gui-interactions-windows",
+)
 PYQT6_MINIMUM_LOCK = ROOT / "tests" / "fixtures" / "pyqt6-minimum-requirements.txt"
 PYQT6_MINIMUM_LOCK_SHA256 = {
     "51992f1312a1a705912de297e56dcb87c00db71f56f094baa08d2f14f35659cb",  # LF
@@ -40,6 +49,7 @@ def check_ci_workflow(workflow: str | None = None) -> list[str]:
     text = workflow if workflow is not None else CI_WORKFLOW.read_text(encoding="utf-8")
     errors: list[str] = []
     errors.extend(check_top_level_policy(text))
+    errors.extend(check_fast_checks(text))
     errors.extend(check_repo_policy_job(text))
     errors.extend(check_coverage_job(text))
     errors.extend(check_test_job(text))
@@ -123,6 +133,28 @@ def check_top_level_policy(workflow: str) -> list[str]:
     return errors
 
 
+def check_fast_checks(workflow: str) -> list[str]:
+    errors = []
+    block = workflow_job_block(workflow, "fast-checks")
+    required = (
+        "    runs-on: ubuntu-latest",
+        "    timeout-minutes: 5",
+        '          python-version: "3.12"',
+        "          cache: pip\n          cache-dependency-path: tests/fixtures/ci-fast.txt",
+        f"        run: {FAST_INSTALL}",
+        "        run: python scripts/local_ci.py quick",
+    )
+    for snippet in required:
+        if f"\n{snippet}\n" not in f"\n{block}\n":
+            errors.append(f"ci fast-checks missing {snippet.strip()}")
+    if re.search(r"(?m)^\s*(?:if|continue-on-error|needs):", block):
+        errors.append("ci fast-checks must run unconditionally and block on failure")
+    for job in PREFLIGHT_DEPENDENTS:
+        if "    needs: fast-checks" not in workflow_job_block(workflow, job).splitlines():
+            errors.append(f"ci {job} must wait for fast-checks")
+    return errors
+
+
 def check_repo_policy_job(workflow: str) -> list[str]:
     errors: list[str] = []
     block = workflow_job_block(workflow, "repo-policy")
@@ -151,7 +183,12 @@ def check_repo_policy_job(workflow: str) -> list[str]:
             "exact release dependency vulnerability audit"
         ),
         "python scripts/verify.py --quick": "single-row repository verifier",
-        "python -m ruff check src tests scripts": "single-row ruff lint",
+        "    if: ${{ !cancelled() }}": "run even on preflight failure",
+        "    steps:\n"
+        "      - name: Require fast checks\n"
+        "        env:\n"
+        "          FAST_RESULT: ${{ needs.fast-checks.result }}\n"
+        '        run: test "$FAST_RESULT" = success': "blocking preflight result",
         "python -m mypy src/remote_ops_workspace/gui.py --platform linux": (
             "Linux GUI type-safety gate"
         ),
@@ -903,7 +940,7 @@ def check_mobile_web_job(workflow: str) -> list[str]:
         "runs-on: ubuntu-latest": "stable Linux runner",
         "timeout-minutes: 10": "bounded mobile Web/PWA smoke timeout",
         'python-version: "3.12"': "stable mobile Web/PWA smoke Python version",
-        'python -m pip install -e ".[dev]"': "dev dependency installation",
+        MOBILE_INSTALL: "lightweight mobile test dependencies",
         "tests/test_web_hardening.py": "Web/PWA hardening tests",
         "tests/test_mobile_support.py": "mobile support contract tests",
         "tests/test_platform_targets.py": "mobile platform target tests",
@@ -994,7 +1031,7 @@ def check_android_emulator_web_job(workflow: str) -> list[str]:
         "fail-fast: false": "non-cancelling Android API matrix",
         "api-level: [31, 32, 33, 34, 35, 36]": "Android 12-16 API matrix",
         'python-version: "3.12"': "stable Android smoke Python version",
-        'python -m pip install -e ".[dev]"': "dev dependency installation",
+        MOBILE_INSTALL: "lightweight mobile test dependencies",
         "tests/test_mobile_support.py": "mobile support contract tests",
         "Start Web/PWA server": "host Web/PWA server startup",
         'WEB_PWA_URL="http://127.0.0.1:${WEB_PWA_PORT}/index.html"': "dynamic loopback Web/PWA URL",
@@ -1061,7 +1098,7 @@ def check_ios_simulator_web_job(workflow: str) -> list[str]:
         "runs-on: macos-26": "current macOS/Xcode simulator runner",
         "timeout-minutes: 20": "bounded iOS simulator job timeout",
         'python-version: "3.12"': "stable iOS smoke Python version",
-        'python -m pip install -e ".[dev]"': "dev dependency installation",
+        MOBILE_INSTALL: "lightweight mobile test dependencies",
         "tests/test_mobile_support.py": "mobile support contract tests",
         'sock.bind(("127.0.0.1", 0))': "dynamic loopback Web/PWA server port",
         'export WEB_PWA_URL="http://127.0.0.1:${WEB_PWA_PORT}/index.html"': (
@@ -1103,7 +1140,7 @@ def check_apple_27_validation_job(workflow: str) -> list[str]:
         "runs-on: xcode-27": "Xcode 27 preview runner",
         "timeout-minutes: 30": "bounded Apple 27 validation timeout",
         'python-version: "3.12"': "stable Apple mobile validation Python version",
-        'python -m pip install -e ".[dev]"': "mobile validation dependency installation",
+        MOBILE_INSTALL: "lightweight mobile test dependencies",
         "tests/test_web_hardening.py": "Web/PWA hardening tests",
         "tests/test_mobile_support.py": "mobile support contract tests",
         "xcodebuild -version": "Xcode version validation",
@@ -1184,9 +1221,19 @@ def checkout_without_persist_false(workflow: str) -> bool:
     return False
 
 
+@lru_cache(maxsize=1)
+def _job_blocks(workflow: str) -> dict[str, str]:
+    # All gates inspect the same text. Parse it once per revision, including
+    # when the policy tests exercise many slightly different workflow inputs.
+    pattern = r"(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)"
+    blocks: dict[str, str] = {}
+    for name, block in re.findall(pattern, workflow):
+        blocks.setdefault(name, block)
+    return blocks
+
+
 def workflow_job_block(workflow: str, job: str) -> str:
-    match = re.search(rf"(?ms)^  {re.escape(job)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", workflow)
-    return match.group(1) if match else ""
+    return _job_blocks(workflow).get(job, "")
 
 
 def workflow_block_contains_token(block: str, token: str) -> bool:

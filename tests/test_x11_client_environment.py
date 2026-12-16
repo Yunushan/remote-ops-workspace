@@ -42,14 +42,21 @@ def test_ssh_x11_plan_forwards_managed_authority_without_mutating_parent(monkeyp
     assert "XAUTHORITY" not in os.environ
 
 
-def test_real_openssh_parser_preserves_xauth_location_with_spaces(monkeypatch) -> None:
+def test_real_openssh_parser_preserves_xauth_location_with_spaces(monkeypatch, tmp_path) -> None:
     executable = shutil.which("ssh")
     if executable is None:
         pytest.skip("OpenSSH is not installed")
     location = r"C:\Program Files\VcXsrv\xauth.exe"
     monkeypatch.setattr(launcher, "managed_xauth_location", lambda: location)
     plan = launcher.build_launch_plan(Profile(name="X11", protocol="ssh", host="example.invalid", options={"x11": "true"}))
-    result = subprocess.run([executable, "-G", "-F", os.devnull, *plan.command[1:]], capture_output=True, text=True, check=False)
+    # Git for Windows puts its own OpenSSH first in hooks. Its POSIX parser
+    # treats the Windows null device as a literal filename.
+    config = tmp_path / "ssh_config"
+    config.touch()
+    result = subprocess.run(
+        [executable, "-G", "-F", config.as_posix(), *plan.command[1:]],
+        capture_output=True, text=True, check=False,
+    )
     assert result.returncode == 0, result.stderr
     assert f"xauthlocation {location}" in result.stdout.splitlines()
 

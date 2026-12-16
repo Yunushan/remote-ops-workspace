@@ -1,4 +1,4 @@
-.PHONY: install test verify verify-quick lint compile gui-interactions production-readiness run-web
+.PHONY: install test verify verify-quick lint compile gui-interactions production-readiness run-web ci-quick ci-regression ci-full
 
 RELEASE_TAG ?=
 RELEASE_REPOSITORY ?=
@@ -24,7 +24,16 @@ export RELEASE_MOBAXTERM_REGISTRY_COMMIT RELEASE_MOBAXTERM_EVIDENCE_ROOT
 export RELEASE_TAG_GOVERNANCE_ATTESTATION RELEASE_TAG_GOVERNANCE_SIGNATURE
 
 install:
-	python -m pip install -e ".[desktop,security,dev]"
+	python -m pip install -r requirements-dev.txt --constraint requirements-release.txt
+
+ci-quick:
+	python scripts/local_ci.py quick
+
+ci-regression:
+	python scripts/local_ci.py regression
+
+ci-full:
+	python scripts/local_ci.py full
 
 test:
 	python scripts/verify.py

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -26,6 +29,69 @@ def test_exact_tag_unsigned_preview_contract_passes() -> None:
     assert checker().check_versioned_unsigned_release_workflow(workflow()) == []
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="The publishing job runs on Ubuntu with GNU xargs")
+def test_attestation_batch_checks_every_file_and_blocks_on_any_failure(tmp_path: Path) -> None:
+    policy = checker()
+    job = policy._job_block(workflow(), "publish-unsigned-preview")
+    step = policy._step_block(job, "Verify exact-tag unsigned asset attestations")
+    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    assets = tmp_path / "release-assets"
+    assets.mkdir()
+    # Restrict PATH to the wrapper and xargs. Never invoke the real GitHub CLI.
+    wrapper = tmp_path / "gh"
+    wrapper.write_text(
+        "#!/bin/sh\nset -euC\n"
+        'printf "%s\\n" "$@" > "calls/${3##*/}"\n'
+        'test "$3" != "$FAIL_ASSET"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o700)
+    (tmp_path / "xargs").symlink_to("/usr/bin/xargs")
+    repo = "example/release-test"
+    sha = "a" * 40
+
+    def run(fail_asset: str) -> int:
+        result = subprocess.run(
+            ["/bin/bash", "-c", script + "\necho verified"],
+            cwd=tmp_path,
+            env={
+                "PATH": str(tmp_path),
+                "GITHUB_REPOSITORY": repo,
+                "RELEASE_SHA": sha,
+                "RELEASE_TAG": "v1.2.3",
+                "FAIL_ASSET": fail_asset,
+            },
+            capture_output=True,
+            timeout=15,
+        )
+        assert (result.stdout.strip() == b"verified") == (result.returncode == 0)
+        return result.returncode
+
+    calls = tmp_path / "calls"
+    calls.mkdir()
+    assert run("") != 0
+    assert not list(calls.iterdir())
+    names = [f"bundle {i}.zip" for i in range(9)]
+    for name in names:
+        (assets / name).touch()
+    for failed in ("", "release-assets/bundle 3.zip"):
+        assert (run(failed) == 0) == (not failed)
+        assert sorted(path.name for path in calls.iterdir()) == names
+        for name in names:
+            record = calls / name
+            assert record.read_text(encoding="utf-8").splitlines() == [
+                "attestation", "verify", f"release-assets/{name}",
+                "--repo", repo,
+                "--signer-workflow", f"{repo}/.github/workflows/versioned-unsigned-release.yml",
+                "--source-digest", sha,
+                "--source-ref", "refs/tags/v1.2.3",
+                "--predicate-type", "https://slsa.dev/provenance/v1",
+                "--deny-self-hosted-runners",
+                "--format", "json",
+            ]
+            record.unlink()
+
+
 def test_unsigned_publication_rejects_automatic_release_deletion() -> None:
     changed = workflow() + '          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"\n'
     errors = checker().check_versioned_unsigned_release_workflow(changed)
@@ -41,6 +107,8 @@ def test_unsigned_publication_rejects_automatic_release_deletion() -> None:
         ('--native-release-channel unsigned-preview', '--source-assets-only', "native"),
         ('--evidence-dir redistribution-evidence', '--evidence-dir nonexistent', "redistribution"),
         ("prerelease: true", "prerelease: false", "prerelease"),
+        ("--deny-self-hosted-runners", "", "Verify exact-tag unsigned asset attestations"),
+        ("xargs -0 -r -P 4", "xargs -0 -r -P 0", "Verify exact-tag unsigned asset attestations"),
         ("pattern: release-downloads-*", "pattern: release-*", "pattern: release-downloads-*"),
     ],
 )

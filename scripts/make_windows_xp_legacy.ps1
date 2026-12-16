@@ -45,6 +45,19 @@ function Get-Sha256([string]$Path) {
   return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
 }
 
+function Assert-XpHostMetadata([string]$Path, [string]$ExpectedVersion) {
+  $Assembly = [Reflection.AssemblyName]::GetAssemblyName($Path)
+  if ($Assembly.Name -cne "row-xp-host" -or $Assembly.Version.ToString() -cne "$ExpectedVersion.0") {
+    throw "The XP legacy host has an unexpected assembly name or version."
+  }
+  $Info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+  if ($Info.ProductName -cne "Remote Ops Workspace" -or
+      $Info.FileDescription -cne "Remote Ops Workspace XP Host" -or
+      $Info.FileVersion -cne $ExpectedVersion -or $Info.ProductVersion -cne $ExpectedVersion) {
+    throw "The XP legacy host executable has missing or incorrect product metadata."
+  }
+}
+
 function Sign-XpExecutable([string]$Path) {
   if (![string]::IsNullOrWhiteSpace($env:ROW_WINDOWS_CERTIFICATE_THUMBPRINT)) {
     & $ArtifactSigner -ArtifactPath $Path
@@ -146,10 +159,7 @@ foreach ($Path in $References) {
   }
 }
 
-$VersionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($HostExe)
-if ($VersionInfo.ProductName -cne "Remote Ops Workspace" -or $VersionInfo.ProductVersion -cne $Version) {
-  throw "The XP legacy host executable has missing or incorrect product metadata."
-}
+Assert-XpHostMetadata $HostExe $Version
 
 $Signed = $env:ROW_XP_REQUIRE_SIGNING -eq "1"
 if ($Signed) {
@@ -163,7 +173,7 @@ $Signing = [ordered]@{
 }
 
 $VersionOutput = & $HostExe --version
-if ($LASTEXITCODE -ne 0 -or ($VersionOutput -join "`n") -notmatch [regex]::Escape($Version)) {
+if ($LASTEXITCODE -ne 0 -or ($VersionOutput -join "`n") -cne "Remote Ops Workspace XP Host $Version") {
   throw "XP legacy host --version smoke failed"
 }
 $DryRunOutput = & $HostExe --loopback-dry-run

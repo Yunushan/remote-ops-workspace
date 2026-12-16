@@ -294,6 +294,23 @@ def check_versioned_unsigned_release_workflow(workflow: str | None = None) -> li
         ):
             if snippet not in publish:
                 errors.append(f"publish-unsigned-preview missing {snippet}")
+        _require_step(
+            errors, publish, "Verify exact-tag unsigned asset attestations",
+            (
+                "set -euo pipefail",
+                "shopt -s nullglob",
+                "assets=(release-assets/*)",
+                'test "${#assets[@]}" -gt 0',
+                "printf '%s\\0' \"${assets[@]}\" |",
+                "xargs -0 -r -P 4 -I '{}' gh attestation verify '{}'",
+                '--repo "$GITHUB_REPOSITORY"',
+                '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/versioned-unsigned-release.yml"',
+                '--source-digest "$RELEASE_SHA"',
+                '--source-ref "refs/tags/$RELEASE_TAG"',
+                "--predicate-type https://slsa.dev/provenance/v1",
+                "--deny-self-hosted-runners",
+            ),
+        )
         validation = _step_block(publish, "Validate complete unsigned release asset inventory")
         if not validation:
             errors.append("missing mandatory step: Validate complete unsigned release asset inventory")

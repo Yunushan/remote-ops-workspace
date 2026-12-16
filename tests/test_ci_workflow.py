@@ -353,10 +353,29 @@ def test_ci_workflow_requires_coverage_evidence_directory() -> None:
     assert any("explicit Windows coverage evidence directory" in error for error in errors)
 
 
+def test_ci_parallel_execution_keeps_full_suite_and_fails_on_worker_errors() -> None:
+    checker = _load_checker()
+    workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert not checker.check_parallel_test_jobs(workflow)
+    for job in ("test", "python315-optional-dependencies"):
+        block = checker.workflow_job_block(workflow, job)
+        for original, changed in (
+            ("--require-hashes", ""),
+            ("--only-binary=:all:", ""),
+            ("--max-worker-restart=0", "--max-worker-restart=1"),
+            ("--durations=10", "--durations=10 -k quick"),
+            ("run: python -m pytest -q", "continue-on-error: true\n        run: python -m pytest -q"),
+        ):
+            modified = workflow.replace(block, block.replace(original, changed))
+            assert checker.check_parallel_test_jobs(modified) == [
+                f"ci {job} must run the complete suite with pinned, fail-closed workers"
+            ]
+
+
 def test_ci_workflow_test_matrix_runs_pytest_not_monolithic_verifier() -> None:
     checker = _load_checker()
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8").replace(
-        "        run: python -m pytest -q -vv -o faulthandler_timeout=120\n",
+        "        run: python -m pytest -q -o faulthandler_timeout=120 -n 3 --dist=loadfile --max-worker-restart=0 --durations=10\n",
         "        run: python scripts/verify.py --lint\n",
     )
 
@@ -1045,14 +1064,22 @@ def test_ci_workflow_requires_fail_closed_python315_readiness_aggregate() -> Non
     checker = _load_checker()
     source = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
     without_normal_need = source.replace(
-        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime]\n",
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime, coverage]\n",
         "    needs: [python315-optional-dependencies]\n",
         1,
     )
     without_minimum_need = source.replace(
-        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime]\n",
-        "    needs: [test, python315-optional-dependencies, apple-27-readiness]\n",
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime, coverage]\n",
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, coverage]\n",
         1,
+    )
+    without_coverage_need = source.replace(
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime, coverage]\n",
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime]\n",
+        1,
+    )
+    without_coverage_result = source.replace(
+        "      COVERAGE_RESULT: ${{ needs.coverage.result }}\n", "", 1
     )
     without_minimum_result = source.replace(
         "      PYQT6_MINIMUM_RESULT: ${{ needs.pyqt6-minimum-runtime.result }}\n", "", 1
@@ -1060,11 +1087,11 @@ def test_ci_workflow_requires_fail_closed_python315_readiness_aggregate() -> Non
     without_always = source.replace(
         "  python315-readiness:\n"
         "    name: Python 3.15 readiness\n"
-        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime]\n"
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime, coverage]\n"
         "    if: ${{ always() }}\n",
         "  python315-readiness:\n"
         "    name: Python 3.15 readiness\n"
-        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime]\n",
+        "    needs: [test, python315-optional-dependencies, apple-27-readiness, pyqt6-minimum-runtime, coverage]\n",
         1,
     )
     advisory = source.replace(
@@ -1080,6 +1107,14 @@ def test_ci_workflow_requires_fail_closed_python315_readiness_aggregate() -> Non
     assert any(
         "readiness aggregate missing active needs" in error
         for error in checker.check_ci_workflow(without_minimum_need)
+    )
+    assert any(
+        "readiness aggregate missing active needs" in error
+        for error in checker.check_ci_workflow(without_coverage_need)
+    )
+    assert any(
+        "readiness aggregate missing active coverage result" in error
+        for error in checker.check_ci_workflow(without_coverage_result)
     )
     assert any(
         "readiness aggregate missing active minimum runtime result" in error
@@ -1108,6 +1143,7 @@ def test_ci_workflow_rejects_comment_only_python315_readiness_assertions() -> No
             '          test "$APPLE_27_RESULT" = "success"',
             "Apple 27 success assertion",
         ),
+        ('          test "$COVERAGE_RESULT" = "success"', "coverage success assertion"),
         (
             '          test "$PYQT6_MINIMUM_RESULT" = "success"',
             "minimum runtime success assertion",

@@ -12,6 +12,20 @@ def test_python_support_checker_passes_current_tree() -> None:
     assert checker.main() == 0
 
 
+def test_python_readiness_requires_successful_coverage() -> None:
+    checker = load_checker()
+    source = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for snippet in (
+        ", coverage]",
+        "      COVERAGE_RESULT: ${{ needs.coverage.result }}",
+        '          test "$COVERAGE_RESULT" = "success"',
+    ):
+        errors = checker.check_python_support({
+            ".github/workflows/ci.yml": source.replace(snippet, "", 1)
+        })
+        assert any("readiness aggregate missing active" in error for error in errors)
+
+
 def test_python_support_checker_rejects_unbounded_metadata() -> None:
     checker = load_checker()
     pyproject = Path("pyproject.toml").read_text(encoding="utf-8").replace(

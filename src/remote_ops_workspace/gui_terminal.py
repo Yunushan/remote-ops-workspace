@@ -474,6 +474,8 @@ class TerminalPane(QWidget):
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._restart_after_stop = False
         self._rendered_terminal_text = ""
+        self._document_text = ""
+        self._background_frame_pending = False
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row: int | None = None
         self._rendered_alternate_rows: tuple[TerminalScreenRow, ...] | None = None
@@ -900,6 +902,8 @@ class TerminalPane(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self._background_frame_pending:
+            self.render_terminal_transcript(self._rendered_terminal_text)
         if self._follow_terminal_on_show:
             self._follow_terminal_on_show = False
             if self._terminal_follow_output and not self.output.textCursor().hasSelection():
@@ -2597,6 +2601,21 @@ class TerminalPane(QWidget):
             self.set_terminal_transcript(normalized)
             self.output.setProperty("terminalInitialPromptPaddingNormalized", True)
             return
+        # Keep decoding, VT replies and authentication live. Once a hidden
+        # tab receives bulk output, only materialize its latest snapshot on
+        # show. Keep the document baseline for incremental diff and selection.
+        if (
+            (self._background_frame_pending or len(text) >= 4096)
+            and not self.isVisible()
+            and self.parentWidget() is not None
+            and not self.output.property("terminalTabPaintFrozen")
+            and self._terminal_follow_output
+            and not self.output.textCursor().hasSelection()
+        ):
+            self._background_frame_pending = True
+            self._rendered_terminal_text = transcript
+            self.refresh_terminal_input_security(transcript)
+            return
         self.render_terminal_transcript(transcript)
 
     def sync_terminal_emulator_mode_properties(self) -> None:
@@ -2722,6 +2741,8 @@ class TerminalPane(QWidget):
         self.output.clear()
         self._follow_terminal_on_show = False
         self._rendered_terminal_text = ""
+        self._document_text = ""
+        self._background_frame_pending = False
         self._rendered_terminal_revision = -1
         self._rendered_terminal_start_row = None
         self._rendered_alternate_rows = None
@@ -2775,7 +2796,8 @@ class TerminalPane(QWidget):
             # transcript is rendered once the viewport is unfrozen.
             self._pending_terminal_transcript = transcript
             return
-        previous = self._rendered_terminal_text
+        previous = self._document_text
+        self._background_frame_pending = False
         selected_cursor = self.output.textCursor()
         selection_anchor = selected_cursor.anchor()
         selection_position = selected_cursor.position()
@@ -2866,6 +2888,7 @@ class TerminalPane(QWidget):
                 self._patch_alternate_screen(alternate_changes)
         except Exception:
             self._rendered_terminal_text = ""
+            self._document_text = ""
             self._rendered_terminal_revision = -1
             self._rendered_terminal_start_row = None
             self._rendered_alternate_rows = None
@@ -2876,6 +2899,7 @@ class TerminalPane(QWidget):
         self._rendered_alternate_rows = alternate_rows
         self._rendered_alternate_palette = alternate_palette
         self._rendered_terminal_text = transcript
+        self._document_text = transcript
         self._rendered_terminal_revision = terminal_revision
         self._rendered_terminal_start_row = start_row
         self._follow_terminal_on_show = False

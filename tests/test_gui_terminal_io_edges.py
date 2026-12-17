@@ -1341,6 +1341,12 @@ def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monk
     assert len(frames) == 1
     assert frames[0].endswith("first\n")
     assert pane.output.toPlainText().endswith("first\nsecond\n")
+    with monkeypatch.context() as patch:
+        patch.setattr(pane.output.window(), "isMinimized", lambda: True)
+        pane.queue_process_output(b"minimized\r\n")
+        pane.flush_process_output()
+        assert len(frames) == 1
+        assert pane.output.toPlainText().endswith("second\nminimized\n")
     pane.set_terminal_paint_frozen(True)
     pane.queue_process_output(b"frozen\r\n")
     pane.flush_process_output()

@@ -257,17 +257,38 @@ def resources(probes):
     return {"cpu_s": cpu / 1e7, "rss_bytes": rss}
 
 
-def interaction(window, probes, smoke):
-    """Measure idle, tab and design changes after the echo processes have settled."""
+def wait_for_interaction_paint(window, probe, old, stage):
+    """Reject interrupted measurements and explain genuine paint timeouts."""
+    output = probe.pane.output
 
-    def switched(probe, old):
+    def switched():
+        if window.isMinimized():
+            raise RuntimeError(f"benchmark minimized during {stage}, rerun with the window visible")
         return (
             probe.paint > old
-            and probe.pane.output.isVisible()
-            and not probe.pane.output.property("terminalTabPaintFrozen")
+            and output.isVisible()
+            and not output.property("terminalTabPaintFrozen")
             and not window.property("designTransitionActive")
             and not window.tabs.property("terminalTabTransitionActive")
         )
+
+    try:
+        until(switched, stage)
+    except TimeoutError as exc:
+        handle = window.windowHandle()
+        raise TimeoutError(
+            f"{stage} timed out, current={window.tabs.currentIndex()}, "
+            f"target={window.tabs.indexOf(probe.pane)}, paints={probe.paint - old}, "
+            f"exposed={bool(handle and handle.isExposed())}, "
+            f"visible={output.isVisible()}, updates={output.viewport().updatesEnabled()}, "
+            f"frozen={bool(output.property('terminalTabPaintFrozen'))}, "
+            f"tab_transition={bool(window.tabs.property('terminalTabTransitionActive'))}, "
+            f"design_transition={bool(window.property('designTransitionActive'))}"
+        ) from exc
+
+
+def interaction(window, probes, smoke):
+    """Measure idle, tab and design changes after the echo processes have settled."""
 
     before = resources(probes)
     start = perf_counter()
@@ -281,10 +302,12 @@ def interaction(window, probes, smoke):
     tabs = []
     for i in range(4 if smoke else 30):
         dest = probes[(i + 1) % len(probes)]
+        if window.tabs.currentWidget() is dest.pane:
+            raise RuntimeError("benchmark destination tab already selected, rerun without changing tabs")
         old = dest.paint
         start = perf_counter()
         window.set_workspace_tab_index(window.tabs.indexOf(dest.pane))
-        until(lambda: switched(dest, old), "destination tab paint")  # noqa: B023
+        wait_for_interaction_paint(window, dest, old, "destination tab paint")
         tabs.append((perf_counter() - start) * 1000)
         wait(0.05)
 
@@ -294,7 +317,7 @@ def interaction(window, probes, smoke):
         for preset in ("mobaxterm", "native"):
             old = dest.paint
             window.set_design_preset(preset)
-            until(lambda: switched(dest, old), "preset paint")  # noqa: B023
+            wait_for_interaction_paint(window, dest, old, "preset paint")
             if window.current_design_id() != preset:
                 raise RuntimeError("preset change was ignored")
         presets.append((perf_counter() - start) * 1000)

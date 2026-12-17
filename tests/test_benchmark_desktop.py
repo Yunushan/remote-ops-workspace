@@ -92,3 +92,43 @@ def test_startup_distinguishes_minimized_window_and_stops_producer(monkeypatch):
     monkeypatch.setattr(bench, "wait", lambda seconds: setattr(probe, "ready", 1))
     assert bench.open_session(window, 1) is probe
     assert calls == ["close", "stop"]
+
+
+def test_interaction_paint_wait_distinguishes_interruption_and_a_stuck_transition(monkeypatch):
+    frozen = True
+    output = SimpleNamespace(
+        isVisible=lambda: True,
+        property=lambda key: frozen,
+        viewport=lambda: SimpleNamespace(updatesEnabled=lambda: False),
+    )
+    probe = SimpleNamespace(paint=4, pane=SimpleNamespace(output=output))
+    minimized = True
+    window = SimpleNamespace(
+        isMinimized=lambda: minimized,
+        windowHandle=lambda: SimpleNamespace(isExposed=lambda: True),
+        property=lambda key: False,
+        tabs=SimpleNamespace(
+            currentIndex=lambda: 2, indexOf=lambda pane: 2, property=lambda key: False
+        ),
+    )
+    with pytest.raises(RuntimeError, match="minimized during destination tab paint"):
+        bench.wait_for_interaction_paint(window, probe, 3, "destination tab paint")
+
+    minimized = False
+    until = bench.until
+    monkeypatch.setattr(bench, "until", lambda check, stage: until(check, stage, limit=0))
+    with pytest.raises(TimeoutError, match=r"preset paint timed out.*target=2, paints=1.*frozen=True"):
+        bench.wait_for_interaction_paint(window, probe, 3, "preset paint")
+    frozen = False
+    with pytest.raises(TimeoutError, match="paints=0"):
+        bench.wait_for_interaction_paint(window, probe, 4, "preset paint")
+    bench.wait_for_interaction_paint(window, probe, 3, "preset paint")
+
+
+def test_interaction_rejects_an_already_selected_destination(monkeypatch):
+    probes = [SimpleNamespace(pane=object()), SimpleNamespace(pane=object())]
+    window = SimpleNamespace(tabs=SimpleNamespace(currentWidget=lambda: probes[1].pane))
+    monkeypatch.setattr(bench, "resources", lambda probes: None)
+    monkeypatch.setattr(bench, "wait", lambda seconds: None)
+    with pytest.raises(RuntimeError, match="destination tab already selected"):
+        bench.interaction(window, probes, smoke=True)

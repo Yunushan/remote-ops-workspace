@@ -211,10 +211,12 @@ class _TerminalActionButton(QToolButton):
     """Reuse the idle appearance of an action on the solid terminal header."""
 
     _face: tuple[tuple[object, ...], QPixmapCache.Key] | None = None
+    _previous_face: tuple[tuple[object, ...], QPixmapCache.Key] | None = None
 
     def changeEvent(self, event) -> None:  # noqa: N802
         # A stylesheet change can affect borders without changing the palette.
-        self._face = None
+        if event.type() != QEvent.Type.ActivationChange:
+            self._face = self._previous_face = None
         super().changeEvent(event)
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -238,9 +240,13 @@ class _TerminalActionButton(QToolButton):
                 option.text, option.icon.cacheKey(), option.iconSize, option.toolButtonStyle,
                 background.rgba(), scale, dx, dy,
             )
-            pixmap = None
-            if self._face is not None and self._face[0] == key:
-                pixmap = QPixmapCache.find(self._face[1])
+            # A restored window can paint before it regains activation. Keep
+            # the last two keys so both appearances survive that round trip.
+            if self._face is None or self._face[0] != key:
+                previous = self._previous_face
+                self._previous_face = self._face
+                self._face = previous if previous is not None and previous[0] == key else None
+            pixmap = None if self._face is None else QPixmapCache.find(self._face[1])
             if pixmap is None:
                 pixmap = QPixmap(ceil(self.width() * scale + dx), ceil(self.height() * scale + dy))
                 pixmap.setDevicePixelRatio(scale)
@@ -250,7 +256,7 @@ class _TerminalActionButton(QToolButton):
                     _widget_style(self).drawComplexControl(
                         QStyle.ComplexControl.CC_ToolButton, option, painter, self,
                     )
-                # Keep only a key. Qt bounds the shared cache and can evict
+                # Keep only keys. Qt bounds the shared cache and can evict
                 # old frames even when many terminal tabs stay open.
                 self._face = (key, QPixmapCache.insert(pixmap))
             target.drawPixmap(QPointF(-dx / scale, -dy / scale), pixmap)

@@ -415,6 +415,10 @@ class WorkspaceTabs:
         frozen = bool(frozen)
         self.tabs.setProperty("terminalTabPaintFrozen", frozen)
         for pane in self.all_terminal_panes():
+            # Prepaint and currentChanged can overlap. Keep scanning for
+            # newly inserted panes, but do not disable existing ones twice.
+            if frozen and pane.property("terminalTabPaintFrozen"):
+                continue
             pane.set_terminal_paint_frozen(frozen)
 
     def prepare_tab_transition(self, index: int) -> None:
@@ -482,8 +486,10 @@ class WorkspaceTabs:
         if self.moba_tab_guard or index < 0:
             self.configure_product_connected_chrome()
             self.refresh_moba_left_dock_for_current_tab()
-            self.set_terminal_tab_paint_frozen(False)
+            # A deferred document edit restores the editor's effective
+            # update state. Enable its parent first, as in finish_tab_transition.
             self.tabs.setUpdatesEnabled(True)
+            self.set_terminal_tab_paint_frozen(False)
             self.tabs.setProperty("terminalTabTransitionActive", False)
             self.tabs.setProperty("terminalTabPrepaintGuardActive", False)
             self.tabs.setProperty("terminalTabPrepaintTargetIndex", -1)

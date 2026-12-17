@@ -2470,7 +2470,7 @@ class TerminalPane(QWidget):
         if (
             self.output.live_frame_pending
             and self._live_tail_visible()
-            and not self.output.window().isMinimized()
+            and not (self.output.window() or self.output).isMinimized()
         ):
             self.output_viewport.repaint()
         self.append_decoded_process_output(payload)

@@ -36,6 +36,8 @@ from PyQt6.QtGui import (
     QKeySequence,
     QPainter,
     QPalette,
+    QPixmap,
+    QPixmapCache,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
@@ -55,6 +57,7 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QSizePolicy,
     QStyle,
+    QStyleOptionToolButton,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -202,6 +205,55 @@ def _same_qt_selection(before: str, after: str, start: int, end: int) -> bool:
     new_units = after.encode("utf-16-le", "surrogatepass")
     lower, upper = 2 * start, 2 * end
     return upper <= len(old_units) and upper <= len(new_units) and old_units[lower:upper] == new_units[lower:upper]
+
+
+class _TerminalActionButton(QToolButton):
+    """Reuse the idle appearance of an action on the solid terminal header."""
+
+    _face: tuple[tuple[object, ...], QPixmapCache.Key] | None = None
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        # A stylesheet change can affect borders without changing the palette.
+        self._face = None
+        super().changeEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        state = QStyle.StateFlag
+        if option.state & (state.State_MouseOver | state.State_Sunken | state.State_HasFocus):
+            super().paintEvent(event)
+            return
+
+        header = _required_gui_value(self.parentWidget(), "terminal action header")
+        background = header.palette().window().color()
+        scale = self.devicePixelRatioF()
+        with QPainter(self) as target:
+            # Adjacent buttons may start at different fractions of a physical
+            # pixel. Preserve that origin when rasterizing text and borders.
+            transform = target.deviceTransform()
+            dx, dy = transform.dx() % 1, transform.dy() % 1
+            key = (
+                option.state, option.rect, option.direction, option.palette.cacheKey(),
+                option.text, option.icon.cacheKey(), option.iconSize, option.toolButtonStyle,
+                background.rgba(), scale, dx, dy,
+            )
+            pixmap = None
+            if self._face is not None and self._face[0] == key:
+                pixmap = QPixmapCache.find(self._face[1])
+            if pixmap is None:
+                pixmap = QPixmap(ceil(self.width() * scale + dx), ceil(self.height() * scale + dy))
+                pixmap.setDevicePixelRatio(scale)
+                pixmap.fill(background)
+                with QPainter(pixmap) as painter:
+                    painter.translate(dx / scale, dy / scale)
+                    _widget_style(self).drawComplexControl(
+                        QStyle.ComplexControl.CC_ToolButton, option, painter, self,
+                    )
+                # Keep only a key. Qt bounds the shared cache and can evict
+                # old frames even when many terminal tabs stay open.
+                self._face = (key, QPixmapCache.insert(pixmap))
+            target.drawPixmap(QPointF(-dx / scale, -dy / scale), pixmap)
 
 
 class TerminalTextEdit(QPlainTextEdit):
@@ -932,7 +984,7 @@ class TerminalPane(QWidget):
             self.output.update()
 
     def terminal_button(self, label: str, icon_name: str, tooltip: str) -> QToolButton:
-        button = QToolButton()
+        button = _TerminalActionButton()
         button.setObjectName("terminalAction")
         button.setText(label)
         button.setToolTip(tooltip)

@@ -31,6 +31,7 @@ from PyQt6.QtGui import (
     QContextMenuEvent,
     QDesktopServices,
     QFont,
+    QIcon,
     QInputMethodEvent,
     QKeySequence,
     QPainter,
@@ -133,6 +134,45 @@ def _application_instance() -> QApplication:
 
 def _widget_style(widget: QWidget) -> QStyle:
     return _required_gui_value(widget.style(), f"style for {type(widget).__name__}")
+
+
+def _terminal_standard_icon(widget: QWidget, icon: QStyle.StandardPixmap) -> QIcon:
+    # Let the style own one generation per symbol. A replacement style gets
+    # its own cache, and a palette or theme change replaces the old entry.
+    style = _widget_style(widget)
+    key = f"_rowTerminalIcon{icon.value}"
+    context = (
+        QApplication.palette().cacheKey(),
+        QApplication.layoutDirection(),
+        QIcon.themeName(),
+        widget.devicePixelRatioF(),
+    )
+    cached = style.property(key)
+    if cached is None or cached[0] != context:
+        cached = (context, style.standardIcon(icon))
+        style.setProperty(key, cached)
+    return QIcon(cached[1])
+
+
+def _terminal_inline_icons() -> list[QIcon]:
+    # These drawings have fixed colors and a built-in pixel ratio. Share
+    # the icon engines, but give each pane independent copy-on-write values.
+    app = _application_instance()
+    icons = app.property("_rowTerminalInlineIcons")
+    if icons is None:
+        icons = (
+            desktop_icon("play", "#26ae70"),
+            desktop_icon("refresh", "#439dea"),
+            desktop_icon("stop", "#e36058"),
+            desktop_icon("copy", "#389edb"),
+            desktop_icon("clear", "#d8a344"),
+            desktop_icon("record", "#f95353"),
+            desktop_icon("finish", "#28af7b"),
+            desktop_icon("cancel", "#ec756f"),
+            desktop_icon("replay", "#459fe7"),
+        )
+        app.setProperty("_rowTerminalInlineIcons", icons)
+    return [QIcon(icon) for icon in icons]
 
 
 def _qt_text_units(text: str) -> int:
@@ -805,17 +845,7 @@ class TerminalPane(QWidget):
         ]
         self.action_grid = QGridLayout()
         self.native_action_icons = [button.icon() for button in self.terminal_action_buttons]
-        self.inline_action_icons = [
-            desktop_icon("play", "#26ae70"),
-            desktop_icon("refresh", "#439dea"),
-            desktop_icon("stop", "#e36058"),
-            desktop_icon("copy", "#389edb"),
-            desktop_icon("clear", "#d8a344"),
-            desktop_icon("record", "#f95353"),
-            desktop_icon("finish", "#28af7b"),
-            desktop_icon("cancel", "#ec756f"),
-            desktop_icon("replay", "#459fe7"),
-        ]
+        self.inline_action_icons = _terminal_inline_icons()
         self.action_grid.setContentsMargins(0, 0, 0, 0)
         self.action_grid.setHorizontalSpacing(5)
         self.action_grid.setVerticalSpacing(4)
@@ -901,7 +931,7 @@ class TerminalPane(QWidget):
         button.setProperty("terminalActionLabel", label)
         button.setProperty("terminalActionTooltip", tooltip)
         icon = getattr(QStyle.StandardPixmap, icon_name, QStyle.StandardPixmap.SP_FileIcon)
-        button.setIcon(_widget_style(self).standardIcon(icon))
+        button.setIcon(_terminal_standard_icon(self, icon))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         # The grid owns the available width.  Ignoring the button text size
         # hint lets resizeEvent cross its breakpoints instead of trapping the

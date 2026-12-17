@@ -105,6 +105,60 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     assert not window.workspace_menu_button.isVisible()
 
 
+def test_terminal_toolbar_icons_share_engines_without_sharing_mutations(desktop, monkeypatch):
+    from PyQt6.QtGui import QColor, QIcon, QPalette, QPixmap
+    from PyQt6.QtWidgets import QStyle
+
+    from remote_ops_workspace.gui_terminal import _terminal_standard_icon
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = desktop
+    plan = TerminalPanePlan(title="Icons", command=[], source="test")
+    first, second = [window.new_terminal_pane(plan, autostart=False) for _ in range(2)]
+    try:
+        for name in ("native_action_icons", "inline_action_icons"):
+            left, right = getattr(first, name), getattr(second, name)
+            assert len(left) == len(right) == 9
+            for a, b in zip(left, right, strict=True):
+                assert a is not b and not a.isNull() and a.cacheKey() == b.cacheKey()
+            original = right[0].cacheKey()
+            extra = QPixmap(16, 16)
+            extra.fill(QColor("magenta"))
+            left[0].addPixmap(extra, QIcon.Mode.Disabled)
+            assert left[0].cacheKey() != original == right[0].cacheKey()
+
+        symbol = QStyle.StandardPixmap.SP_MediaPlay
+        style = first.style()
+        standard_icon = style.standardIcon
+        requests = []
+
+        def record_request(value, *args):
+            requests.append(value)
+            return standard_icon(value, *args)
+
+        monkeypatch.setattr(style, "standardIcon", record_request)
+        _terminal_standard_icon(first, symbol)
+        assert not requests
+        palette = app.palette()
+        changed = QPalette(palette)
+        changed.setColor(QPalette.ColorRole.Button, QColor("#12ac34"))
+        try:
+            app.setPalette(changed)
+            requests.clear()
+            fresh = _terminal_standard_icon(first, symbol)
+            assert fresh.cacheKey() == _terminal_standard_icon(second, symbol).cacheKey()
+            assert requests == [symbol]
+            expected = standard_icon(symbol)
+            for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled, QIcon.Mode.Active):
+                for size in (16, 24, 32):
+                    assert fresh.pixmap(size, mode).toImage() == expected.pixmap(size, mode).toImage()
+        finally:
+            app.setPalette(palette)
+    finally:
+        first.deleteLater()
+        second.deleteLater()
+
+
 def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
     from PyQt6.QtCore import QEventLoop, Qt
 

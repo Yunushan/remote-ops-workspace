@@ -3018,7 +3018,13 @@ class TerminalPane(QWidget):
             self._terminal_follow_output = follow_output
             self.output.setProperty("terminalFollowOutput", follow_output)
             self.output.setProperty("terminalSelectionPreservedOnOutput", True)
-        elif follow_output and self.parentWidget() is not None and not self.isVisible():
+        elif (
+            follow_output
+            and self.parentWidget() is not None
+            and (not self.isVisible() or (self.window() or self).isMinimized())
+        ):
+            # A minimized window can still report its children as visible.
+            # Restore delivers showEvent, just like returning to a hidden tab.
             # Keep the hidden document, styles and prompt state current. Moving
             # the viewport would force layout of every newly appended block.
             self._terminal_follow_output = True

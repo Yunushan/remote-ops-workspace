@@ -2465,7 +2465,13 @@ class TerminalPane(QWidget):
         # Consecutive zero timers can run before Qt delivers a queued
         # update. Present the previous live tail before overwriting it.
         # Do not enter a nested event loop or force hidden/alternate paints.
-        if self.output.live_frame_pending and self._live_tail_visible():
+        # Qt can keep a minimized window's children visible even though
+        # its backing store cannot present them. Restore paints the latest tail.
+        if (
+            self.output.live_frame_pending
+            and self._live_tail_visible()
+            and not self.output.window().isMinimized()
+        ):
             self.output_viewport.repaint()
         self.append_decoded_process_output(payload)
         self.output.live_frame_pending = self._live_tail_visible()

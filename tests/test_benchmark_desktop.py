@@ -6,6 +6,8 @@ import io
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from scripts import benchmark_desktop as bench
 
 
@@ -67,3 +69,26 @@ def test_wait_for_the_final_grid_before_switching_away():
     assert not bench.grid_settled(probe)
     model._screen_rows = 36
     assert bench.grid_settled(probe)
+
+
+def test_startup_distinguishes_minimized_window_and_stops_producer(monkeypatch):
+    calls = []
+    pane = SimpleNamespace(
+        prepare_for_close=lambda: calls.append("close"),
+        stop=lambda: calls.append("stop"),
+    )
+    window = SimpleNamespace(
+        open_terminal_tab=lambda plan: None,
+        tabs=SimpleNamespace(currentWidget=lambda: pane),
+        isMinimized=lambda: minimized,
+    )
+    probe = SimpleNamespace(ready=None)
+    monkeypatch.setattr(bench, "Probe", lambda pane: probe)
+    minimized = True
+    with pytest.raises(TimeoutError, match="minimized during startup"):
+        bench.open_session(window, 0)
+    assert calls == ["close", "stop"]
+    minimized = False
+    monkeypatch.setattr(bench, "wait", lambda seconds: setattr(probe, "ready", 1))
+    assert bench.open_session(window, 1) is probe
+    assert calls == ["close", "stop"]

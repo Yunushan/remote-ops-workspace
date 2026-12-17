@@ -158,8 +158,14 @@ def open_session(window, index):
     window.open_terminal_tab(plan)
     pane = window.tabs.currentWidget()
     probe = Probe(pane)
+
+    def prompt_painted():
+        if window.isMinimized():
+            raise TimeoutError("benchmark minimized during startup, rerun with the window visible")
+        return probe.ready is not None
+
     try:
-        until(lambda: probe.ready is not None, "local echo prompt was not painted")
+        until(prompt_painted, "local echo prompt was not painted")
     except TimeoutError:
         pane.prepare_for_close()
         pane.stop()

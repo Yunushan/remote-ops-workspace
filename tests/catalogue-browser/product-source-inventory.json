@@ -393,8 +393,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_workspace_tabs.py",
-      "sha256": "0e578725cbe55b8d0879b817b3d2106041d5aaad31d4ed056829b9688c3fa132",
-      "size": 35673
+      "sha256": "4e065a354c326c1b6149d3106657e0b37cb30b579c125749a16cc187f470af73",
+      "size": 36067
     },
     {
       "path": "src/remote_ops_workspace/keys.py",

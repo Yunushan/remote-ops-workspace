@@ -56,6 +56,48 @@ def _new_pane(window):
     )
 
 
+def test_guarded_tab_change_restores_paint_before_flushing_output(gui_window, monkeypatch):
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "Recovery", select=False, role="terminal")
+    app.processEvents()
+    index = window.tabs.indexOf(pane)
+    window.prepare_tab_transition(index)
+    pane.append_text("recovery-marker\n")
+    assert "recovery-marker" not in pane.output.toPlainText()
+
+    monkeypatch.setattr(window, "moba_tab_guard", True)
+    window.tabs.setCurrentIndex(index)
+    assert window.tabs.currentWidget() is pane
+    assert "recovery-marker" in pane.output.toPlainText()
+    assert pane.output.updatesEnabled()
+    assert pane.output.viewport().updatesEnabled()
+    assert not pane.output.property("terminalTabPaintFrozen")
+
+
+def test_overlapping_tab_guards_only_freeze_each_pane_once(gui_window, monkeypatch):
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "Existing", role="terminal")
+    app.processEvents()
+    calls = []
+    original = pane.output.setUpdatesEnabled
+
+    def record(enabled):
+        calls.append(enabled)
+        original(enabled)
+
+    monkeypatch.setattr(pane.output, "setUpdatesEnabled", record)
+    window.set_terminal_tab_paint_frozen(True)
+    added = _new_pane(window)
+    window.add_workspace_tab(added, "Added", select=False, role="terminal")
+    window.set_terminal_tab_paint_frozen(True)
+    assert added.output.property("terminalTabPaintFrozen")
+    assert calls == [False]
+    window.set_terminal_tab_paint_frozen(False)
+    assert added.output.updatesEnabled() and pane.output.updatesEnabled()
+
+
 @pytest.mark.parametrize(("platform", "program", "source", "fallback"), [
     ("win32", "python.exe", "test", "terminalWindowsConsoleSuppressed"),
     ("win32", "ssh.exe", "ssh", "terminalOpenSshPipeFallback"),

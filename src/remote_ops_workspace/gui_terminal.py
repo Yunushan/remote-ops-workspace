@@ -307,7 +307,14 @@ class TerminalTextEdit(QPlainTextEdit):
 
     def _toggle_remote_cursor_blink(self) -> None:
         self._remote_cursor_phase_visible = not self._remote_cursor_phase_visible
-        _required_gui_value(self.viewport(), "terminal text viewport").update()
+        viewport = _required_gui_value(self.viewport(), "terminal text viewport")
+        if self.live_frame_pending:
+            viewport.update()
+        else:
+            # Cover even a high-DPI bar wider than a very narrow cell.
+            rect = self.terminal_cursor_rect()
+            rect.setWidth(max(rect.width(), 2, round(self.devicePixelRatioF())))
+            viewport.update(rect)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -577,6 +584,9 @@ class TerminalPane(QWidget):
         self._terminal_scroll_timer = QTimer(self)
         self._terminal_scroll_timer.setSingleShot(True)
         self._terminal_scroll_timer.timeout.connect(self.settle_terminal_scroll)
+        self._idle_tail_timer = QTimer(self)
+        self._idle_tail_timer.setSingleShot(True)
+        self._idle_tail_timer.timeout.connect(self._prepare_idle_tail)
         self._history_timer = QTimer(self)
         self._history_timer.setSingleShot(True)
         self._history_timer.timeout.connect(self._restore_history_batch)
@@ -953,6 +963,15 @@ class TerminalPane(QWidget):
         super().showEvent(event)
         if self._background_frame_pending and self._pending_terminal_transcript is None:
             self.render_terminal_transcript(self._rendered_terminal_text)
+        self._idle_tail_timer.stop()
+        self._finish_deferred_scroll()
+
+    def _prepare_idle_tail(self) -> None:
+        # A tab hidden since the last batch must keep its deferred scroll.
+        if self.isVisible():
+            self._finish_deferred_scroll()
+
+    def _finish_deferred_scroll(self) -> None:
         if self._follow_terminal_on_show:
             self._follow_terminal_on_show = False
             if self._terminal_follow_output and not self.output.textCursor().hasSelection():
@@ -3029,6 +3048,10 @@ class TerminalPane(QWidget):
             # the viewport would force layout of every newly appended block.
             self._terminal_follow_output = True
             self._follow_terminal_on_show = True
+            # Debounce a minimized burst. If restored sooner, showEvent
+            # consumes the same request before the first visible paint.
+            if self.isVisible():
+                self._idle_tail_timer.start(75)
             self.output.setProperty("terminalFollowOutput", True)
         elif follow_output:
             self.scroll_terminal_to_end()

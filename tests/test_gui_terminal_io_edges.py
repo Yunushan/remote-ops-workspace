@@ -399,6 +399,16 @@ def test_remote_cursor_paints_each_shape_and_obeys_desktop_blink_setting(gui_win
         timer = output._remote_cursor_blink
         assert output.property("terminalRemoteCursorBlinking") is True
         assert timer.isActive() and timer.interval() == 2000
+        with monkeypatch.context() as updates:
+            dirty = []
+            updates.setattr(viewport, "update", lambda *args: dirty.append(args))
+            output.live_frame_pending = False
+            timer.timeout.emit()
+            assert dirty == [(output.terminal_cursor_rect(),)]
+            output.live_frame_pending = True
+            timer.timeout.emit()
+            assert dirty[-1] == ()
+            output.live_frame_pending = False
         assert changed_pixels() == (True, True, True)
         timer.timeout.emit()
         assert changed_pixels() == (False, False, False)
@@ -1349,8 +1359,12 @@ def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monk
         assert len(frames) == 1
         assert pane.output.toPlainText().endswith("second\nminimized\n")
         assert pane._follow_terminal_on_show
+    assert pane._idle_tail_timer.isActive()
     pane.hide()
+    pane._idle_tail_timer.timeout.emit()
+    assert pane._follow_terminal_on_show
     pane.show()
+    assert not pane._idle_tail_timer.isActive()
     assert not pane._follow_terminal_on_show
     pane.set_terminal_paint_frozen(True)
     pane.queue_process_output(b"frozen\r\n")
@@ -3245,3 +3259,25 @@ def test_prepared_scroll_timer_stops_before_delete_and_cannot_restart(scroll_lif
     assert callback_exceptions == []
     bar = second_pane.output.verticalScrollBar()
     assert bar.value() == bar.maximum()
+
+
+def test_minimized_idle_tail_scrolls_once_and_respects_close(gui_window, monkeypatch):
+    app, window = gui_window
+    pane = _new_pane(window)
+    window.add_workspace_tab(pane, "Idle", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    monkeypatch.setattr(window, "isMinimized", lambda: True)
+    calls = []
+    monkeypatch.setattr(pane, "scroll_terminal_to_end", lambda: calls.append(True))
+    for _ in range(3):
+        pane.append_process_text("burst\r\n" * 40)
+    assert not calls and pane._idle_tail_timer.isActive()
+    pane._idle_tail_timer.timeout.emit()
+    pane._idle_tail_timer.timeout.emit()
+    assert calls == [True]
+    pane.append_process_text("closing\r\n")
+    assert pane._follow_terminal_on_show
+    pane.prepare_for_close()
+    pane._idle_tail_timer.timeout.emit()
+    assert calls == [True]

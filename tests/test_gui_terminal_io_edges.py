@@ -1343,10 +1343,15 @@ def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monk
     assert pane.output.toPlainText().endswith("first\nsecond\n")
     with monkeypatch.context() as patch:
         patch.setattr(pane.output.window(), "isMinimized", lambda: True)
+        patch.setattr(pane, "scroll_terminal_to_end", lambda: pytest.fail("minimized layout"))
         pane.queue_process_output(b"minimized\r\n")
         pane.flush_process_output()
         assert len(frames) == 1
         assert pane.output.toPlainText().endswith("second\nminimized\n")
+        assert pane._follow_terminal_on_show
+    pane.hide()
+    pane.show()
+    assert not pane._follow_terminal_on_show
     pane.set_terminal_paint_frozen(True)
     pane.queue_process_output(b"frozen\r\n")
     pane.flush_process_output()

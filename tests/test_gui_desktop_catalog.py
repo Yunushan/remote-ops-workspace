@@ -159,6 +159,99 @@ def test_terminal_toolbar_icons_share_engines_without_sharing_mutations(desktop,
         second.deleteLater()
 
 
+def test_terminal_action_reuses_idle_paint_and_recovers_from_eviction(desktop):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtGui import QPixmapCache
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _, window = desktop
+    pane = window.new_terminal_pane(TerminalPanePlan(title="Test", command=[], source="test"), autostart=False)
+    try:
+        button = pane.start_button
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        button.setFixedSize(154, 30)
+        original = button.grab().toImage()
+        first = button._face
+        assert first is not None
+        assert button.grab().toImage() == original
+        assert button._face is first
+
+        QPixmapCache.remove(first[1])
+        assert button.grab().toImage() == original
+        assert button._face is not first
+        refreshed = button._face
+        button.setDown(True)
+        button.grab()
+        assert button._face is refreshed
+        button.setDown(False)
+
+        button.setText("Changed")
+        assert button.grab().toImage() != original
+        assert button._face is not refreshed
+        button.setEnabled(False)
+        assert button._face is None
+        disabled = button.grab().toImage()
+        assert disabled == button.grab().toImage()
+        button.setEnabled(True)
+        button.setStyleSheet("QToolButton { background: #bf2099; border: 2px solid red; }")
+        assert button.grab().toImage() != disabled
+        assert button._face is not None
+        button.setStyleSheet("")
+        assert button._face is None
+    finally:
+        pane.deleteLater()
+
+
+def test_terminal_actions_reuse_active_and_inactive_paint_independently(desktop, monkeypatch):
+    from PyQt6.QtCore import QEvent
+    from PyQt6.QtGui import QPixmapCache
+    from PyQt6.QtWidgets import QStyle
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _, window = desktop
+    pane = window.new_terminal_pane(
+        TerminalPanePlan(title="Test", command=[], source="test"), autostart=False
+    )
+    try:
+        button = pane.start_button
+        initialize = button.initStyleOption
+        state = QStyle.StateFlag
+        active = True
+
+        def options(option):
+            initialize(option)
+            option.state &= ~(state.State_MouseOver | state.State_HasFocus | state.State_Active)
+            if active:
+                option.state |= state.State_Active
+
+        monkeypatch.setattr(button, "initStyleOption", options)
+        active_pixels = button.grab().toImage()
+        first = button._face
+        assert first is not None
+        active = False
+        button.changeEvent(QEvent(QEvent.Type.ActivationChange))
+        inactive_pixels = button.grab().toImage()
+        second = button._face
+        assert second is not None and second is not first
+        active = True
+        assert button.grab().toImage() == active_pixels
+        assert button._face is first
+        active = False
+        assert button.grab().toImage() == inactive_pixels
+        assert button._face is second
+
+        QPixmapCache.remove(first[1])
+        active = True
+        assert button.grab().toImage() == active_pixels
+        assert button._face is not first
+        button.setStyleSheet("QToolButton { border: 1px solid red; }")
+        assert button._face is None and button._previous_face is None
+    finally:
+        pane.deleteLater()
+
+
 def test_narrow_terminal_keeps_actions_and_preset_picker_accessible(desktop):
     from PyQt6.QtCore import QEventLoop, Qt
 

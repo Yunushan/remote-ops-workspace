@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable, Sequence
+from math import ceil
 from pathlib import Path
 
 from . import quick_connect as _quick_connect
@@ -255,6 +256,14 @@ def create_main_window(
             return
         available = screen.availableGeometry()
         frame = widget.frameGeometry()
+        if available.contains(frame):
+            return
+        # Below 100% a logical coordinate may fall between physical pixels.
+        # Leave one device pixel for the combined rounding of move and resize.
+        ratio = screen.devicePixelRatio()
+        if 0 < ratio < 1:
+            inset = ceil(1 / ratio)
+            available = available.adjusted(inset, inset, -inset, -inset)
         client = widget.geometry()
         frame_width = max(0, frame.width() - client.width())
         frame_height = max(0, frame.height() - client.height())

@@ -118,8 +118,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui.py",
-      "sha256": "109f507ea92f033a6c30653560b6640af03c63614cd48bfff37e88e6b84a9e46",
-      "size": 54122
+      "sha256": "9c72dcc0e11cfe783810c51dd45dfa7ab9b436388e083d074a7b6f2be11794b8",
+      "size": 54533
     },
     {
       "path": "src/remote_ops_workspace/gui_connected.py",

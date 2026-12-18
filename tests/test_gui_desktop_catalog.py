@@ -42,7 +42,8 @@ def save_connections(window):
     window.refresh_profiles()
 
 
-def test_desktop_startup_fits_the_work_area_on_a_scaled_display(tmp_path, monkeypatch):
+@pytest.mark.parametrize("downscaled", [False, True])
+def test_desktop_startup_fits_the_work_area_on_a_scaled_display(tmp_path, monkeypatch, downscaled):
     pytest.importorskip("PyQt6")
     from PyQt6.QtCore import QCoreApplication, QEvent, QRect
     from PyQt6.QtGui import QScreen
@@ -54,10 +55,14 @@ def test_desktop_startup_fits_the_work_area_on_a_scaled_display(tmp_path, monkey
     # A short work area with a taskbar on the side and reserved space above.
     work_area = QRect(7, 9, 744, 460)
     monkeypatch.setattr(QScreen, "availableGeometry", lambda _screen: QRect(work_area))
+    if downscaled:
+        monkeypatch.setattr(QScreen, "devicePixelRatio", lambda _screen: 0.8)
     app, window = create_main_window(["scaled-desktop"], show=True)
     try:
         app.processEvents()
         assert work_area.contains(window.frameGeometry())
+        if downscaled:
+            assert work_area.adjusted(1, 1, -1, -1).contains(window.frameGeometry())
         for preset in ("mobaxterm", "mremoteng", "mobaxterm", "securecrt", "remmina", "termius", "native"):
             window.set_design_preset(preset)
             app.processEvents()

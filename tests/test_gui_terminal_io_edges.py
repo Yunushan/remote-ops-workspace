@@ -426,6 +426,17 @@ def test_remote_cursor_paints_each_shape_and_obeys_desktop_blink_setting(gui_win
         flash_time = 5000
         hints.cursorFlashTimeChanged.emit(flash_time)
         assert timer.interval() == 2500
+        with monkeypatch.context() as minimized:
+            minimized.setattr(output.window(), "isMinimized", lambda: True)
+            timer.timeout.emit()
+            assert not output._remote_cursor_phase_visible
+            pane.append_process_text("\x1b[1 q")
+            assert not timer.isActive() and output._remote_cursor_phase_visible
+            hints.cursorFlashTimeChanged.emit(flash_time)
+            assert not timer.isActive()
+        output.hide()
+        output.show()
+        assert timer.isActive() and output._remote_cursor_phase_visible
         flash_time = -1
         hints.cursorFlashTimeChanged.emit(flash_time)
         assert not timer.isActive()

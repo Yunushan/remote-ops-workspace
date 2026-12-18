@@ -177,6 +177,30 @@ def test_colored_crlf_output_keeps_existing_blocks_when_scrollback_rolls(termina
     assert _character_format(pane, len("carry\n")).foreground().color().name() == "#cd3131"
 
 
+def test_append_measures_only_the_live_utf16_line_after_eviction(terminal_pane, monkeypatch) -> None:
+    from remote_ops_workspace import gui_terminal
+
+    _app, pane = terminal_pane
+    pane.terminal_emulator.max_scrollback_lines = 64
+    pane.set_terminal_transcript("old😀\r\n" + "kept😀\r\n" * 63 + "\x1b[31m😀live")
+    document = pane.output.document()
+    document.findBlockByNumber(2).setUserState(73)
+    measured = []
+    units = gui_terminal._qt_text_units
+
+    def measure(text):
+        measured.append(text)
+        return units(text)
+
+    monkeypatch.setattr(gui_terminal, "_qt_text_units", measure)
+    pane.append_text("!\x1b[m\r\n")
+    pane.append_text("next\r\n")
+    assert pane.output.toPlainText() == "kept😀\n" * 62 + "😀live!\nnext\n"
+    assert document.firstBlock().userState() == 73
+    assert _character_format(pane, units("kept😀\n" * 62 + "😀live")).foreground().color().name() == "#cd3131"
+    assert all(text.count("\n") <= 1 for text in measured)
+
+
 def _arm_initial_pty_clear_recovery(pane) -> None:
     pane._pty_initial_clear_pending = True
     pane._pty_startup_probe = ""

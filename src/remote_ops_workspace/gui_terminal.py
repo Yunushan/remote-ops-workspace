@@ -353,7 +353,12 @@ class TerminalTextEdit(QPlainTextEdit):
     @pyqtSlot()
     def _sync_remote_cursor_blink(self) -> None:
         flash_time = QApplication.cursorFlashTime() if self._remote_cursor_style[1] else 0
-        if self._remote_cursor_visible and self.isVisible() and flash_time > 0:
+        # Windows can still report the editor as visible while minimized.
+        # Pause blinking there and start the restored cursor in its visible phase.
+        if (
+            self._remote_cursor_visible and flash_time > 0 and self.isVisible()
+            and not (self.window() or self).isMinimized()
+        ):
             interval = max(1, flash_time // 2)
             if not self._remote_cursor_blink.isActive() or self._remote_cursor_blink.interval() != interval:
                 self._remote_cursor_phase_visible = True
@@ -3165,20 +3170,19 @@ class TerminalPane(QWidget):
                 cursor.setPosition(0)
                 cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
-            cursor.setPosition(_qt_text_units(retained[:replace_from]))
-            cursor.movePosition(
-                QTextCursor.MoveOperation.End,
-                QTextCursor.MoveMode.KeepAnchor,
-            )
-            cursor.removeSelectedText()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            if replace_from < len(retained):
+                # Only the live line needs restyling. Measure its UTF-16
+                # length from the end without encoding the entire history.
+                tail_units = _qt_text_units(retained[replace_from:])
+                cursor.setPosition(cursor.position() - tail_units, QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
             fragment_source = transcript[replace_from:]
         else:
             self._deferred_style_end = 0
             self.output.clear()
             cursor = self.output.textCursor()
             fragment_source = transcript
-        cursor = self.output.textCursor()
-        cursor.movePosition(QTextCursor.MoveOperation.End)
         # Build the live viewport first. A large replacement can defer its
         # prefix until the next event turn. Append diffs need it in place.
         # ASCII, unwrapped rows have identical Python and Qt offsets and the

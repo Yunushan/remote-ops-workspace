@@ -353,7 +353,12 @@ class TerminalTextEdit(QPlainTextEdit):
     @pyqtSlot()
     def _sync_remote_cursor_blink(self) -> None:
         flash_time = QApplication.cursorFlashTime() if self._remote_cursor_style[1] else 0
-        if self._remote_cursor_visible and self.isVisible() and flash_time > 0:
+        # Windows can still report the editor as visible while minimized.
+        # Pause blinking there and start the restored cursor in its visible phase.
+        if (
+            self._remote_cursor_visible and flash_time > 0 and self.isVisible()
+            and not (self.window() or self).isMinimized()
+        ):
             interval = max(1, flash_time // 2)
             if not self._remote_cursor_blink.isActive() or self._remote_cursor_blink.interval() != interval:
                 self._remote_cursor_phase_visible = True

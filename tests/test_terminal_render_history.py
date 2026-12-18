@@ -84,7 +84,15 @@ def test_small_packets_keep_deep_history_compact_and_match_streaming(monkeypatch
     for model in (actual, streamed):
         model.feed(seed)
 
-    for packet in ("!", " part\r\n\x1b[mnext\n\n", "\x1b[32mgreen\r\n" * 3 + "mor", "e", "\n" * 70):
+    for packet in (
+        "!",
+        " part\r\n\x1b[mnext\n\n",
+        "\x1b[32mgreen\r\n" * 3 + "mor",
+        "e",
+        " tail\r\n\x1b[31mred\x1b[m plain\x1b[32m",
+        " next",
+        "\n" * 70,
+    ):
         expected = streamed.feed(packet)
         # Recompute even when the whole packet was one printable run.
         streamed._text_cache = None

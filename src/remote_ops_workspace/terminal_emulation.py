@@ -445,7 +445,10 @@ class AnsiTerminalTranscript:
                     and (run := _ASCII_RUN.match(text, index - 1)) is not None
                 ):
                     value = run.group()
-                    self._append_ascii(value)
+                    self._line.extend(value)
+                    self._styles.extend([self._style] * len(value))
+                    self._column += len(value)
+                    self._primary_rows_cache = None
                     index = run.end()
                     # An echo consisting solely of this append cannot have
                     # moved the cursor, changed screens or evicted a row.
@@ -455,14 +458,8 @@ class AnsiTerminalTranscript:
                     self._write(char)
         return self.text()
 
-    def _append_ascii(self, value: str) -> None:
-        self._line.extend(value)
-        self._styles.extend([self._style] * len(value))
-        self._column += len(value)
-        self._primary_rows_cache = None
-
     def _append_log_rows(self, text: str, previous_text: str | None = None) -> int:
-        """Trim scrollback once for append-only rows and an optional plain tail."""
+        """Trim scrollback once for append-only rows and an optional styled tail."""
         if (
             self._escape is not None or self._alternate_screen
             or self._normal_cursor_row != len(self._lines) or self._column != len(self._line)
@@ -485,18 +482,7 @@ class AnsiTerminalTranscript:
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
         for row, visible in zip(rows.split("\n")[:-1], plain.split("\n")[:-1], strict=True):
-            if "\x1b" in row:
-                parts = _SGR_RUN.split(row)
-                for i in range(0, len(parts), 2):
-                    if i:
-                        key = self._style, parts[i - 1]
-                        if key not in transitions:
-                            self._apply_sgr(key[1])
-                            transitions[key] = self._style
-                        self._style = transitions[key]
-                    self._styles.extend([self._style] * len(parts[i]))
-            else:
-                self._styles.extend([self._style] * len(row))
+            self._append_log_styles(row, transitions)
             # A completed ASCII row needs no per-cell objects until an edit.
             # Adjacent rows can share a style vector while both are compact.
             if self._line:
@@ -514,14 +500,17 @@ class AnsiTerminalTranscript:
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()
         if previous_text is not None and not self.primary_reflow:
-            # Packets can split a line. Leave any controls, escapes or
-            # Unicode in the unfinished row to the streaming parser.
+            # Accept only complete SGR and printable ASCII in the live row.
+            # The streaming parser still owns partial escapes and edits.
             if end < len(text):
                 tail = text[end:]
-                if not tail.isascii() or not tail.isprintable():
+                visible = _SGR_RUN.sub("", tail)
+                if not visible.isascii() or not visible.isprintable():
                     return end
-                self._append_ascii(tail)
-                plain += tail
+                self._append_log_styles(tail, transitions)
+                self._line.extend(visible)
+                self._column = len(self._line)
+                plain += visible
                 end = len(text)
             # Drop only the rows evicted by this append.
             combined = previous_text + plain
@@ -530,6 +519,23 @@ class AnsiTerminalTranscript:
                 offset = combined.index("\n", offset) + 1
             self._text_cache = combined[offset:]
         return end
+
+    def _append_log_styles(
+        self, row: str, transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle]
+    ) -> None:
+        """Apply already validated SGR runs, including styles carried into the next packet."""
+        if "\x1b" not in row:
+            self._styles.extend([self._style] * len(row))
+            return
+        parts = _SGR_RUN.split(row)
+        for i in range(0, len(parts), 2):
+            if i:
+                key = self._style, parts[i - 1]
+                if key not in transitions:
+                    self._apply_sgr(key[1])
+                    transitions[key] = self._style
+                self._style = transitions[key]
+            self._styles.extend([self._style] * len(parts[i]))
 
     def feed_literal(self, text: str) -> str:
         """Append application-owned text outside the child ANSI parser.

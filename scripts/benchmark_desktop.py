@@ -266,6 +266,7 @@ def wait_for_interaction_paint(window, probe, old, stage):
             raise RuntimeError(f"benchmark minimized during {stage}, rerun with the window visible")
         return (
             probe.paint > old
+            and window.tabs.currentIndex() == window.tabs.indexOf(probe.pane) >= 0
             and output.isVisible()
             and not output.property("terminalTabPaintFrozen")
             and not window.property("designTransitionActive")
@@ -341,6 +342,20 @@ def interaction(window, probes, smoke):
     }
 
 
+def longest_timer_gap(beats, start, sent_at, latency, warm):
+    """Relate the worst timer gap to measured echoes without sampling in the GUI."""
+    left, right = max(zip(beats, beats[1:], strict=False), key=lambda pair: pair[1] - pair[0])
+    return {
+        "start_ms": (left - start) * 1000,
+        "duration_ms": (right - left) * 1000,
+        "overlapping_samples": [
+            i - warm
+            for i, sent in enumerate(sent_at)
+            if i >= warm and i in latency and sent < right and sent + latency[i] / 1000 > left
+        ],
+    }
+
+
 def run_load(probes, warm, count):
     from PyQt6.QtCore import Qt, QTimer
 
@@ -359,10 +374,12 @@ def run_load(probes, warm, count):
         if probe.pane.process.write(packet) != len(packet):
             raise RuntimeError("failed to start background producer")
     delay = []
+    sent_at = []
     for n in range(warm + count):
         due = start + n * PERIOD
         wait(due - perf_counter())
         sent = front.request(n)
+        sent_at.append(sent)
         if n >= warm:
             delay.append((sent - due) * 1000)
         if n % 4 == 3:
@@ -381,6 +398,7 @@ def run_load(probes, warm, count):
     valid = [value for value in samples if value is not None]
     ordered = list(front.latency) == sorted(front.latency)
     identical = all(p.roll.digest() == expected.digest() for p in probes)
+    gap = longest_timer_gap(beats, start, sent_at, front.latency, warm)
     complete = identical and ordered and not front.pending and len(valid) == count
     return {
         "dispatch_s": dispatch_s,
@@ -392,7 +410,8 @@ def run_load(probes, warm, count):
         "timer_late_ms": delay,
         "late_p95_ms": p95(delay),
         "duration_s": elapsed,
-        "max_event_gap_ms": 1000 * max(b - a for a, b in zip(beats, beats[1:], strict=False)),
+        "max_event_gap_ms": gap["duration_ms"],
+        "longest_timer_gap": gap,
         "observed_echoes": len(valid),
         "foreground_echo_ordered": ordered,
         "expected_bytes_each": (warm + count) * BATCH,
@@ -476,13 +495,13 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sessions", type=int, choices=(1, 10), default=1)
+    parser.add_argument("--sessions", type=int, choices=(1, 10, 50), default=1)
     parser.add_argument("--mode", choices=["load", "interaction"], default="load")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.mode == "interaction" and args.sessions < 2:
-        parser.error("interaction needs --sessions 10")
+        parser.error("interaction needs at least two sessions")
     with tempfile.TemporaryDirectory(prefix="row-bench-") as home:
         os.environ["ROW_HOME"] = home
         result = run(args)

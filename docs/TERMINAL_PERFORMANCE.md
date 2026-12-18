@@ -58,3 +58,13 @@ python -B -c "from scripts.benchmark_desktop import main; main()" --sessions 10 
 ```
 
 Check that `harness_sha256` matches across both builds and that `source_sha256` identifies each selected runtime. The benchmark waits for each visible terminal to finish negotiating its grid before changing tabs. `queued_at_end` samples the application buffer at the end of dispatch. `queued_after_drain` samples it after the expected bytes have reached the decoder. Neither counter measures bytes still in the operating system pipe. The per-session byte totals and hashes check the full stream.
+
+### Investigating timer gaps
+
+Use `--sessions 50` for a separate capacity run. The load report keeps
+`max_event_gap_ms` and adds `longest_timer_gap`. Its start is relative to the
+scheduled warmup start and may be negative. The zero-based sample indexes
+refer to completed measured replies whose dispatch-to-paint intervals overlap
+the gap. A delay before dispatch can leave this list empty. Inspect
+`timer_late_ms` and missing replies separately. Overlap alone does not identify
+the cause of a delay. Interaction checks require a paint on the selected tab.

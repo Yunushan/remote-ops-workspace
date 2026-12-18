@@ -3292,3 +3292,16 @@ def test_minimized_idle_tail_scrolls_once_and_respects_close(gui_window, monkeyp
     pane.prepare_for_close()
     pane._idle_tail_timer.timeout.emit()
     assert calls == [True]
+
+
+@pytest.mark.parametrize(
+    "text", ["", "a", "\n", "a\n\nb", "a\nb\n", pytest.param("row\n" * 10000 + "tail", id="deep")]
+)
+def test_history_prefix_matches_right_split(text):
+    pytest.importorskip("PyQt6")
+    from remote_ops_workspace.gui_terminal import _history_prefix_length
+
+    for rows in (1, 2, 3, 96, 120):
+        parts = text.rsplit("\n", rows)
+        expected = parts[0] + "\n" if len(parts) > rows else ""
+        assert _history_prefix_length(text, rows) == len(expected)

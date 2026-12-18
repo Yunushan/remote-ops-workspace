@@ -3165,20 +3165,19 @@ class TerminalPane(QWidget):
                 cursor.setPosition(0)
                 cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
                 cursor.removeSelectedText()
-            cursor.setPosition(_qt_text_units(retained[:replace_from]))
-            cursor.movePosition(
-                QTextCursor.MoveOperation.End,
-                QTextCursor.MoveMode.KeepAnchor,
-            )
-            cursor.removeSelectedText()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            if replace_from < len(retained):
+                # Only the live line needs restyling. Measure its UTF-16
+                # length from the end without encoding the entire history.
+                tail_units = _qt_text_units(retained[replace_from:])
+                cursor.setPosition(cursor.position() - tail_units, QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
             fragment_source = transcript[replace_from:]
         else:
             self._deferred_style_end = 0
             self.output.clear()
             cursor = self.output.textCursor()
             fragment_source = transcript
-        cursor = self.output.textCursor()
-        cursor.movePosition(QTextCursor.MoveOperation.End)
         # Build the live viewport first. A large replacement can defer its
         # prefix until the next event turn. Append diffs need it in place.
         # ASCII, unwrapped rows have identical Python and Qt offsets and the

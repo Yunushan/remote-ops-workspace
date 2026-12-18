@@ -76,6 +76,43 @@ def test_normal_eviction_retains_text_and_style_at_the_default_limit():
     assert model.feed("fresh") == "fresh"
 
 
+def test_small_packets_keep_deep_history_compact_and_match_streaming(monkeypatch):
+    actual = AnsiTerminalTranscript(max_scrollback_lines=64)
+    streamed = FreshProjection(max_scrollback_lines=64)
+    monkeypatch.setattr(FreshProjection, "_append_log_rows", lambda *_: 0)
+    seed = "old\r\n" * 63 + "\x1b[31m界e\u0301\r\nlast"
+    for model in (actual, streamed):
+        model.feed(seed)
+
+    for packet in ("!", " part\r\n\x1b[mnext\n\n", "\x1b[32mgreen\r\n" * 3 + "mor", "e", "\n" * 70):
+        expected = streamed.feed(packet)
+        # Recompute even when the whole packet was one printable run.
+        streamed._text_cache = None
+        assert actual.feed(packet) == streamed.text() == expected
+        assert actual.transcript_start_row() == streamed.transcript_start_row()
+        assert actual.cursor_display_position() == streamed.cursor_display_position()
+        for start in (0, len(expected) - 22, len(expected) - 1):
+            assert actual.styled_fragments(start, start + 21) == streamed.styled_fragments(start, start + 21)
+        assert actual._render_rows_cache is None
+    assert actual.styled_fragments() == streamed.styled_fragments()
+
+
+@pytest.mark.parametrize("tail", ["\rX", "\x1b[6n", "\x1b[", "\x1b[?1049h", "\t", "界", "e\u0301"])
+def test_short_log_falls_back_to_streaming_for_non_plain_tail(tail):
+    actual = AnsiTerminalTranscript(max_scrollback_lines=40)
+    streamed = AnsiTerminalTranscript(max_scrollback_lines=40)
+    for model in (actual, streamed):
+        model.feed("row\n" * 40)
+    for chunk in ("one\r\n\x1b[32mtwo\n" + tail, "31mX\x1b[?1049l", "\x1b[2A\r!\x1b[6n"):
+        actual.feed(chunk)
+        for char in chunk:
+            streamed.feed(char)
+        assert actual.screen_text() == streamed.screen_text()
+        assert actual.styled_fragments(screen=True) == streamed.styled_fragments(screen=True)
+        assert actual.cursor_display_position() == streamed.cursor_display_position()
+        assert actual.take_pending_responses() == streamed.take_pending_responses()
+
+
 def test_only_completed_unchanged_rows_are_reused(monkeypatch):
     from remote_ops_workspace import terminal_emulation
 

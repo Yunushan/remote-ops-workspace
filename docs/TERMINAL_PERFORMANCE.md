@@ -14,6 +14,13 @@ Save local reports outside the commit. Omit `--output` for standard output or re
 
 The plain and colored fixtures each send 1 MiB in 64 batches through a fresh 120 × 36 model with a 10,000-line history. The alternate fixture continuously redraws a synthetic editor screen. The short mixed fixture splits every byte of a wide glyph, combining mark, directory report, cursor queries and escape sequences. It ends inside a control sequence. No recorded sessions, external hosts, Qt installation or credentials are needed.
 
+To measure short reads as history fills, run the plain replay with both complete rows and split rows. The plain fixture has 80-byte rows. Compare each packet size against the same size on the other build. The final screen and styles should also agree across packet sizes.
+
+```sh
+python scripts/benchmark_terminal.py --fixture plain --batch-bytes 240 --output complete.json
+python scripts/benchmark_terminal.py --fixture plain --batch-bytes 256 --output split.json
+```
+
 Only `feed()` is timed. Decoding, hashing and fixture generation stay outside the timer. Use the per-run nearest-rank p95 and the sum of batch durations to locate model costs. Keep absolute timings out of CI assertions.
 
 ## Measure the desktop separately

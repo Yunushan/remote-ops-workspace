@@ -424,6 +424,32 @@ def run_load(probes, warm, count):
     }
 
 
+def observed_load(window, probes, warm, count):
+    """Keep visibility evidence for invalid runs without polling each frame."""
+    handle = window.windowHandle()
+    events = []
+    epoch = perf_counter()
+
+    def record(visibility):
+        events.append({
+            "ms": (perf_counter() - epoch) * 1000,
+            "state": visibility.name,
+            "paints": probes[0].paint,
+        })
+
+    record(handle.visibility())
+    handle.visibilityChanged.connect(record)
+    try:
+        result = run_load(probes, warm, count)
+    finally:
+        # The window can emit a final visibility change during teardown.
+        handle.visibilityChanged.disconnect(record)
+    result["visibility_events"] = events
+    if any(event["state"] in {"Minimized", "Hidden"} for event in events):
+        result["p95_ms"] = None
+    return result
+
+
 def run(args):
     from PyQt6.QtCore import PYQT_VERSION_STR, Qt, qVersion
 
@@ -477,7 +503,7 @@ def run(args):
             p.bytes = 0
             p.roll = hashlib.sha256()
         if args.mode == "load":
-            result.update(run_load(probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
+            result.update(observed_load(window, probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
         else:
             result.update(interaction(window, probes, args.smoke))
         close_sessions(window, probes)
@@ -526,7 +552,7 @@ def main():
         }
     )
     if args.mode == "load" and result["p95_ms"] is None:
-        raise SystemExit("invalid timing run, see recorded stream and paint diagnostics")
+        raise SystemExit("invalid timing run, see recorded stream, paint and visibility diagnostics")
 
 
 if __name__ == "__main__":

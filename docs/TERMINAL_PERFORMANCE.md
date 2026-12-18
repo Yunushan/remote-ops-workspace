@@ -68,3 +68,9 @@ refer to completed measured replies whose dispatch-to-paint intervals overlap
 the gap. A delay before dispatch can leave this list empty. Inspect
 `timer_late_ms` and missing replies separately. Overlap alone does not identify
 the cause of a delay. Interaction checks require a paint on the selected tab.
+
+Load reports also include `visibility_events` with elapsed milliseconds from
+observer setup, the Qt window state and the foreground paint count. Hiding or
+minimizing the window invalidates the P95 even if all echoes eventually paint.
+The CLI saves the raw report before returning an error. A windowed state alone
+does not prove the viewport was exposed or receiving updates.

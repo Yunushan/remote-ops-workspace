@@ -178,6 +178,16 @@ def _terminal_inline_icons() -> list[QIcon]:
     return [QIcon(icon) for icon in icons]
 
 
+def _history_prefix_length(text: str, visible_rows: int) -> int:
+    """Locate the deferred prefix without splitting or copying it before paint."""
+    end = len(text)
+    for _ in range(visible_rows):
+        end = text.rfind("\n", 0, end)
+        if end < 0:
+            return 0
+    return end + 1
+
+
 def _qt_text_units(text: str) -> int:
     return len(text) if text.isascii() else len(text.encode("utf-16-le", "surrogatepass")) // 2
 
@@ -3193,15 +3203,14 @@ class TerminalPane(QWidget):
             and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
         ):
             tail_rows = max(96, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
-            parts = fragment_source.rsplit("\n", tail_rows)
-            if len(parts) > tail_rows:
-                history = parts[0] + "\n"
-                if not append_only and (row_count := history.count("\n")) > self.HISTORY_BATCH_ROWS:
+            prefix = _history_prefix_length(fragment_source, tail_rows)
+            if prefix:
+                if not append_only and (row_count := fragment_source.count("\n", 0, prefix)) > self.HISTORY_BATCH_ROWS:
                     self._pending_history_rows = row_count
-                    self._pending_history_end = len(history)
+                    self._pending_history_end = prefix
                 else:
-                    cursor.insertText(history, QTextCharFormat())
-                replace_from += len(history)
+                    cursor.insertText(fragment_source[:prefix], QTextCharFormat())
+                replace_from += prefix
                 self._deferred_style_end = replace_from
                 fragment_source = transcript[replace_from:]
         self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)

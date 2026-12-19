@@ -266,6 +266,7 @@ def wait_for_interaction_paint(window, probe, old, stage):
             raise RuntimeError(f"benchmark minimized during {stage}, rerun with the window visible")
         return (
             probe.paint > old
+            and window.tabs.currentIndex() == window.tabs.indexOf(probe.pane) >= 0
             and output.isVisible()
             and not output.property("terminalTabPaintFrozen")
             and not window.property("designTransitionActive")
@@ -341,6 +342,20 @@ def interaction(window, probes, smoke):
     }
 
 
+def longest_timer_gap(beats, start, sent_at, latency, warm):
+    """Relate the worst timer gap to measured echoes without sampling in the GUI."""
+    left, right = max(zip(beats, beats[1:], strict=False), key=lambda pair: pair[1] - pair[0])
+    return {
+        "start_ms": (left - start) * 1000,
+        "duration_ms": (right - left) * 1000,
+        "overlapping_samples": [
+            i - warm
+            for i, sent in enumerate(sent_at)
+            if i >= warm and i in latency and sent < right and sent + latency[i] / 1000 > left
+        ],
+    }
+
+
 def run_load(probes, warm, count):
     from PyQt6.QtCore import Qt, QTimer
 
@@ -359,10 +374,12 @@ def run_load(probes, warm, count):
         if probe.pane.process.write(packet) != len(packet):
             raise RuntimeError("failed to start background producer")
     delay = []
+    sent_at = []
     for n in range(warm + count):
         due = start + n * PERIOD
         wait(due - perf_counter())
         sent = front.request(n)
+        sent_at.append(sent)
         if n >= warm:
             delay.append((sent - due) * 1000)
         if n % 4 == 3:
@@ -381,6 +398,7 @@ def run_load(probes, warm, count):
     valid = [value for value in samples if value is not None]
     ordered = list(front.latency) == sorted(front.latency)
     identical = all(p.roll.digest() == expected.digest() for p in probes)
+    gap = longest_timer_gap(beats, start, sent_at, front.latency, warm)
     complete = identical and ordered and not front.pending and len(valid) == count
     return {
         "dispatch_s": dispatch_s,
@@ -392,7 +410,8 @@ def run_load(probes, warm, count):
         "timer_late_ms": delay,
         "late_p95_ms": p95(delay),
         "duration_s": elapsed,
-        "max_event_gap_ms": 1000 * max(b - a for a, b in zip(beats, beats[1:], strict=False)),
+        "max_event_gap_ms": gap["duration_ms"],
+        "longest_timer_gap": gap,
         "observed_echoes": len(valid),
         "foreground_echo_ordered": ordered,
         "expected_bytes_each": (warm + count) * BATCH,
@@ -403,6 +422,32 @@ def run_load(probes, warm, count):
         "identical_streams": identical,
         "foreground_paints": front.paint,
     }
+
+
+def observed_load(window, probes, warm, count):
+    """Keep visibility evidence for invalid runs without polling each frame."""
+    handle = window.windowHandle()
+    events = []
+    epoch = perf_counter()
+
+    def record(visibility):
+        events.append({
+            "ms": (perf_counter() - epoch) * 1000,
+            "state": visibility.name,
+            "paints": probes[0].paint,
+        })
+
+    record(handle.visibility())
+    handle.visibilityChanged.connect(record)
+    try:
+        result = run_load(probes, warm, count)
+    finally:
+        # The window can emit a final visibility change during teardown.
+        handle.visibilityChanged.disconnect(record)
+    result["visibility_events"] = events
+    if any(event["state"] in {"Minimized", "Hidden"} for event in events):
+        result["p95_ms"] = None
+    return result
 
 
 def run(args):
@@ -458,7 +503,7 @@ def run(args):
             p.bytes = 0
             p.roll = hashlib.sha256()
         if args.mode == "load":
-            result.update(run_load(probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
+            result.update(observed_load(window, probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
         else:
             result.update(interaction(window, probes, args.smoke))
         close_sessions(window, probes)
@@ -476,13 +521,13 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sessions", type=int, choices=(1, 10), default=1)
+    parser.add_argument("--sessions", type=int, choices=(1, 10, 50), default=1)
     parser.add_argument("--mode", choices=["load", "interaction"], default="load")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.mode == "interaction" and args.sessions < 2:
-        parser.error("interaction needs --sessions 10")
+        parser.error("interaction needs at least two sessions")
     with tempfile.TemporaryDirectory(prefix="row-bench-") as home:
         os.environ["ROW_HOME"] = home
         result = run(args)
@@ -507,7 +552,7 @@ def main():
         }
     )
     if args.mode == "load" and result["p95_ms"] is None:
-        raise SystemExit("invalid timing run, see recorded stream and paint diagnostics")
+        raise SystemExit("invalid timing run, see recorded stream, paint and visibility diagnostics")
 
 
 if __name__ == "__main__":

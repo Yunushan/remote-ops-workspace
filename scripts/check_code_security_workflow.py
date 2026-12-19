@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "codeql.yml"
-CODEQL_PIN = "915412ff23e8b7659517e607487dbeae018f2934"
+CODEQL_PIN = "536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
 
 
 def main() -> int:

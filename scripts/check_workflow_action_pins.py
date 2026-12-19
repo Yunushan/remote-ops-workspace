@@ -13,8 +13,8 @@ ACTION_PINS = {
     "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "actions/attest": "1e69f48acb82d1966a394da916b4c1698aa569d6",
     "softprops/action-gh-release": "c12583777ecdfd3be55c69cf75464299dc01057e",
-    "github/codeql-action/init": "915412ff23e8b7659517e607487dbeae018f2934",
-    "github/codeql-action/analyze": "915412ff23e8b7659517e607487dbeae018f2934",
+    "github/codeql-action/init": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",
+    "github/codeql-action/analyze": "536ab0cf61cdc964bbc218ac93b5274e7c297b2c",
 }
 USES_RE = re.compile(r"(?m)^\s*(?:-\s+)?uses:\s*([^\s@]+)@([^\s#]+)")
 

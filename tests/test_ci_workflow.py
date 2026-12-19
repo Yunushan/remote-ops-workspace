@@ -389,7 +389,7 @@ def test_ci_workflow_requires_intel_macos_maintained_security_source_build() -> 
     checker = _load_checker()
     workflow = Path(".github/workflows/ci.yml").read_text(encoding="utf-8").replace(
         "--no-binary=bcrypt,cryptography", "--no-binary=cryptography",
-    ).replace(" setuptools-rust==1.13.0", "").replace('python -c "from bcrypt import kdf"', "")
+    ).replace(" setuptools-rust==1.14.0", "").replace('python -c "from bcrypt import kdf"', "")
 
     errors = checker.check_ci_workflow(workflow)
 

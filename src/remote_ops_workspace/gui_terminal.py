@@ -604,7 +604,7 @@ class TerminalPane(QWidget):
         )
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._restart_after_stop = False
-        self._rendered_terminal_text = ""
+        self._terminal_snapshot: str | None = ""
         self._document_text = ""
         self._background_frame_pending = False
         self._deferred_style_end = 0
@@ -2717,12 +2717,43 @@ class TerminalPane(QWidget):
         if path is not None:
             self.remote_directory = path
 
+    @property
+    def _rendered_terminal_text(self) -> str:
+        # Saving a hidden transcript and showing its tab both need the full
+        # text. Until then the emulator owns the only copy of new bulk rows.
+        if self._terminal_snapshot is None:
+            return self.terminal_emulator.text()
+        return self._terminal_snapshot
+
+    @_rendered_terminal_text.setter
+    def _rendered_terminal_text(self, value: str) -> None:
+        self._terminal_snapshot = value
+
     def append_process_text(self, text: str) -> None:
         """Render process output and normalize only ConPTY's first screen clear."""
 
         if not text:
             return
-        if self.directory_report_host is None:
+        last_row = None
+        if (
+            len(text) >= 4096 and not self.isVisible() and self.parentWidget() is not None
+            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+            and not self._pty_initial_clear_pending and not self._pending_history_rows
+            and not self.output.property("terminalTabPaintFrozen")
+        ):
+            last_row = self.terminal_emulator.append_complete_log(text)
+        if last_row is not None:
+            # Complete ASCII/SGR rows cannot change modes, request replies
+            # or report directories. Blank and colon-terminated tails still
+            # need the full startup and authentication checks below.
+            tail = last_row.rstrip()
+            if tail and not tail.endswith(":"):
+                self._terminal_snapshot = None
+                self._background_frame_pending = True
+                self.refresh_terminal_input_security(last_row)
+                return
+            transcript = self.terminal_emulator.text()
+        elif self.directory_report_host is None:
             transcript = self.terminal_emulator.feed(text)
         else:
             previous = self.remote_directory
@@ -3171,55 +3202,60 @@ class TerminalPane(QWidget):
             and not full_redraw_hint
             and not alternate_screen_active
         )
-        replace_from = 0
-        if append_only:
-            replace_from = retained.rfind("\n") + 1
-            cursor = self.output.textCursor()
-            if discarded_chars:
-                self._deferred_style_end = max(0, self._deferred_style_end - discarded_chars)
-                cursor.setPosition(0)
-                cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
-                cursor.removeSelectedText()
-            cursor.movePosition(QTextCursor.MoveOperation.End)
-            if replace_from < len(retained):
-                # Only the live line needs restyling. Measure its UTF-16
-                # length from the end without encoding the entire history.
-                tail_units = _qt_text_units(retained[replace_from:])
-                cursor.setPosition(cursor.position() - tail_units, QTextCursor.MoveMode.KeepAnchor)
-                cursor.removeSelectedText()
-            fragment_source = transcript[replace_from:]
-        else:
+        if not append_only:
             self._deferred_style_end = 0
             self.output.clear()
-            cursor = self.output.textCursor()
-            fragment_source = transcript
-        # Build the live viewport first. A large replacement can defer its
-        # prefix until the next event turn. Append diffs need it in place.
-        # Large live appends also skip formatting rows above the viewport.
-        # Always insert their text now so selection and search stay complete.
-        # ASCII, unwrapped rows have identical Python and Qt offsets and the
-        # built-in syntax rules never cross a hard line break.
-        if (
-            (opening_background or (append_only and len(fragment_source) >= 4096))
-            and not alternate_screen_active and not self.terminal_emulator.primary_reflow
-            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
-            and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
-        ):
-            # Live appends already have a laid-out viewport. A tab being
-            # opened may still resize, so keep its larger initial margin.
-            minimum_rows = 96 if opening_background else 48
-            tail_rows = max(minimum_rows, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
-            prefix = _history_prefix_length(fragment_source, tail_rows)
-            if prefix:
-                if not append_only and (row_count := fragment_source.count("\n", 0, prefix)) > self.HISTORY_BATCH_ROWS:
-                    self._pending_history_rows = row_count
-                    self._pending_history_end = prefix
-                else:
-                    cursor.insertText(fragment_source[:prefix], QTextCharFormat())
-                replace_from += prefix
-                self._deferred_style_end = replace_from
-                fragment_source = transcript[replace_from:]
-        self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)
+        # Publish eviction, the unstyled prefix and the formatted tail
+        # together. Otherwise Qt lays out intermediate documents that the
+        # user never sees, including an incomplete last viewport.
+        cursor = self.output.textCursor()
+        cursor.beginEditBlock()
+        try:
+            replace_from = 0
+            if append_only:
+                replace_from = retained.rfind("\n") + 1
+                if discarded_chars:
+                    self._deferred_style_end = max(0, self._deferred_style_end - discarded_chars)
+                    cursor.setPosition(0)
+                    cursor.setPosition(_qt_text_units(previous[:discarded_chars]), QTextCursor.MoveMode.KeepAnchor)
+                    cursor.removeSelectedText()
+                cursor.movePosition(QTextCursor.MoveOperation.End)
+                if replace_from < len(retained):
+                    # Only the live line needs restyling. Measure its UTF-16
+                    # length from the end without encoding the entire history.
+                    tail_units = _qt_text_units(retained[replace_from:])
+                    cursor.setPosition(cursor.position() - tail_units, QTextCursor.MoveMode.KeepAnchor)
+                    cursor.removeSelectedText()
+            fragment_source = transcript[replace_from:]
+            # Build the live viewport first. A large replacement can defer its
+            # prefix until the next event turn. Append diffs need it in place.
+            # Large live appends also skip formatting rows above the viewport.
+            # Always insert their text now so selection and search stay complete.
+            # ASCII, unwrapped rows have identical Python and Qt offsets and the
+            # built-in syntax rules never cross a hard line break.
+            if (
+                (opening_background or (append_only and len(fragment_source) >= 4096))
+                and not alternate_screen_active and not self.terminal_emulator.primary_reflow
+                and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+                and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
+            ):
+                # Live appends already have a laid-out viewport. A tab being
+                # opened may still resize, so keep its larger initial margin.
+                minimum_rows = 96 if opening_background else 48
+                tail_rows = max(minimum_rows, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
+                prefix = _history_prefix_length(fragment_source, tail_rows)
+                if prefix:
+                    if not append_only and (row_count := fragment_source.count("\n", 0, prefix)) > self.HISTORY_BATCH_ROWS:
+                        self._pending_history_rows = row_count
+                        self._pending_history_end = prefix
+                    else:
+                        cursor.insertText(fragment_source[:prefix], QTextCharFormat())
+                    replace_from += prefix
+                    self._deferred_style_end = replace_from
+                    fragment_source = transcript[replace_from:]
+            self._write_terminal_spans(cursor, fragment_source, replace_from, alternate_screen_active)
+        finally:
+            cursor.endEditBlock()
 
     def _restore_history_batch(self) -> None:
         self._restore_terminal_history(batch=True)

@@ -1,4 +1,4 @@
 # Shared by requirements-dev.txt and the first hosted CI job.
 ruff==0.17.7
 pytest==9.2.0
-PyYAML==6.0.4
+PyYAML==6.0.5

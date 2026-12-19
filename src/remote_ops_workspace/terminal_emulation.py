@@ -450,41 +450,39 @@ class AnsiTerminalTranscript:
                     self._column += len(value)
                     self._primary_rows_cache = None
                     index = run.end()
+                    # An echo consisting solely of this append cannot have
+                    # moved the cursor, changed screens or evicted a row.
+                    if previous_text is not None and len(value) == len(text) and not self.primary_reflow:
+                        self._text_cache = previous_text + value
                 else:
                     self._write(char)
         return self.text()
 
     def _append_log_rows(self, text: str, previous_text: str | None = None) -> int:
-        """Trim scrollback once for a batch of complete append-only rows."""
+        """Trim scrollback once for append-only rows and an optional styled tail."""
         if (
-            len(text) < 1024 or self._escape is not None or self._alternate_screen
+            self._escape is not None or self._alternate_screen
             or self._normal_cursor_row != len(self._lines) or self._column != len(self._line)
         ):
             return 0
+        # Even a small packet can otherwise rejoin thousands of old rows.
+        # On short histories the streaming parser is cheap enough.
+        if len(text) < 1024 and (len(self._lines) < 32 or previous_text is None or self.primary_reflow):
+            return 0
         end = text.rfind("\n") + 1
+        if not end:
+            return 0
         rows = text[:end].replace("\r\n", "\n")
         plain = _SGR_RUN.sub("", rows)
-        if not end or not plain.isascii() or not plain.replace("\n", "").isprintable():
+        if not plain.isascii() or not plain.replace("\n", "").isprintable():
             return 0
         # No addressing, partial escape, Unicode or editing control can
-        # observe intermediate cursor positions in this prefix. Leave the
-        # incomplete tail for the ordinary streaming parser.
+        # observe intermediate cursor positions in this prefix.
         transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
         for row, visible in zip(rows.split("\n")[:-1], plain.split("\n")[:-1], strict=True):
-            if "\x1b" in row:
-                parts = _SGR_RUN.split(row)
-                for i in range(0, len(parts), 2):
-                    if i:
-                        key = self._style, parts[i - 1]
-                        if key not in transitions:
-                            self._apply_sgr(key[1])
-                            transitions[key] = self._style
-                        self._style = transitions[key]
-                    self._styles.extend([self._style] * len(parts[i]))
-            else:
-                self._styles.extend([self._style] * len(row))
+            self._append_log_styles(row, transitions)
             # A completed ASCII row needs no per-cell objects until an edit.
             # Adjacent rows can share a style vector while both are compact.
             if self._line:
@@ -501,15 +499,43 @@ class AnsiTerminalTranscript:
         self._column = 0
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()
-        if previous_text is not None and not self.primary_reflow and end == len(text):
-            # Only complete unwrapped rows were appended. Drop the exact
-            # number of evicted rows without projecting the entire history.
+        if previous_text is not None and not self.primary_reflow:
+            # Accept only complete SGR and printable ASCII in the live row.
+            # The streaming parser still owns partial escapes and edits.
+            if end < len(text):
+                tail = text[end:]
+                visible = _SGR_RUN.sub("", tail)
+                if not visible.isascii() or not visible.isprintable():
+                    return end
+                self._append_log_styles(tail, transitions)
+                self._line.extend(visible)
+                self._column = len(self._line)
+                plain += visible
+                end = len(text)
+            # Drop only the rows evicted by this append.
             combined = previous_text + plain
             offset = 0
             for _ in range(self._discarded_scrollback_rows - discarded):
                 offset = combined.index("\n", offset) + 1
             self._text_cache = combined[offset:]
         return end
+
+    def _append_log_styles(
+        self, row: str, transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle]
+    ) -> None:
+        """Apply already validated SGR runs, including styles carried into the next packet."""
+        if "\x1b" not in row:
+            self._styles.extend([self._style] * len(row))
+            return
+        parts = _SGR_RUN.split(row)
+        for i in range(0, len(parts), 2):
+            if i:
+                key = self._style, parts[i - 1]
+                if key not in transitions:
+                    self._apply_sgr(key[1])
+                    transitions[key] = self._style
+                self._style = transitions[key]
+            self._styles.extend([self._style] * len(parts[i]))
 
     def feed_literal(self, text: str) -> str:
         """Append application-owned text outside the child ANSI parser.
@@ -649,9 +675,13 @@ class AnsiTerminalTranscript:
             and upper - lower < len(source) // 2
         ):
             # A compact log can have cached text without materialized rows.
-            # Hard newlines map directly to model rows. Include the row
-            # after a trailing newline so the separator itself is emitted.
-            first = source.count("\n", 0, lower)
+            # Each completed row contributes one hard newline. Count
+            # from the nearer end and include the row after a trailing
+            # newline so the separator itself is emitted.
+            if lower > len(source) // 2:
+                first = len(self._lines) - source.count("\n", lower)
+            else:
+                first = source.count("\n", 0, lower)
             last = first + source.count("\n", lower, upper)
             position = source.rfind("\n", 0, lower) + 1
             window = [

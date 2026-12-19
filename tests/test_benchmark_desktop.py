@@ -120,6 +120,10 @@ def test_interaction_paint_wait_distinguishes_interruption_and_a_stuck_transitio
     with pytest.raises(TimeoutError, match=r"preset paint timed out.*target=2, paints=1.*frozen=True"):
         bench.wait_for_interaction_paint(window, probe, 3, "preset paint")
     frozen = False
+    window.tabs.currentIndex = lambda: 1
+    with pytest.raises(TimeoutError, match="current=1, target=2"):
+        bench.wait_for_interaction_paint(window, probe, 3, "destination tab paint")
+    window.tabs.currentIndex = lambda: 2
     with pytest.raises(TimeoutError, match="paints=0"):
         bench.wait_for_interaction_paint(window, probe, 4, "preset paint")
     bench.wait_for_interaction_paint(window, probe, 3, "preset paint")
@@ -132,3 +136,37 @@ def test_interaction_rejects_an_already_selected_destination(monkeypatch):
     monkeypatch.setattr(bench, "wait", lambda seconds: None)
     with pytest.raises(RuntimeError, match="destination tab already selected"):
         bench.interaction(window, probes, smoke=True)
+
+
+def test_gap_excludes_warmup_missing_and_boundary_echoes():
+    gap = bench.longest_timer_gap(
+        [1, 2, 5, 6], 1, [1, 1.5, 1.75, 2, 4, 5], {0: 5000, 1: 500, 2: 1000, 3: 300, 5: 900}, 1
+    )
+    assert gap == {"start_ms": 1000, "duration_ms": 3000, "overlapping_samples": [1, 2]}
+
+
+@pytest.mark.parametrize("action", ["Windowed", "Minimized", "Hidden", "error"])
+def test_load_visibility_is_recorded_and_disconnected(monkeypatch, action):
+    slots = []
+    signal = SimpleNamespace(connect=slots.append, disconnect=slots.remove)
+    handle = SimpleNamespace(visibilityChanged=signal, visibility=lambda: SimpleNamespace(name="Windowed"))
+    window = SimpleNamespace(windowHandle=lambda: handle)
+    probe = SimpleNamespace(paint=3)
+
+    def load(probes, warm, count):
+        if action == "error":
+            raise RuntimeError("producer stopped")
+        probes[0].paint += 1
+        slots[0](SimpleNamespace(name=action))
+        return {"p95_ms": 20, "samples_ms": [20]}
+
+    monkeypatch.setattr(bench, "run_load", load)
+    if action == "error":
+        with pytest.raises(RuntimeError, match="producer stopped"):
+            bench.observed_load(window, [probe], 0, 1)
+    else:
+        result = bench.observed_load(window, [probe], 0, 1)
+        assert result["samples_ms"] == [20]
+        assert result["p95_ms"] == (20 if action == "Windowed" else None)
+        assert [(r["state"], r["paints"]) for r in result["visibility_events"]] == [("Windowed", 3), (action, 4)]
+    assert not slots

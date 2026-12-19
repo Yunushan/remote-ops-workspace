@@ -1,6 +1,8 @@
 """Only correctness is asserted here. Shared CI runner timings are noisy."""
 
 import hashlib
+import json
+import sys
 
 import pytest
 
@@ -33,6 +35,20 @@ def test_split_utf8_style_escape_and_replies(batch):
         "e5ccd4bd249cef3b7f3395d3c52d26e2f95ac934ea0119ff745fa9b5bbcac60e"
     )
     assert result["before_eof_sha256"] == result["final_sha256"]
+
+
+def test_replay_cli_packet_size(monkeypatch, capsys):
+    args = ["benchmark_terminal.py", "--fixture", "mixed"]
+    for extra, size in (([], 1), (["--batch-bytes", "7"], 7)):
+        monkeypatch.setattr(sys, "argv", [*args, *extra])
+        benchmark.main()
+        [run] = json.loads(capsys.readouterr().out)["runs"]
+        assert run["batch_bytes"] == size
+        assert run["batches"] == (len(benchmark.MIXED) + size - 1) // size
+    monkeypatch.setattr(sys, "argv", [*args, "--batch-bytes", "0"])
+    with pytest.raises(SystemExit, match="2"):
+        benchmark.main()
+    assert "must be positive" in capsys.readouterr().err
 
 
 def test_nearest_rank_and_invalid_chunk():

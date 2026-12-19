@@ -3,11 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import check_signed_windows_msi_upgrade as review
+from scripts import qualify_windows_msi_upgrade as upgrade
 from scripts.inspect_windows_msi import (
     EXPECTED_PREDECESSOR,
     EXPECTED_PREDECESSOR_CONDITION,
@@ -266,3 +269,61 @@ def test_workflow_isolates_attestation_permissions_and_checks_exact_attempt() ->
     assert f'"schema": "{review.SCHEMA}"' in issuer
     assert '"run_attempt": os.environ["GITHUB_RUN_ATTEMPT"]' in issuer
     assert '"source_commit": os.environ["GITHUB_SHA"]' in issuer
+
+
+@pytest.mark.parametrize("defect", [None, "attempt", "run", "package", "rollback", "recovery", "schema", "size"])
+def test_qualification_publishes_only_checked_receipts(completed_receipt, defect, tmp_path, monkeypatch):
+    monkeypatch.setattr(upgrade, "ROOT", tmp_path)
+    monkeypatch.setattr(upgrade, "hosted_source", lambda: WORKFLOW_COMMIT)
+    monkeypatch.setattr(sys, "argv", [
+        "qualify", "--previous-tag", PREVIOUS.tag, "--previous-sha", PREVIOUS.source_commit,
+        "--candidate-tag", CANDIDATE.tag, "--candidate-sha", CANDIDATE.source_commit,
+    ])
+    for key, value in (("GITHUB_RUN_ID", RUN.run_id), ("GITHUB_RUN_ATTEMPT", RUN.attempt),
+                       ("RUNNER_TEMP", tmp_path), ("ProgramFiles", tmp_path), ("GH_TOKEN", ""), ("GITHUB_TOKEN", "")):
+        monkeypatch.setenv(key, str(value))
+    monkeypatch.setattr(upgrade, "UpgradeInstaller", object)
+    monkeypatch.setattr(upgrade.storage, "_Native", lambda: SimpleNamespace(known_folder=lambda _: tmp_path))
+    monkeypatch.setattr(upgrade, "private_fixture", lambda *args: nullcontext(tmp_path))
+    monkeypatch.setattr(upgrade, "WorkspaceRecovery", lambda *args, **kwargs: object())
+
+    def verified(*args, candidate=False, **kwargs):
+        return nullcontext((tmp_path, completed_receipt["candidate" if candidate else "previous"]))
+
+    def exercise(native, previous, candidate, launcher, recovery, report, save, **kwargs):
+        report.update(completed_receipt)
+        if defect == "attempt":
+            report["run_attempt"] = "3"
+        elif defect == "run":
+            report["run_id"] = "12341"
+        elif defect == "package":
+            candidate[1]["sha256"] = "1" * 64
+        elif defect == "rollback":
+            report["cancellation"]["exit_code"] = 0
+        elif defect == "recovery":
+            del report["workspace_recovery"]
+        elif defect == "schema":
+            report["schema"] = review.GUI_PAYLOAD_SCHEMA
+        elif defect == "size":
+            report["padding"] = "x" * review.MAX_RECEIPT_BYTES
+
+    validated = []
+
+    def validate(raw, *args, **kwargs):
+        invocation = review.validate_receipt_bytes(raw, *args, **kwargs)
+        validated.append(raw)
+        return invocation
+
+    monkeypatch.setattr(upgrade, "validate_receipt_bytes", validate)
+    monkeypatch.setattr(upgrade, "verified_msi", verified)
+    monkeypatch.setattr(upgrade, "exercise", exercise)
+    assert upgrade.main() == int(defect is not None)
+    output = tmp_path / review.RECEIPT
+    if defect is None:
+        assert validated == [output.read_bytes()]
+        assert json.loads(validated[0]) == completed_receipt
+    else:
+        checkpoint = json.loads(output.read_bytes())
+        assert checkpoint["status"] == "failed"
+        assert checkpoint["phase"] == "prepare-managed-update"
+    assert not output.with_suffix(".tmp").exists()

@@ -482,12 +482,30 @@ class AnsiTerminalTranscript:
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
         previous_key = None
-        for row, visible in zip(rows.split("\n")[:-1], plain.split("\n")[:-1], strict=True):
+        previous_row = None
+        previous_text_row = ""
+        raw_rows = rows.split("\n")
+        visible_rows = raw_rows if plain is rows else plain.split("\n")
+        for index in range(len(raw_rows) - 1):
+            row = raw_rows[index]
+            visible = visible_rows[index]
+            # Repeated progress and log messages can share immutable text.
+            # Keep each logical row and its own cursor address. Only reuse
+            # styles if the incoming state also matches the previous row.
+            if (
+                previous_styles is not None and previous_key is not None
+                and row == previous_row and self._style == previous_key[0]
+            ):
+                self._lines.append(previous_text_row)
+                self._line_styles.append(previous_styles)
+                continue
             # ASCII text can vary without changing the style runs. Match
             # the incoming style, width and every SGR position and parameter.
             # The previous exit style is already active on a cache hit.
             runs = tuple((m.start(), m[1]) for m in _SGR_RUN.finditer(row)) if "\x1b" in row else ()
             key = self._style, len(visible), runs
+            previous_row = row
+            previous_text_row = visible
             if previous_styles is not None and key == previous_key:
                 self._lines.append(visible)
                 self._line_styles.append(previous_styles)

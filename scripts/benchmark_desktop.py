@@ -97,6 +97,7 @@ class Probe:
         self.ready = None
         self.pending = {}
         self.latency = {}
+        self.frame_callbacks = {}
         self.roll = hashlib.sha256()
         self.bytes = 0
         self.max_queued = 0
@@ -106,7 +107,18 @@ class Probe:
             self.roll.update(data)
             self.bytes += len(data)
             self.max_queued = max(self.max_queued, len(pane._process_output_buffer))
-            original(data)
+            # Only time foreground callbacks completing a fixed-size reply.
+            # One callback can finish several frames or just part of one.
+            first = (self.bytes - len(data)) // BATCH
+            stop = self.bytes // BATCH
+            if self.pending and first < stop:
+                entered = perf_counter()
+                original(data)
+                returned = perf_counter()
+                for number in range(first, stop):
+                    self.frame_callbacks[number] = (entered, returned)
+            else:
+                original(data)
 
         pane.append_decoded_process_output = receive
         pane.output.benchmark_probe = self
@@ -356,6 +368,24 @@ def longest_timer_gap(beats, start, sent_at, latency, warm):
     }
 
 
+def slow_paints(probe, sent_at, warm):
+    """Locate slow echoes relative to the callback that finished their frame."""
+    rows = []
+    for i, sent in enumerate(sent_at):
+        elapsed = probe.latency.get(i)
+        if i < warm or elapsed is None or elapsed <= 50 or i not in probe.frame_callbacks:
+            continue
+        entered, returned = probe.frame_callbacks[i]
+        rows.append({
+            "sample": i - warm,
+            "paint_ms": elapsed,
+            "final_chunk_ms": (entered - sent) * 1000,
+            "callback_ms": (returned - entered) * 1000,
+            "after_callback_ms": elapsed - (returned - sent) * 1000,
+        })
+    return rows
+
+
 def pending_paint_state(probe, warm):
     """Sample only when a reply is still outstanding. Never record terminal text."""
     pane = probe.pane
@@ -437,6 +467,7 @@ def run_load(probes, warm, count):
         "resources": usage,
         "peak_rss_bytes": max((v["rss_bytes"] for v in usage if v), default=None),
         "samples_ms": samples,
+        "slow_paints": slow_paints(front, sent_at, warm),
         "p95_ms": p95(valid) if complete else None,
         "missing": list(front.pending),
         "first_pending_at_dispatch": first_pending,

@@ -89,3 +89,13 @@ The 15- and 25-session loads supplement the 1-, 10- and 50-session runs.
 Report the number of complete pairs alongside median run P95, process CPU
 time and peak resident memory. Keep the ten-session migration gate separate
 from these capacity measurements.
+
+For painted replies over 50 ms, `slow_paints` splits the interval at entry
+and return of the decoder callback that completed the 16 KiB frame.
+`final_chunk_ms` includes dispatch through delivery of the last chunk and
+any earlier chunk processing. `callback_ms` includes synchronous document
+work. `after_callback_ms` covers the remaining wait for a confirmed paint
+and can be negative if painting was reentrant. Coalesced frames share a
+callback. Compare these intervals with timer gaps and queue observations.
+They measure elapsed time, not CPU attribution. Missing replies remain
+in the pending diagnostics and never receive a synthetic paint time.

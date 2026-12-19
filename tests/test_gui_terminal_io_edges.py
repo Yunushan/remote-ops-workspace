@@ -1199,6 +1199,8 @@ def test_live_bulk_append_styles_scrollback_without_deferring_text(gui_window) -
     assert pane.output.toPlainText() == pane.terminal_emulator.text()
     bar = pane.output.verticalScrollBar()
     assert bar.value() == bar.maximum()
+    rows = max(48, pane.output_viewport.height() // pane.terminal_cell_size()[1] + 8)
+    assert pane.output.document().findBlock(pane._deferred_style_end).blockNumber() == 302 - rows
     for row in (300, 1, 150):
         if row != 300:
             bar.setValue(row)

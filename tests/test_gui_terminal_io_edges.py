@@ -3366,3 +3366,38 @@ def test_benchmark_trace_restores_observers_on_error(gui_window):
     pane.process.readyReadStandardOutput.emit()
     app.processEvents()
     assert trace.rows == recorded
+
+
+def test_hidden_complete_log_preserves_snapshot_prompt_and_directory_reports(gui_window):
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    window.add_workspace_tab(pane, "Logs", role="terminal")
+    pane.set_terminal_paint_frozen(False)
+    pane.set_terminal_transcript("Password: ")
+    assert pane._secret_prompt_active
+    window.add_workspace_tab(_new_pane(window), "Active", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    assert not pane.isVisible()
+    packet = "\x1b[32mhealthy\x1b[0m\r\n" * 400
+    pane.append_process_text(packet)
+    assert not pane._secret_prompt_active
+    assert pane._terminal_snapshot is None and pane.terminal_emulator._text_cache is None
+    assert pane._rendered_terminal_text.endswith("healthy\n" * 400)
+    for ending in ("Password: \r\n", "Password: \r\n   \r\n"):
+        pane.append_process_text(packet + ending)
+        assert pane._secret_prompt_active
+        assert pane._rendered_terminal_text == pane.terminal_emulator.text()
+        pane.append_process_text(packet)
+        assert not pane._secret_prompt_active
+    pane.directory_report_host = "edge.example.invalid"
+    pane.append_process_text(packet + "\x1b]7;file://edge.example.invalid/tmp\x07\r\n")
+    assert pane.remote_directory == "/tmp"
+    pane.append_process_text(packet)
+    assert pane._terminal_snapshot is None
+    window.tabs.setCurrentWidget(pane)
+    pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    assert not pane._background_frame_pending

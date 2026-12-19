@@ -744,3 +744,37 @@ def test_layout_cache_overflow_preserves_distinct_widths():
     assert [len(s) for s in fast._line_styles] == [len(row) for row in rows * 2]
     assert fast._line_styles[0] is fast._line_styles[len(rows)]
     assert fast._line_styles[-1] is not fast._line_styles[len(rows) - 1]
+
+
+def test_complete_log_retains_only_rows_until_text_requested():
+    fast = AnsiTerminalTranscript(max_scrollback_lines=80)
+    normal = AnsiTerminalTranscript(max_scrollback_lines=80)
+    for term in fast, normal:
+        term.feed("before\r\npartial")
+    for n in range(5):
+        packet = "".join(f"\x1b[3{i % 7}m{i} ready {n}\x1b[0m\r\n" for i in range(70))
+        assert fast.append_complete_log(packet) == f"69 ready {n}"
+        normal.feed(packet)
+        assert fast._text_cache is None
+    assert fast.text() == normal.text()
+    assert fast.styled_fragments() == normal.styled_fragments()
+    assert fast.cursor_display_position() == normal.cursor_display_position()
+    for data in ("more\r\n" * 200 + "\r\n", "\x1b[2A\rrewrite", "🧭", "\x1b[6n"):
+        if fast.append_complete_log(data) is None:
+            fast.feed(data)
+        normal.feed(data)
+        assert fast.text() == normal.text()
+        assert fast.styled_fragments() == normal.styled_fragments()
+        assert fast.take_pending_responses() == normal.take_pending_responses()
+
+
+@pytest.mark.parametrize("suffix", ["partial", "한글\r\n", "\x1b[?1049h\n", "\x1b]7;file:///tmp\x07\n"])
+def test_complete_log_declines_partial_or_non_log_packets_atomically(suffix):
+    model = AnsiTerminalTranscript()
+    model.feed("before")
+    assert model.append_complete_log("normal\r\n" * 600 + suffix) is None
+    assert model.text() == "before"
+    assert not model.alternate_screen_active
+    model.primary_reflow = True
+    assert model.append_complete_log("wrapped\r\n" * 600) is None
+    assert model.text() == "before"

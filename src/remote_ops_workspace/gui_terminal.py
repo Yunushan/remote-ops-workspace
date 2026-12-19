@@ -604,7 +604,7 @@ class TerminalPane(QWidget):
         )
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self._restart_after_stop = False
-        self._rendered_terminal_text = ""
+        self._terminal_snapshot: str | None = ""
         self._document_text = ""
         self._background_frame_pending = False
         self._deferred_style_end = 0
@@ -2717,12 +2717,43 @@ class TerminalPane(QWidget):
         if path is not None:
             self.remote_directory = path
 
+    @property
+    def _rendered_terminal_text(self) -> str:
+        # Saving a hidden transcript and showing its tab both need the full
+        # text. Until then the emulator owns the only copy of new bulk rows.
+        if self._terminal_snapshot is None:
+            return self.terminal_emulator.text()
+        return self._terminal_snapshot
+
+    @_rendered_terminal_text.setter
+    def _rendered_terminal_text(self, value: str) -> None:
+        self._terminal_snapshot = value
+
     def append_process_text(self, text: str) -> None:
         """Render process output and normalize only ConPTY's first screen clear."""
 
         if not text:
             return
-        if self.directory_report_host is None:
+        last_row = None
+        if (
+            len(text) >= 4096 and not self.isVisible() and self.parentWidget() is not None
+            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+            and not self._pty_initial_clear_pending and not self._pending_history_rows
+            and not self.output.property("terminalTabPaintFrozen")
+        ):
+            last_row = self.terminal_emulator.append_complete_log(text)
+        if last_row is not None:
+            # Complete ASCII/SGR rows cannot change modes, request replies
+            # or report directories. Blank and colon-terminated tails still
+            # need the full startup and authentication checks below.
+            tail = last_row.rstrip()
+            if tail and not tail.endswith(":"):
+                self._terminal_snapshot = None
+                self._background_frame_pending = True
+                self.refresh_terminal_input_security(last_row)
+                return
+            transcript = self.terminal_emulator.text()
+        elif self.directory_report_host is None:
             transcript = self.terminal_emulator.feed(text)
         else:
             previous = self.remote_directory

@@ -458,6 +458,19 @@ class AnsiTerminalTranscript:
                     self._write(char)
         return self.text()
 
+    def append_complete_log(self, text: str) -> str | None:
+        """Consume complete append-only rows without joining the entire history.
+
+        Return the last completed row, including an empty one. None means
+        nothing was consumed and the caller should use the streaming parser.
+        """
+        if self.primary_reflow or not text.endswith("\n") or not self._append_log_rows(text):
+            return None
+        # The final LF ensures the fast parser accepted the entire packet.
+        self._invalidate_render_cache(keep_completed=True)
+        self._full_redraw_hint = False
+        return "".join(self._lines[-1])
+
     def _append_log_rows(self, text: str, previous_text: str | None = None) -> int:
         """Trim scrollback once for append-only rows and an optional styled tail."""
         if (

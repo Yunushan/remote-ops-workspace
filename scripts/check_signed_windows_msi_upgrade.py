@@ -28,17 +28,15 @@ from inspect_windows_msi import (  # noqa: E402
     validate_package,
     validate_upgrade_rollback,
 )
-from qualify_windows_msi_upgrade import (  # noqa: E402
-    INSTALL_FAILURE,
-    INSTALL_USER_EXIT,
-    RECEIPT,
-    REPOSITORY,
-    SCHEMA,
-    SOURCE_REF,
-    WORKFLOW,
-)
 from windows_msi_stage_fixture import require_same_inputs  # noqa: E402
 
+REPOSITORY = "Yunushan/remote-ops-workspace"
+WORKFLOW = ".github/workflows/windows-msi-upgrade-qualification.yml"
+SOURCE_REF = "refs/heads/main"
+SCHEMA = "row.signed-windows-msi-upgrade.v7"
+RECEIPT = Path("build/native-smoke/windows-x64/signed-msi-upgrade.json")
+INSTALL_USER_EXIT = 1602
+INSTALL_FAILURE = 1603
 MAX_RECEIPT_BYTES = 1024 * 1024
 RUN_NUMBER = re.compile(r"[1-9][0-9]{0,18}")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -235,18 +233,28 @@ def require_successful_attempt(invocation: RunInvocation, workflow_sha: str) -> 
             "the attesting invocation is not a successful canonical Windows MSI qualification attempt")
 
 
-def verify_receipt(path: Path, workflow_sha: str, previous: PackageReference,
-                   candidate: PackageReference, *, require_automatic_update: bool = False,
-                   require_current_receipt: bool = False) -> tuple[RunInvocation, str]:
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_RECEIPT_BYTES + 1)
+def validate_receipt_bytes(raw: bytes, workflow_sha: str, previous: PackageReference,
+                           candidate: PackageReference, *, require_automatic_update: bool,
+                           require_current_receipt: bool) -> RunInvocation:
+    """Check the evidence offline before publication and again during independent review."""
     require(0 < len(raw) <= MAX_RECEIPT_BYTES, "receipt exceeds the JSON byte limit or is empty")
     report = json.loads(raw)
     require(isinstance(report, dict), "receipt must be a JSON object")
     require(not require_current_receipt or report.get("schema") == SCHEMA,
             f"current MSI qualification requires {SCHEMA} with managed GUI launcher observations")
-    invocation = check_receipt(
+    return check_receipt(
         report, workflow_sha, previous, candidate, require_automatic_update=require_automatic_update,
+    )
+
+
+def verify_receipt(path: Path, workflow_sha: str, previous: PackageReference,
+                   candidate: PackageReference, *, require_automatic_update: bool = False,
+                   require_current_receipt: bool = False) -> tuple[RunInvocation, str]:
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_RECEIPT_BYTES + 1)
+    invocation = validate_receipt_bytes(
+        raw, workflow_sha, previous, candidate, require_automatic_update=require_automatic_update,
+        require_current_receipt=require_current_receipt,
     )
     digest = hashlib.sha256(raw).hexdigest()
     # Give the verifier exactly the bytes parsed above, even if the input file

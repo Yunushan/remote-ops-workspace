@@ -425,7 +425,7 @@ def test_qualification_requires_actual_removal_and_exact_restoration(tmp_path, m
         assert operations == [
             "previous", "refuse", "cancel", "candidate", "uninstall-candidate", "previous", "uninstall-previous",
         ]
-        assert phases[-1] == "complete"
+        assert phases[-1] == "uninstall-predecessor"
     assert not held_files
 
 

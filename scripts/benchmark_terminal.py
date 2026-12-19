@@ -108,13 +108,21 @@ def replay(name: str, batch: int = BATCH) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", choices=FIXTURES, action="append")
+    parser.add_argument(
+        "--batch-bytes", type=int,
+        help="Override the packet size for each selected fixture (default 16 KiB, or 1 byte for mixed)",
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.batch_bytes is not None and args.batch_bytes <= 0:
+        parser.error("--batch-bytes must be positive")
     results = {
         "schema": 1, "app": __version__, "python": platform.python_version(),
         "platform": platform.system(), "machine": platform.machine(),
-        "runs": [replay(name, 1 if name == "mixed" else BATCH)
-                 for name in (args.fixture or FIXTURES)],
+        "runs": [
+            replay(name, args.batch_bytes or (1 if name == "mixed" else BATCH))
+            for name in (args.fixture or FIXTURES)
+        ],
     }
     payload = json.dumps(results, indent=2) + "\n"
     if args.output:

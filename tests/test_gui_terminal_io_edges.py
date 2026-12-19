@@ -1183,6 +1183,40 @@ def test_hidden_bulk_output_materializes_on_unfrozen_show(gui_window) -> None:
     assert pane.output.toPlainText().endswith("message\n" * 600)
 
 
+def test_live_bulk_eviction_publishes_only_the_finished_document(gui_window) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    pane.terminal_emulator.max_scrollback_lines = 300
+    window.add_workspace_tab(pane, "Bulk eviction", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.append_process_text("seed\r\n" + "previous output\r\n" * 200)
+    doc = pane.output.document()
+    updates = []
+
+    def snapshot(*_args):
+        updates.append(doc.toPlainText())
+
+    doc.contentsChange.connect(snapshot)
+    try:
+        pane.append_process_text("\x1b[31mred\x1b[0m https://example.test/status\r\n" * 200)
+    finally:
+        doc.contentsChange.disconnect(snapshot)
+    expected = "previous output\n" * 100 + "red https://example.test/status\n" * 200
+    assert updates == [expected]
+    assert pane.terminal_emulator.text() == expected
+    assert pane._deferred_style_end and not pane._pending_history_rows
+    last = doc.findBlockByNumber(299)
+    cursor = QTextCursor(last)
+    cursor.setPosition(last.position() + 1)
+    assert cursor.charFormat().foreground().color().name() == "#cd3131"
+    cursor.setPosition(last.position() + 5)
+    assert cursor.charFormat().anchorHref() == "https://example.test/status"
+
+
 def test_live_bulk_append_styles_scrollback_without_deferring_text(gui_window) -> None:
     from PyQt6.QtGui import QTextCursor
 

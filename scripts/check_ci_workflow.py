@@ -333,7 +333,7 @@ def check_test_job(workflow: str) -> list[str]:
         "runner.os == 'macOS' && runner.arch == 'X64'": (
             "Intel macOS architecture condition"
         ),
-        "--constraint requirements-release.txt pip setuptools wheel maturin cffi pycparser setuptools-rust==1.13.0": (
+        "--constraint requirements-release.txt pip setuptools wheel maturin cffi pycparser setuptools-rust==1.14.0": (
             "pinned Intel macOS bcrypt and cryptography build dependencies"
         ),
         "--no-build-isolation --no-binary=bcrypt,cryptography": (

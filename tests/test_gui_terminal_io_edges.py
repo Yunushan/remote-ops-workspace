@@ -1183,6 +1183,38 @@ def test_hidden_bulk_output_materializes_on_unfrozen_show(gui_window) -> None:
     assert pane.output.toPlainText().endswith("message\n" * 600)
 
 
+def test_live_bulk_append_styles_scrollback_without_deferring_text(gui_window) -> None:
+    from PyQt6.QtGui import QTextCursor
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.primary_reflow = False
+    window.add_workspace_tab(pane, "Live history", role="terminal")
+    app.processEvents()
+    pane.set_terminal_paint_frozen(False)
+    pane.append_process_text("seed\r\n")
+    line = "\x1b[31mred\x1b[0m https://example.test/status\r\n"
+    pane.append_process_text(line * 300)
+    assert pane._deferred_style_end and not pane._pending_history_rows
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+    bar = pane.output.verticalScrollBar()
+    assert bar.value() == bar.maximum()
+    for row in (300, 1, 150):
+        if row != 300:
+            bar.setValue(row)
+        block = pane.output.document().findBlockByNumber(row)
+        cursor = QTextCursor(block)
+        cursor.setPosition(block.position() + 1)
+        assert cursor.charFormat().foreground().color().name() == "#cd3131"
+        cursor.setPosition(block.position() + 5)
+        assert cursor.charFormat().anchorHref() == "https://example.test/status"
+    before = pane._deferred_style_end
+    pane.append_process_text(line * 300)
+    assert pane._deferred_style_end == before
+    assert bar.value() == 150
+    assert pane.output.toPlainText() == pane.terminal_emulator.text()
+
+
 @pytest.mark.parametrize("bulk", [True, False])
 def test_hidden_history_formats_visible_rows_after_scroll_and_eviction(gui_window, bulk) -> None:
     from PyQt6.QtGui import QTextCursor

@@ -670,3 +670,33 @@ def test_ansi_transcript_incremental_fragments_seek_into_large_scrollback() -> N
     assert fragments[0].start == start
     assert fragments[-1].end == len(source)
     assert fragments[0].style.foreground == ANSI_16_COLOR_PALETTE[1]
+
+
+def test_adjacent_log_rows_reuse_only_equivalent_style_runs():
+    calls = []
+
+    class Tracked(AnsiTerminalTranscript):
+        def _append_log_styles(self, row, transitions):
+            calls.append(row)
+            super()._append_log_styles(row, transitions)
+
+    class Reference(AnsiTerminalTranscript):
+        def _append_log_rows(self, *args):
+            return 0
+
+    terminal = Tracked(max_scrollback_lines=1000)
+    reference = Reference(max_scrollback_lines=1000)
+    colored = "abc\x1b[31mred\x1b[0m\n"
+    carry = "ab\x1b[32mcd\n"
+    data = (
+        "lead\n" + "alpha\nbravo\n" * 100 + colored * 2 + colored.replace("abc", "xyz")
+        + colored.replace("31m", "32m") + "ab\x1b[32mcred\x1b[0m\n" + carry * 3 + "tail"
+    )
+    for part in ("start", data, "\r\n\x1b[2A\x1b[0mEDIT", "\x1b[2B!"):
+        assert terminal.feed(part) == reference.feed(part)
+        assert terminal.styled_fragments() == reference.styled_fragments()
+    assert calls.count("alpha") == 1
+    assert "bravo" not in calls
+    assert colored.replace("abc", "xyz").rstrip() not in calls
+    assert calls.count(colored.rstrip()) == 1
+    assert calls.count(carry.rstrip()) == 2

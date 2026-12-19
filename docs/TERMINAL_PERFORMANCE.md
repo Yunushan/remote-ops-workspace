@@ -14,6 +14,13 @@ Save local reports outside the commit. Omit `--output` for standard output or re
 
 The plain and colored fixtures each send 1 MiB in 64 batches through a fresh 120 × 36 model with a 10,000-line history. The alternate fixture continuously redraws a synthetic editor screen. The short mixed fixture splits every byte of a wide glyph, combining mark, directory report, cursor queries and escape sequences. It ends inside a control sequence. No recorded sessions, external hosts, Qt installation or credentials are needed.
 
+To measure short reads as history fills, run the plain replay with both complete rows and split rows. The plain fixture has 80-byte rows. Compare each packet size against the same size on the other build. The final screen and styles should also agree across packet sizes.
+
+```sh
+python scripts/benchmark_terminal.py --fixture plain --batch-bytes 240 --output complete.json
+python scripts/benchmark_terminal.py --fixture plain --batch-bytes 256 --output split.json
+```
+
 Only `feed()` is timed. Decoding, hashing and fixture generation stay outside the timer. Use the per-run nearest-rank p95 and the sum of batch durations to locate model costs. Keep absolute timings out of CI assertions.
 
 ## Measure the desktop separately
@@ -51,3 +58,19 @@ python -B -c "from scripts.benchmark_desktop import main; main()" --sessions 10 
 ```
 
 Check that `harness_sha256` matches across both builds and that `source_sha256` identifies each selected runtime. The benchmark waits for each visible terminal to finish negotiating its grid before changing tabs. `queued_at_end` samples the application buffer at the end of dispatch. `queued_after_drain` samples it after the expected bytes have reached the decoder. Neither counter measures bytes still in the operating system pipe. The per-session byte totals and hashes check the full stream.
+
+### Investigating timer gaps
+
+Use `--sessions 50` for a separate capacity run. The load report keeps
+`max_event_gap_ms` and adds `longest_timer_gap`. Its start is relative to the
+scheduled warmup start and may be negative. The zero-based sample indexes
+refer to completed measured replies whose dispatch-to-paint intervals overlap
+the gap. A delay before dispatch can leave this list empty. Inspect
+`timer_late_ms` and missing replies separately. Overlap alone does not identify
+the cause of a delay. Interaction checks require a paint on the selected tab.
+
+Load reports also include `visibility_events` with elapsed milliseconds from
+observer setup, the Qt window state and the foreground paint count. Hiding or
+minimizing the window invalidates the P95 even if all echoes eventually paint.
+The CLI saves the raw report before returning an error. A windowed state alone
+does not prove the viewport was exposed or receiving updates.

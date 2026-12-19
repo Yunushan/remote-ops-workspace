@@ -426,6 +426,17 @@ def test_remote_cursor_paints_each_shape_and_obeys_desktop_blink_setting(gui_win
         flash_time = 5000
         hints.cursorFlashTimeChanged.emit(flash_time)
         assert timer.interval() == 2500
+        with monkeypatch.context() as minimized:
+            minimized.setattr(output.window(), "isMinimized", lambda: True)
+            timer.timeout.emit()
+            assert not output._remote_cursor_phase_visible
+            pane.append_process_text("\x1b[1 q")
+            assert not timer.isActive() and output._remote_cursor_phase_visible
+            hints.cursorFlashTimeChanged.emit(flash_time)
+            assert not timer.isActive()
+        output.hide()
+        output.show()
+        assert timer.isActive() and output._remote_cursor_phase_visible
         flash_time = -1
         hints.cursorFlashTimeChanged.emit(flash_time)
         assert not timer.isActive()
@@ -3281,3 +3292,16 @@ def test_minimized_idle_tail_scrolls_once_and_respects_close(gui_window, monkeyp
     pane.prepare_for_close()
     pane._idle_tail_timer.timeout.emit()
     assert calls == [True]
+
+
+@pytest.mark.parametrize(
+    "text", ["", "a", "\n", "a\n\nb", "a\nb\n", pytest.param("row\n" * 10000 + "tail", id="deep")]
+)
+def test_history_prefix_matches_right_split(text):
+    pytest.importorskip("PyQt6")
+    from remote_ops_workspace.gui_terminal import _history_prefix_length
+
+    for rows in (1, 2, 3, 96, 120):
+        parts = text.rsplit("\n", rows)
+        expected = parts[0] + "\n" if len(parts) > rows else ""
+        assert _history_prefix_length(text, rows) == len(expected)

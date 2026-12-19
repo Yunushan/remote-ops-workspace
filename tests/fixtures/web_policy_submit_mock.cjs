@@ -103,10 +103,18 @@ if (scenario === 'pending') {
   browser.fetch = () => fetchResult;
 }
 milestone('require-enter');
-vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), browser, {
-  filename: appPath,
-  timeout: 5000,
-});
+try {
+  vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), browser, {
+    filename: appPath,
+    timeout: 5000,
+  });
+} catch (error) {
+  if (error.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+  // A VM timeout can leave Node in uncaught-exception shutdown on Windows.
+  // Record only its code, then fail without publishing a completion record.
+  fs.writeSync(2, error.code + '\n');
+  process.exit(1);
+}
 milestone('require-return');
 const finish = () => {
   milestone('submit-enter');

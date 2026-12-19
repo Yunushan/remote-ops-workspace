@@ -1568,7 +1568,8 @@ if (!pendingRequest || typeof pendingRequest.then !== 'function') {
     if mode == "synchronous-stall":
         with pytest.raises(RuntimeError, match="exited nonzero"):
             _run_web_policy_harness(command, result_path, "pending", "browser-probe", timeout=30)
-        assert "ERR_SCRIPT_EXECUTION_TIMEOUT" in result_path.with_suffix(".stderr.log").read_text()
+        assert result_path.with_suffix(".stderr.log").read_text().strip() == "ERR_SCRIPT_EXECUTION_TIMEOUT"
+        assert not result_path.exists()
     else:
         result = _run_web_policy_harness(command, result_path, "pending", "browser-probe", timeout=30)
         assert result["saved"] == 0 and result["blocked"] == "enterprise policy is unavailable"

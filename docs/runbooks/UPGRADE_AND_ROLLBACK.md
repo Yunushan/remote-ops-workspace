@@ -468,6 +468,12 @@ feed uses ephemeral HTTPS and Ed25519 credentials for the qualification.
 Sealed-candidate results can inform promotion review. Independent approval
 and final published artifact verification still apply.
 
+The Windows job keeps a failed progress receipt until cleanup succeeds and
+the offline verifier checks the completed bytes against the current schema,
+workflow commit, run attempt and both verified MSI inputs. This check covers
+managed update, cancellation, rollback and workspace recovery. It cannot
+authenticate the later attestation.
+
 For operability review, download the receipt from the exact successful run
 attempt. The workflow attests the completed receipt in a separate hosted job
 after checking its SHA-256 against the Windows job's output. For a rerun,

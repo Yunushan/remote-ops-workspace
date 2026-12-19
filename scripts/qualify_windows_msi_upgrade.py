@@ -24,6 +24,17 @@ from check_release_provenance import (  # noqa: E402
     normalize_tag,
     verify_platform_signature,
 )
+from check_signed_windows_msi_upgrade import (  # noqa: E402
+    INSTALL_FAILURE,
+    INSTALL_USER_EXIT,
+    RECEIPT,
+    REPOSITORY,
+    SCHEMA,
+    SOURCE_REF,
+    WORKFLOW,
+    PackageReference,
+    validate_receipt_bytes,
+)
 from check_windows_private_ntfs import private_fixture  # noqa: E402
 from inspect_windows_msi import (  # noqa: E402
     HANDLE,
@@ -54,16 +65,9 @@ from windows_msi_workspace_recovery import WorkspaceRecovery, locked_launcher  #
 from remote_ops_workspace import windows_private_storage as storage  # noqa: E402
 from scripts.release_candidate_source import InventoryPointer, materialize_asset  # noqa: E402
 
-REPOSITORY = "Yunushan/remote-ops-workspace"
-WORKFLOW = ".github/workflows/windows-msi-upgrade-qualification.yml"
-SOURCE_REF = "refs/heads/main"
-SCHEMA = "row.signed-windows-msi-upgrade.v7"
-RECEIPT = Path("build/native-smoke/windows-x64/signed-msi-upgrade.json")
 ACTION_START = 0x08000000
 FATAL_EXIT = 0x00000000
 INSTALL_ERROR = 0x01000000
-INSTALL_USER_EXIT = 1602
-INSTALL_FAILURE = 1603
 LOG_ERRORS = 1 << (INSTALL_ERROR >> 24)
 MAX_REFUSAL_LOG = 256 * 1024
 IDCANCEL = 2
@@ -358,7 +362,6 @@ def exercise(native: UpgradeInstaller, previous: tuple[Path, dict], candidate: t
     require(not os.path.lexists(launcher) and not os.path.lexists(gui_launcher),
             "previous launcher remains after final uninstall")
     report.update(phase="complete", status="passed", stock_products_absent_after_uninstall=True)
-    save()
 
 
 def main() -> int:
@@ -379,10 +382,14 @@ def main() -> int:
                   "source_commit": source, "run_id": os.environ["GITHUB_RUN_ID"],
                   "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "target": "windows-x64"}
 
-        def save() -> None:
+        def publish(raw: bytes) -> None:
             temporary = output.with_suffix(".tmp")
-            temporary.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            temporary.write_bytes(raw)
             temporary.replace(output)
+
+        def save() -> None:
+            require(report["status"] == "failed", "only failed progress can be saved before validation")
+            publish((json.dumps(report, indent=2) + "\n").encode("utf-8"))
 
         save()
         native = UpgradeInstaller()
@@ -397,6 +404,8 @@ def main() -> int:
             ):
                 for name in ("GH_TOKEN", "GITHUB_TOKEN"):
                     os.environ.pop(name, None)
+                old = PackageReference(*previous_ref, previous[1]["sha256"])
+                new = PackageReference(*candidate_ref, candidate[1]["sha256"])
                 report.update(previous=previous[1], candidate=candidate[1], input_read_only_sharing_held=True)
                 report["phase"] = "prepare-managed-update"
                 save()
@@ -420,6 +429,15 @@ def main() -> int:
 
                     exercise(native, previous, candidate, launcher, recovery, report, save,
                              filesystem=filesystem, update=update)
+        # Keep the failed checkpoint until cleanup and validation both succeed.
+        raw = (json.dumps(report, indent=2) + "\n").encode("utf-8")
+        invocation = validate_receipt_bytes(
+            raw, source, old, new, require_automatic_update=True, require_current_receipt=True,
+        )
+        require(str(invocation.run_id) == os.environ["GITHUB_RUN_ID"]
+                and str(invocation.attempt) == os.environ["GITHUB_RUN_ATTEMPT"],
+                "receipt belongs to a different qualification attempt")
+        publish(raw)
     except (KeyError, OSError, RuntimeError, subprocess.SubprocessError, ValueError, zipfile.BadZipFile) as exc:
         print(f"Windows MSI upgrade qualification: {exc}", file=sys.stderr)
         return 1

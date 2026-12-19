@@ -104,9 +104,19 @@ class WindowInteractionStates:
         self.tabs.setProperty("interactionStateActiveTabStatus", state.active_tab_status)
 
     def focus_interaction_widgets(self) -> dict[str, QLineEdit]:
-        def live_line_edit(object_name: str) -> QLineEdit:
-            widget = cast(QWidget, self).findChild(QLineEdit, object_name)
-            return widget if widget is not None else self.search_input
+        # Rebuild the lookup on every call. A preset may have replaced its
+        # controls since the last transition, even if the name is unchanged.
+        window = cast(QWidget, self)
+        fields: dict[str, list[QLineEdit]] = {}
+        for field in window.findChildren(QLineEdit):
+            fields.setdefault(field.objectName(), []).append(field)
+
+        def live_line_edit(name: str) -> QLineEdit:
+            matches = fields.get(name, [])
+            if len(matches) > 1:
+                # Qt prefers the closest child when old and new controls coexist.
+                return window.findChild(QLineEdit, name) or self.search_input
+            return matches[0] if matches else self.search_input
 
         return {
             "quick-connect": self.quick_connect,

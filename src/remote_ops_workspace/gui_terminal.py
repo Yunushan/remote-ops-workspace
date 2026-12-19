@@ -64,11 +64,11 @@ from PyQt6.QtWidgets import (
 )
 
 from .enterprise_policy import assert_profile_launch_allowed
-from .gui_desktop_icons import desktop_icon
+from .gui_desktop_icons import desktop_icon, standard_style_icon
 from .gui_lifecycle import ProcessStopPolicy, ProcessStopResult, stop_process
 from .gui_processes import _terminal_process_backend
 from .gui_ssh_connection import SharedSshConnection, SharedSshConnectionState
-from .gui_values import _required_gui_value, _safe_tooltip_html, _short_native_window
+from .gui_values import _required_gui_value, _safe_tooltip_html, _short_native_window, _widget_style
 from .moba_connected import terminal_directory_path
 from .moba_macros import (
     MOBA_MACRO_TERMINAL_CAPTURE_SCHEMA,
@@ -133,28 +133,6 @@ def _application_instance() -> QApplication:
     if not isinstance(instance, QApplication):
         raise RuntimeError("required GUI value is unavailable: Qt application")
     return instance
-
-
-def _widget_style(widget: QWidget) -> QStyle:
-    return _required_gui_value(widget.style(), f"style for {type(widget).__name__}")
-
-
-def _terminal_standard_icon(widget: QWidget, icon: QStyle.StandardPixmap) -> QIcon:
-    # Let the style own one generation per symbol. A replacement style gets
-    # its own cache, and a palette or theme change replaces the old entry.
-    style = _widget_style(widget)
-    key = f"_rowTerminalIcon{icon.value}"
-    context = (
-        QApplication.palette().cacheKey(),
-        QApplication.layoutDirection(),
-        QIcon.themeName(),
-        widget.devicePixelRatioF(),
-    )
-    cached = style.property(key)
-    if cached is None or cached[0] != context:
-        cached = (context, style.standardIcon(icon))
-        style.setProperty(key, cached)
-    return QIcon(cached[1])
 
 
 def _terminal_inline_icons() -> list[QIcon]:
@@ -1014,7 +992,7 @@ class TerminalPane(QWidget):
         button.setProperty("terminalActionLabel", label)
         button.setProperty("terminalActionTooltip", tooltip)
         icon = getattr(QStyle.StandardPixmap, icon_name, QStyle.StandardPixmap.SP_FileIcon)
-        button.setIcon(_terminal_standard_icon(self, icon))
+        button.setIcon(standard_style_icon(self, icon))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         # The grid owns the available width.  Ignoring the button text size
         # hint lets resizeEvent cross its breakpoints instead of trapping the

@@ -110,11 +110,70 @@ def test_compact_desktop_toolbar_and_return_to_native(desktop, monkeypatch):
     assert not window.workspace_menu_button.isVisible()
 
 
+def test_preset_icons_restore_after_custom_artwork_and_respect_display_context(desktop, monkeypatch):
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import QStyle
+
+    from remote_ops_workspace.gui_desktop_icons import standard_style_icon
+
+    app, window = desktop
+    window.set_design_preset("securecrt")
+    app.processEvents()
+    window.set_design_preset("native")
+    app.processEvents()
+    controls = [
+        (button, window.standard_icon(button.property("standardIconName")))
+        for button in window.product_toolbar_buttons
+    ]
+    controls.extend([
+        (window.home_primary_action, QStyle.StandardPixmap.SP_DialogApplyButton),
+        (window.home_secondary_action, QStyle.StandardPixmap.SP_BrowserReload),
+    ])
+    for control, symbol in controls:
+        actual = control.icon()
+        expected = window.style().standardIcon(symbol)
+        assert actual.cacheKey() == standard_style_icon(window, symbol).cacheKey()
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled, QIcon.Mode.Active):
+            assert actual.pixmap(24, mode).toImage() == expected.pixmap(24, mode).toImage()
+
+    style = window.style()
+    factory = style.standardIcon
+    calls = []
+
+    def record_request(symbol, *args):
+        calls.append(symbol)
+        return factory(symbol, *args)
+
+    monkeypatch.setattr(style, "standardIcon", record_request)
+    scale = window.devicePixelRatioF()
+    symbol = QStyle.StandardPixmap.SP_BrowserReload
+    for ratio in (scale, scale * 2, scale * 2, scale):
+        monkeypatch.setattr(window, "devicePixelRatioF", lambda ratio=ratio: ratio)
+        standard_style_icon(window, symbol)
+    assert calls == [symbol, symbol]
+
+
+def test_preset_focus_lookup_follows_live_and_replaced_controls(desktop):
+    from PyQt6.QtWidgets import QLineEdit
+
+    _app, window = desktop
+    name = "secureCrtSessionFilter"
+    existing = window.findChild(QLineEdit, name)
+    assert window.focus_interaction_widgets()["session-filter"] is existing
+    existing.setObjectName("outgoingFilter")
+    assert window.focus_interaction_widgets()["session-filter"] is window.search_input
+    replacement = QLineEdit(window)
+    replacement.setObjectName(name)
+    assert window.focus_interaction_widgets()["session-filter"] is replacement
+    existing.setObjectName(name)
+    assert window.focus_interaction_widgets()["session-filter"] is window.findChild(QLineEdit, name)
+
+
 def test_terminal_toolbar_icons_share_engines_without_sharing_mutations(desktop, monkeypatch):
     from PyQt6.QtGui import QColor, QIcon, QPalette, QPixmap
     from PyQt6.QtWidgets import QStyle
 
-    from remote_ops_workspace.gui_terminal import _terminal_standard_icon
+    from remote_ops_workspace.gui_desktop_icons import standard_style_icon
     from remote_ops_workspace.terminal import TerminalPanePlan
 
     app, window = desktop
@@ -142,7 +201,7 @@ def test_terminal_toolbar_icons_share_engines_without_sharing_mutations(desktop,
             return standard_icon(value, *args)
 
         monkeypatch.setattr(style, "standardIcon", record_request)
-        _terminal_standard_icon(first, symbol)
+        standard_style_icon(first, symbol)
         assert not requests
         palette = app.palette()
         changed = QPalette(palette)
@@ -150,8 +209,8 @@ def test_terminal_toolbar_icons_share_engines_without_sharing_mutations(desktop,
         try:
             app.setPalette(changed)
             requests.clear()
-            fresh = _terminal_standard_icon(first, symbol)
-            assert fresh.cacheKey() == _terminal_standard_icon(second, symbol).cacheKey()
+            fresh = standard_style_icon(first, symbol)
+            assert fresh.cacheKey() == standard_style_icon(second, symbol).cacheKey()
             assert requests == [symbol]
             expected = standard_icon(symbol)
             for mode in (QIcon.Mode.Normal, QIcon.Mode.Disabled, QIcon.Mode.Active):

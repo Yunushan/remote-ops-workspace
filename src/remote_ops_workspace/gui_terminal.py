@@ -3205,7 +3205,10 @@ class TerminalPane(QWidget):
             and self._terminal_follow_output and not self.output.textCursor().hasSelection()
             and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
         ):
-            tail_rows = max(96, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
+            # Live appends already have a laid-out viewport. A tab being
+            # opened may still resize, so keep its larger initial margin.
+            minimum_rows = 96 if opening_background else 48
+            tail_rows = max(minimum_rows, self.output_viewport.height() // self.terminal_cell_size()[1] + 8)
             prefix = _history_prefix_length(fragment_source, tail_rows)
             if prefix:
                 if not append_only and (row_count := fragment_source.count("\n", 0, prefix)) > self.HISTORY_BATCH_ROWS:

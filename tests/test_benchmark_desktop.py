@@ -193,3 +193,23 @@ def test_pending_state_distinguishes_delivery_from_visibility(monkeypatch):
         "frozen": True, "follow_output": False, "selection": False, "scroll_rows_from_end": 8,
         "live_frame_pending": True,
     }
+
+
+def test_slow_paints_split_and_coalesced_frames(monkeypatch):
+    pane = SimpleNamespace(
+        output=SimpleNamespace(), _process_output_buffer=b"",
+        append_decoded_process_output=lambda data: None,
+    )
+    probe = bench.Probe(pane)
+    probe.pending["reply"] = (0, 0)
+    ticks = iter((1.125, 1.25))
+    monkeypatch.setattr(bench, "perf_counter", lambda: next(ticks))
+    pane.append_decoded_process_output(b"x")
+    assert not probe.frame_callbacks
+    pane.append_decoded_process_output(b"x" * (3 * bench.BATCH - 1))
+    assert probe.frame_callbacks == dict.fromkeys(range(3), (1.125, 1.25))
+    probe.latency = {0: 500, 1: 50, 2: 375}
+    assert bench.slow_paints(probe, [0, 0.5, 1, 2], 1) == [{
+        "sample": 1, "paint_ms": 375, "final_chunk_ms": 125,
+        "callback_ms": 125, "after_callback_ms": 125,
+    }]

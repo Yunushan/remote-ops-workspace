@@ -700,3 +700,19 @@ def test_adjacent_log_rows_reuse_only_equivalent_style_runs():
     assert colored.replace("abc", "xyz").rstrip() not in calls
     assert calls.count(colored.rstrip()) == 1
     assert calls.count(carry.rstrip()) == 2
+
+
+def test_repeated_compact_text_preserves_partial_rows_styles_and_independent_edits():
+    class Streaming(AnsiTerminalTranscript):
+        def _append_log_rows(self, *args):
+            return 0
+
+    fast = AnsiTerminalTranscript(max_scrollback_lines=20)
+    slow = Streaming(max_scrollback_lines=20)
+    line = "message with variable color \x1b[32mOK\x1b[0m\r\n"
+    for chunk in ("partial", line * 40, "\x1b[2A\rEDIT", "\x1b[2B\rnext"):
+        assert fast.feed(chunk) == slow.feed(chunk)
+        assert fast.styled_fragments() == slow.styled_fragments()
+        if chunk == line * 40:
+            assert len(fast._lines) >= 10
+            assert fast._lines[-1] is fast._lines[-2]

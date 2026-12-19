@@ -481,6 +481,12 @@ class AnsiTerminalTranscript:
         transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
+        # Reuse nonadjacent layouts in interleaved logs without retaining
+        # packet text or a session-wide cache. Compact rows copy on edit.
+        layouts: dict[
+            tuple[AnsiTextStyle, int, tuple[tuple[int, str], ...]],
+            tuple[list[AnsiTextStyle], AnsiTextStyle],
+        ] = {}
         previous_key = None
         previous_row = None
         previous_text_row = ""
@@ -510,6 +516,12 @@ class AnsiTerminalTranscript:
                 self._lines.append(visible)
                 self._line_styles.append(previous_styles)
                 continue
+            if layouts and (cached := layouts.get(key)) is not None:
+                previous_styles, self._style = cached
+                previous_key = key
+                self._lines.append(visible)
+                self._line_styles.append(previous_styles)
+                continue
             self._append_log_styles(row, transitions)
             # A completed ASCII row needs no per-cell objects until an edit.
             # Adjacent rows can share a style vector while both are compact.
@@ -523,6 +535,8 @@ class AnsiTerminalTranscript:
                     self._styles = previous_styles
                 previous_styles = self._styles
                 previous_key = key
+                if len(layouts) < 64:
+                    layouts[key] = previous_styles, self._style
             self._line_styles.append(self._styles)
             self._styles = []
         self._column = 0

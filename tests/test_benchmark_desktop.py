@@ -213,3 +213,25 @@ def test_slow_paints_split_and_coalesced_frames(monkeypatch):
         "sample": 1, "paint_ms": 375, "final_chunk_ms": 125,
         "callback_ms": 125, "after_callback_ms": 125,
     }]
+
+
+def test_varied_workload_keeps_exact_bytes_and_unique_visible_echo():
+    frame = bench.frame(9, varied=True)
+    assert len(frame) == bench.BATCH
+    assert frame.endswith(b"\r\nROW-ECHO-000009\r\n")
+    rows = frame.split(b"\r\n")[:-3]
+    assert len(set(rows)) == len(rows) > 100
+    assert len({len(row) for row in rows}) > 10
+    assert b"\x1b[32m" in frame and b"\x1b[33m" in frame
+    assert frame != bench.frame(8, varied=True)
+
+
+def test_slow_paint_separates_dispatch_wait_and_handler_time():
+    probe = SimpleNamespace(
+        latency={0: 500}, frame_callbacks={0: (1.125, 1.25)}, paint_entries={0: 1.375},
+    )
+    report, = bench.slow_paints(probe, [1], 0, [1.0, 1.25, 1.3, 1.375, 1.5])
+    assert report["wait_for_paint_ms"] == 125
+    assert report["paint_handler_ms"] == 125
+    assert report["timer_beats_while_waiting"] == 1
+    assert report["after_callback_ms"] == 250

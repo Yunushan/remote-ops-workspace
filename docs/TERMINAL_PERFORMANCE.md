@@ -99,3 +99,18 @@ and can be negative if painting was reentrant. Coalesced frames share a
 callback. Compare these intervals with timer gaps and queue observations.
 They measure elapsed time, not CPU attribution. Missing replies remain
 in the pending diagnostics and never receive a synthetic paint time.
+
+Use `--varied` with the desktop load benchmark for interleaved logs. Every
+16 KiB frame contains different worker and row numbers, widths, and plain
+and ANSI-styled messages. Run both builds with the same harness and workload.
+Keep these results separate from the repeated-line workload used for the
+ten-session migration decision.
+
+For each slow echo, `wait_for_paint_ms` measures the interval from return of
+the final decoder callback to entry into the matching Qt paint handler.
+`paint_handler_ms` measures elapsed time in that handler through the paint
+observation. Together they account for `after_callback_ms`. The number of
+10 ms timer callbacks in the waiting interval is `timer_beats_while_waiting`.
+A long wait without callbacks is consistent with an event loop stall.
+It cannot distinguish CPU scheduling, blocking code and Qt event delivery.
+The handler measurement does not include monitor presentation.

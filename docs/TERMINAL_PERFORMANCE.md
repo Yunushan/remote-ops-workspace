@@ -74,3 +74,18 @@ observer setup, the Qt window state and the foreground paint count. Hiding or
 minimizing the window invalidates the P95 even if all echoes eventually paint.
 The CLI saves the raw report before returning an error. A windowed state alone
 does not prove the viewport was exposed or receiving updates.
+
+For a reply still outstanding at the next dispatch, inspect
+`first_pending_at_dispatch`. Compare it with `pending_after_drain` if echoes
+remain missing. Both snapshots omit terminal text. Sample zero is the first
+measured echo and negative indexes refer to warmup. A pending reply can
+still paint later. Compare decoded bytes with expected bytes, the queue,
+window exposure, update state and scroll position before attributing a miss
+to rendering. For example, a minimized window may decode everything while
+the viewport receives no paints. Keep the interrupted report and repeat the
+pair with the window visible. Never impute a latency for missing samples.
+
+The 15- and 25-session loads supplement the 1-, 10- and 50-session runs.
+Report the number of complete pairs alongside median run P95, process CPU
+time and peak resident memory. Keep the ten-session migration gate separate
+from these capacity measurements.

@@ -170,3 +170,26 @@ def test_load_visibility_is_recorded_and_disconnected(monkeypatch, action):
         assert result["p95_ms"] == (20 if action == "Windowed" else None)
         assert [(r["state"], r["paints"]) for r in result["visibility_events"]] == [("Windowed", 3), (action, 4)]
     assert not slots
+
+
+def test_pending_state_distinguishes_delivery_from_visibility(monkeypatch):
+    monkeypatch.setattr(bench, "perf_counter", lambda: 1.25)
+    handle = SimpleNamespace(visibility=lambda: SimpleNamespace(name="Windowed"), isExposed=lambda: False)
+    viewport = SimpleNamespace(isVisible=lambda: True, updatesEnabled=lambda: False)
+    editor = SimpleNamespace(
+        viewport=lambda: viewport, verticalScrollBar=lambda: SimpleNamespace(value=lambda: 3, maximum=lambda: 11),
+        property=lambda key: True, textCursor=lambda: SimpleNamespace(hasSelection=lambda: False),
+        live_frame_pending=True,
+    )
+    pane = SimpleNamespace(
+        output=editor, window=lambda: SimpleNamespace(windowHandle=lambda: handle),
+        _terminal_follow_output=False, _process_output_buffer=b"abc",
+    )
+    probe = SimpleNamespace(pane=pane, paint=86, bytes=74 * bench.BATCH, pending={"private": (73, 1.0)})
+    assert bench.pending_paint_state(probe, 40) == {
+        "sample": 33, "age_ms": 250, "pending": 1, "paints": 86,
+        "decoded_bytes": 74 * bench.BATCH, "expected_bytes": 74 * bench.BATCH, "queued_bytes": 3,
+        "window_state": "Windowed", "exposed": False, "viewport_visible": True, "updates_enabled": False,
+        "frozen": True, "follow_output": False, "selection": False, "scroll_rows_from_end": 8,
+        "live_frame_pending": True,
+    }

@@ -356,6 +356,35 @@ def longest_timer_gap(beats, start, sent_at, latency, warm):
     }
 
 
+def pending_paint_state(probe, warm):
+    """Sample only when a reply is still outstanding. Never record terminal text."""
+    pane = probe.pane
+    editor = pane.output
+    viewport = editor.viewport()
+    bar = editor.verticalScrollBar()
+    window = pane.window()
+    handle = window.windowHandle()
+    number, sent = next(iter(probe.pending.values()))
+    return {
+        "sample": number - warm,
+        "age_ms": (perf_counter() - sent) * 1000,
+        "pending": len(probe.pending),
+        "paints": probe.paint,
+        "decoded_bytes": probe.bytes,
+        "expected_bytes": (number + 1) * BATCH,
+        "queued_bytes": len(pane._process_output_buffer),
+        "window_state": handle.visibility().name,
+        "exposed": handle.isExposed(),
+        "viewport_visible": viewport.isVisible(),
+        "updates_enabled": viewport.updatesEnabled(),
+        "frozen": bool(editor.property("terminalTabPaintFrozen")),
+        "follow_output": pane._terminal_follow_output,
+        "selection": editor.textCursor().hasSelection(),
+        "scroll_rows_from_end": bar.maximum() - bar.value(),
+        "live_frame_pending": editor.live_frame_pending,
+    }
+
+
 def run_load(probes, warm, count):
     from PyQt6.QtCore import Qt, QTimer
 
@@ -375,9 +404,12 @@ def run_load(probes, warm, count):
             raise RuntimeError("failed to start background producer")
     delay = []
     sent_at = []
+    first_pending = None
     for n in range(warm + count):
         due = start + n * PERIOD
         wait(due - perf_counter())
+        if front.pending and first_pending is None:
+            first_pending = pending_paint_state(front, warm)
         sent = front.request(n)
         sent_at.append(sent)
         if n >= warm:
@@ -407,6 +439,8 @@ def run_load(probes, warm, count):
         "samples_ms": samples,
         "p95_ms": p95(valid) if complete else None,
         "missing": list(front.pending),
+        "first_pending_at_dispatch": first_pending,
+        "pending_after_drain": pending_paint_state(front, warm) if front.pending else None,
         "timer_late_ms": delay,
         "late_p95_ms": p95(delay),
         "duration_s": elapsed,
@@ -521,7 +555,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sessions", type=int, choices=(1, 10, 50), default=1)
+    parser.add_argument("--sessions", type=int, choices=(1, 10, 15, 25, 50), default=1)
     parser.add_argument("--mode", choices=["load", "interaction"], default="load")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--output", type=Path, required=True)

@@ -3195,10 +3195,13 @@ class TerminalPane(QWidget):
             fragment_source = transcript
         # Build the live viewport first. A large replacement can defer its
         # prefix until the next event turn. Append diffs need it in place.
+        # Large live appends also skip formatting rows above the viewport.
+        # Always insert their text now so selection and search stay complete.
         # ASCII, unwrapped rows have identical Python and Qt offsets and the
         # built-in syntax rules never cross a hard line break.
         if (
-            opening_background and not alternate_screen_active and not self.terminal_emulator.primary_reflow
+            (opening_background or (append_only and len(fragment_source) >= 4096))
+            and not alternate_screen_active and not self.terminal_emulator.primary_reflow
             and self._terminal_follow_output and not self.output.textCursor().hasSelection()
             and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
         ):

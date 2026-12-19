@@ -481,7 +481,17 @@ class AnsiTerminalTranscript:
         transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
+        previous_key = None
         for row, visible in zip(rows.split("\n")[:-1], plain.split("\n")[:-1], strict=True):
+            # ASCII text can vary without changing the style runs. Match
+            # the incoming style, width and every SGR position and parameter.
+            # The previous exit style is already active on a cache hit.
+            runs = tuple((m.start(), m[1]) for m in _SGR_RUN.finditer(row)) if "\x1b" in row else ()
+            key = self._style, len(visible), runs
+            if previous_styles is not None and key == previous_key:
+                self._lines.append(visible)
+                self._line_styles.append(previous_styles)
+                continue
             self._append_log_styles(row, transitions)
             # A completed ASCII row needs no per-cell objects until an edit.
             # Adjacent rows can share a style vector while both are compact.
@@ -494,6 +504,7 @@ class AnsiTerminalTranscript:
                 if previous_styles is not None and previous_styles == self._styles:
                     self._styles = previous_styles
                 previous_styles = self._styles
+                previous_key = key
             self._line_styles.append(self._styles)
             self._styles = []
         self._column = 0

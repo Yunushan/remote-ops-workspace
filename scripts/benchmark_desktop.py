@@ -30,15 +30,26 @@ MARK = b"ROW-ECHO-"
 SCHEDULE = struct.Struct("!dI")
 
 
-def frame(number: int) -> bytes:
+def frame(number: int, varied: bool = False) -> bytes:
     """Keep the reply visible in the final complete line of every 16 KiB frame."""
     tail = b"\r\n" + MARK + b"%06d\r\n" % number
+    if varied:
+        # Change both text and width, while keeping the offered bytes fixed.
+        body = bytearray()
+        for i in range(BATCH):
+            level = (b"INFO", b"\x1b[33mWARN\x1b[0m", b"\x1b[32mOK\x1b[0m")[i % 3]
+            row = b"frame=%06d worker=%02d %s row=%04d " % (number, i % 17, level, i)
+            row += b"x" * (13 + i % 19) + b"\r\n"
+            if len(body) + len(row) + len(tail) > BATCH:
+                break
+            body.extend(row)
+        return bytes(body).ljust(BATCH - len(tail)) + tail
     unit = (COLOR if number % 2 else LINE).encode()
     repeats, extra = divmod(BATCH - len(tail), len(unit))
     return unit * repeats + b" " * extra + tail
 
 
-def produce() -> None:
+def produce(varied=False) -> None:
     sys.stdout.buffer.write(READY)
     sys.stdout.buffer.flush()
     while token := sys.stdin.buffer.read(6):
@@ -46,10 +57,10 @@ def produce() -> None:
             start, count = SCHEDULE.unpack(sys.stdin.buffer.read(SCHEDULE.size))
             for n in range(count):
                 sleep(max(0, start + PERIOD * n - perf_counter()))
-                sys.stdout.buffer.write(frame(n))
+                sys.stdout.buffer.write(frame(n, varied))
                 sys.stdout.buffer.flush()
         elif len(token) == 6 and token.isdigit():
-            sys.stdout.buffer.write(frame(int(token)))
+            sys.stdout.buffer.write(frame(int(token), varied))
             sys.stdout.buffer.flush()
         else:
             return
@@ -98,6 +109,7 @@ class Probe:
         self.pending = {}
         self.latency = {}
         self.frame_callbacks = {}
+        self.paint_entries = {}
         self.roll = hashlib.sha256()
         self.bytes = 0
         self.max_queued = 0
@@ -123,7 +135,7 @@ class Probe:
         pane.append_decoded_process_output = receive
         pane.output.benchmark_probe = self
 
-    def painted(self, editor, event) -> None:
+    def painted(self, editor, event, entry=None) -> None:
         if editor.property("terminalTabPaintFrozen"):
             return
         now = perf_counter()
@@ -135,6 +147,8 @@ class Probe:
             self.ready = now
         if marker in self.pending:
             seq, sent = self.pending.pop(marker)
+            if entry is not None:
+                self.paint_entries[seq] = entry
             self.latency[seq] = (now - sent) * 1000
 
     def request(self, number: int) -> float:
@@ -152,24 +166,26 @@ def observe_paints():
 
     class TimedEdit(gui_terminal.TerminalTextEdit):
         def paintEvent(self, event):  # noqa: N802
+            entry = perf_counter()
             super().paintEvent(event)
             if probe := getattr(self, "benchmark_probe", None):
-                probe.painted(self, event)
+                probe.painted(self, event, entry)
 
     gui_terminal.TerminalTextEdit = TimedEdit
 
 
-def open_session(window, index):
+def open_session(window, index, varied=False):
     from remote_ops_workspace.terminal import TerminalPanePlan
 
     plan = TerminalPanePlan(
         title=f"Local echo {index + 1}",
-        command=[sys.executable, "-I", "-B", str(HERE), "--producer"],
+        command=[sys.executable, "-I", "-B", str(HERE), "--producer"] + (["--varied"] if varied else []),
         source="benchmark",
     )
     window.open_terminal_tab(plan)
     pane = window.tabs.currentWidget()
     probe = Probe(pane)
+    probe.varied = varied
 
     def prompt_painted():
         if window.isMinimized():
@@ -368,7 +384,7 @@ def longest_timer_gap(beats, start, sent_at, latency, warm):
     }
 
 
-def slow_paints(probe, sent_at, warm):
+def slow_paints(probe, sent_at, warm, beats=()):
     """Locate slow echoes relative to the callback that finished their frame."""
     rows = []
     for i, sent in enumerate(sent_at):
@@ -376,11 +392,21 @@ def slow_paints(probe, sent_at, warm):
         if i < warm or elapsed is None or elapsed <= 50 or i not in probe.frame_callbacks:
             continue
         entered, returned = probe.frame_callbacks[i]
+        if i in probe.paint_entries:
+            entry = probe.paint_entries[i]
+            details = {
+                "wait_for_paint_ms": (entry - returned) * 1000,
+                "paint_handler_ms": elapsed - (entry - sent) * 1000,
+                "timer_beats_while_waiting": sum(returned < beat < entry for beat in beats),
+            }
+        else:
+            details = {}
         rows.append({
             "sample": i - warm,
             "paint_ms": elapsed,
             "final_chunk_ms": (entered - sent) * 1000,
             "callback_ms": (returned - entered) * 1000,
+            **details,
             "after_callback_ms": elapsed - (returned - sent) * 1000,
         })
     return rows
@@ -455,7 +481,7 @@ def run_load(probes, warm, count):
     elapsed = perf_counter() - start
     expected = hashlib.sha256()
     for i in range(warm + count):
-        expected.update(frame(i))
+        expected.update(frame(i, front.varied))
     samples = [front.latency.get(i) for i in range(warm, warm + count)]
     valid = [value for value in samples if value is not None]
     ordered = list(front.latency) == sorted(front.latency)
@@ -467,7 +493,7 @@ def run_load(probes, warm, count):
         "resources": usage,
         "peak_rss_bytes": max((v["rss_bytes"] for v in usage if v), default=None),
         "samples_ms": samples,
-        "slow_paints": slow_paints(front, sent_at, warm),
+        "slow_paints": slow_paints(front, sent_at, warm, beats),
         "p95_ms": p95(valid) if complete else None,
         "missing": list(front.pending),
         "first_pending_at_dispatch": first_pending,
@@ -532,7 +558,7 @@ def run(args):
     probes = []
     try:
         for i in range(args.sessions):
-            probe = open_session(window, i)
+            probe = open_session(window, i, getattr(args, "varied", False))
             probes.append(probe)
             if not i:
                 size_window(window, probe)
@@ -563,6 +589,7 @@ def run(args):
             "grids": grids,
             "smoke": args.smoke,
             "mode": args.mode,
+            "varied": first.varied,
         }
         for p in probes:
             p.bytes = 0
@@ -588,6 +615,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sessions", type=int, choices=(1, 10, 15, 25, 50), default=1)
     parser.add_argument("--mode", choices=["load", "interaction"], default="load")
+    parser.add_argument("--varied", action="store_true", help="vary row widths, text and ANSI styles")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -621,7 +649,7 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--producer"]:
-        produce()
+    if sys.argv[1:] in (["--producer"], ["--producer", "--varied"]):
+        produce("--varied" in sys.argv)
     else:
         main()

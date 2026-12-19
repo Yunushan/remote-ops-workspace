@@ -716,3 +716,31 @@ def test_repeated_compact_text_preserves_partial_rows_styles_and_independent_edi
         if chunk == line * 40:
             assert len(fast._lines) >= 10
             assert fast._lines[-1] is fast._lines[-2]
+
+
+def test_interleaved_layouts_share_styles_without_losing_carry_or_edit_isolation():
+    class Streaming(AnsiTerminalTranscript):
+        def _append_log_rows(self, *args):
+            return 0
+
+    fast = AnsiTerminalTranscript(max_scrollback_lines=300)
+    slow = Streaming(max_scrollback_lines=300)
+    packet = "".join(
+        f"row{i:03d}\x1b[32mOK\ncarry{i:03d}\x1b[0m\n" for i in range(80)
+    )
+    for data in ("partial", packet, "\x1b[2A\r\x1b[31mX", "\x1b[2B\rnext"):
+        assert fast.feed(data) == slow.feed(data)
+        assert fast.styled_fragments() == slow.styled_fragments()
+        if data == packet:
+            assert fast._line_styles[-2] is fast._line_styles[-4]
+            assert fast._line_styles[-1] is fast._line_styles[-3]
+            assert fast._lines[-2] != fast._lines[-4]
+
+
+def test_layout_cache_overflow_preserves_distinct_widths():
+    fast = AnsiTerminalTranscript()
+    rows = ["x" * width for width in range(1, 100)]
+    fast.feed("\n".join(rows * 2) + "\n")
+    assert [len(s) for s in fast._line_styles] == [len(row) for row in rows * 2]
+    assert fast._line_styles[0] is fast._line_styles[len(rows)]
+    assert fast._line_styles[-1] is not fast._line_styles[len(rows) - 1]

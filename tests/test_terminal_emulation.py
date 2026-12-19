@@ -744,6 +744,79 @@ def test_layout_cache_overflow_preserves_distinct_widths():
     assert [len(s) for s in fast._line_styles] == [len(row) for row in rows * 2]
     assert fast._line_styles[0] is fast._line_styles[len(rows)]
     assert fast._line_styles[-1] is not fast._line_styles[len(rows) - 1]
+    assert not fast._log_layouts
+
+
+def test_log_layout_reuse_across_packets_survives_edits_and_eviction():
+    class Streaming(AnsiTerminalTranscript):
+        def _append_log_rows(self, *args):
+            return 0
+
+    fast = AnsiTerminalTranscript(max_scrollback_lines=80)
+    slow = Streaming(max_scrollback_lines=80)
+    first = "\x1b[32mfirst packet row\x1b[0m\r\n" * 50
+    second = "\x1b[32mother packet row\x1b[0m\r\n" * 50
+    assert fast.feed(first) == slow.feed(first)
+    shared = fast._line_styles[-1]
+    assert fast.append_complete_log(second) == "other packet row"
+    assert fast.text() == slow.feed(second)
+    assert fast._line_styles[-1] is shared
+    for packet in ("\x1b[1A\r\x1b[31mX", "\x1b[1B\r\x1b[0m", first):
+        assert fast.feed(packet) == slow.feed(packet)
+        assert fast.styled_fragments() == slow.styled_fragments()
+    assert fast._line_styles[-1] is shared
+    assert fast._line_styles[-51] is not shared
+    assert "first packet row" not in repr(fast._log_layouts)
+    fast.feed("\x1b[2J")
+    assert not fast._log_layouts
+    fast.feed(first)
+    assert fast._log_layouts
+    fast.reset()
+    assert not fast._log_layouts
+    fast.feed(first)
+    fast.end_of_stream()
+    assert not fast._log_layouts
+
+
+def test_cached_layout_does_not_skip_a_partial_line_prefix():
+    fast, slow = AnsiTerminalTranscript(), AnsiTerminalTranscript()
+    packet = "\x1b[32mcomplete\x1b[0m\r\n" * 100
+    for term in fast, slow:
+        term.feed(packet + "partial ")
+    assert fast.append_complete_log(packet) == "complete"
+    for pos in range(0, len(packet), 64):
+        slow.feed(packet[pos:pos + 64])
+    assert fast.text() == slow.text()
+    assert "partial complete\n" in fast.text()
+    assert fast.styled_fragments() == slow.styled_fragments()
+    assert fast.cursor_display_position() == slow.cursor_display_position()
+
+
+@pytest.mark.parametrize("reflow", [False, True])
+def test_reused_log_styles_respect_incoming_color_and_escape_position(reflow):
+    class Streaming(AnsiTerminalTranscript):
+        def _append_log_rows(self, *args):
+            return 0
+
+    fast = AnsiTerminalTranscript(max_scrollback_lines=60, primary_reflow=reflow)
+    slow = Streaming(max_scrollback_lines=60, primary_reflow=reflow)
+    for color, offset in [(31, 5), (32, 5), (31, 13), (31, 5)]:
+        row = "x" * offset + "\x1b[4m" + "y" * (26 - offset) + "\x1b[24m\r\n"
+        for term in fast, slow:
+            term.feed(f"\x1b[{color}m")
+            term.feed(row * 48)
+            term.set_screen_size(20 + offset, 8)
+        assert fast.text() == slow.text()
+        assert fast.styled_fragments() == slow.styled_fragments()
+        assert fast.cursor_display_position() == slow.cursor_display_position()
+
+
+@pytest.mark.parametrize("row", ["a" * 257, "\x1b[1m" * 9 + "styled"])
+def test_large_log_layouts_are_released_at_the_packet_boundary(row):
+    fast = AnsiTerminalTranscript()
+    fast.feed((row + "\r\n") * 64)
+    assert fast._line_styles[-1] is fast._line_styles[-2]
+    assert not fast._log_layouts
 
 
 def test_complete_log_retains_only_rows_until_text_requested():

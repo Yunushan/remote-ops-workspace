@@ -91,6 +91,7 @@ TerminalScreenRow = tuple[str, tuple[AnsiTextStyle, ...]]
 WIDE_CONTINUATION = ""
 SOFT_LINE_BREAK = "\u2028"
 MAX_CELL_CODEPOINTS = 32
+_LOG_LAYOUT_LIMIT = 64
 
 
 def _display_cells(cells: list[str] | str, styles: list[AnsiTextStyle]) -> tuple[str, list[AnsiTextStyle]]:
@@ -203,6 +204,10 @@ class AnsiTerminalTranscript:
     _completed_render_rows: list[tuple[str, list[AnsiTextStyle]]] = field(
         default_factory=list, init=False, repr=False, compare=False,
     )
+    _log_layouts: dict[
+        tuple[AnsiTextStyle, int, tuple[tuple[int, str], ...]],
+        tuple[list[AnsiTextStyle], AnsiTextStyle],
+    ] = field(default_factory=dict, init=False, repr=False, compare=False)
     _render_row_offsets_cache: tuple[int, ...] | None = field(
         default=None,
         init=False,
@@ -225,6 +230,7 @@ class AnsiTerminalTranscript:
             self.primary_reflow = False
         self._lines.clear()
         self._line_styles.clear()
+        self._log_layouts.clear()
         self._line.clear()
         self._styles.clear()
         self._column = 0
@@ -494,12 +500,10 @@ class AnsiTerminalTranscript:
         transitions: dict[tuple[AnsiTextStyle, str], AnsiTextStyle] = {}
         discarded = self._discarded_scrollback_rows
         previous_styles: list[AnsiTextStyle] | None = None
-        # Reuse nonadjacent layouts in interleaved logs without retaining
-        # packet text or a session-wide cache. Compact rows copy on edit.
-        layouts: dict[
-            tuple[AnsiTextStyle, int, tuple[tuple[int, str], ...]],
-            tuple[list[AnsiTextStyle], AnsiTextStyle],
-        ] = {}
+        # Compact rows copy their styles before an edit. The same ANSI
+        # layout can therefore serve many packets without keeping log text.
+        layouts = self._log_layouts
+        keep_layouts = True
         previous_key = None
         previous_row = None
         previous_text_row = ""
@@ -529,7 +533,9 @@ class AnsiTerminalTranscript:
                 self._lines.append(visible)
                 self._line_styles.append(previous_styles)
                 continue
-            if layouts and (cached := layouts.get(key)) is not None:
+            # A partial line owns its prefix cells and styles. Its first
+            # continuation must be appended even if the suffix looks familiar.
+            if not self._line and layouts and (cached := layouts.get(key)) is not None:
                 previous_styles, self._style = cached
                 previous_key = key
                 self._lines.append(visible)
@@ -548,10 +554,16 @@ class AnsiTerminalTranscript:
                     self._styles = previous_styles
                 previous_styles = self._styles
                 previous_key = key
-                if len(layouts) < 64:
+                if len(layouts) < _LOG_LAYOUT_LIMIT:
                     layouts[key] = previous_styles, self._style
+                    if len(visible) > 256 or len(runs) > 8:
+                        keep_layouts = False
             self._line_styles.append(self._styles)
             self._styles = []
+        # Limit unusually wide or dense layouts to the current packet.
+        # A full cache also starts fresh so new output can replace old shapes.
+        if not keep_layouts or len(layouts) == _LOG_LAYOUT_LIMIT:
+            layouts.clear()
         self._column = 0
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()
@@ -643,6 +655,7 @@ class AnsiTerminalTranscript:
         self._full_redraw_hint = True
         self._escape = None
         self._style = ANSI_DEFAULT_STYLE
+        self._log_layouts.clear()
         self._pending_responses.clear()
         if self._alternate_screen:
             self._leave_alternate_screen()
@@ -1171,6 +1184,7 @@ class AnsiTerminalTranscript:
             elif first in {2, 3}:
                 self._lines.clear()
                 self._line_styles.clear()
+                self._log_layouts.clear()
                 self._line.clear()
                 self._styles.clear()
                 self._normal_cursor_row = 0

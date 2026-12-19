@@ -114,3 +114,33 @@ observation. Together they account for `after_callback_ms`. The number of
 A long wait without callbacks is consistent with an event loop stall.
 It cannot distinguish CPU scheduling, blocking code and Qt event delivery.
 The handler measurement does not include monitor presentation.
+
+### Tracing stalls
+
+Use a separate diagnostic run to distinguish a busy GUI thread from an
+interval where it received little CPU. Keep tracing off in acceptance runs.
+
+~~~powershell
+python scripts/benchmark_desktop.py --sessions 50 --trace --output trace.json
+~~~
+
+Read each row of `trace.events` using `trace.columns`. Times are cumulative
+microseconds from observer setup. Subtract the endpoints of a long interval
+to get elapsed time, GUI thread CPU and application CPU, excluding the
+synthetic producer processes. Windows CPU clocks can advance in coarse
+ticks. Use long windows and avoid estimating CPU shares from individual
+short events. A gap with little GUI CPU could reflect a wait, preemption
+or another thread holding the interpreter lock. It does not prove which.
+
+Dispatch, echo and resource indexes include warmup. Subtract `trace.warmup`
+to match measured indexes in `slow_paints`. Decoder indexes identify sessions
+with zero in front. GC indexes identify generations. Awake and about-to-block
+counters track dispatcher signals. The event filters observe the main window,
+foreground viewport, process and flush timer. A paint event alone does not
+prove an echo became visible. Only a matched visible marker completes it.
+
+For a native CPU profile, align monotonic seconds with `trace.epoch_s` and
+match the GUI and pipe thread IDs within this run only. The trace stores no
+terminal text or user input. It stops collecting after 100,000 rows and
+counts omitted rows in `trace.dropped`. Discard truncated intervals from
+attribution. Never pool traced runs with uninstrumented latency results.

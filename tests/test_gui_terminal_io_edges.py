@@ -3339,3 +3339,30 @@ def test_history_prefix_matches_right_split(text):
         parts = text.rsplit("\n", rows)
         expected = parts[0] + "\n" if len(parts) > rows else ""
         assert _history_prefix_length(text, rows) == len(expected)
+
+
+def test_benchmark_trace_restores_observers_on_error(gui_window):
+    import gc
+
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    from scripts.benchmark_qt_trace import observe
+
+    app, window = gui_window
+    pane = _new_pane(window)
+    probe = SimpleNamespace(pane=pane, trace=None)
+    before = list(gc.callbacks)
+    with pytest.raises(RuntimeError, match="stop trace"):
+        with observe(window, [probe]) as trace:
+            assert probe.trace is trace
+            QCoreApplication.sendEvent(window, QEvent(QEvent.Type.LayoutRequest))
+            pane.process.readyReadStandardOutput.emit()
+            raise RuntimeError("stop trace")
+    assert probe.trace is None
+    assert gc.callbacks == before
+    recorded = list(trace.rows)
+    assert {"layout_request", "stdout_ready"} <= {row[5] for row in recorded}
+    QCoreApplication.sendEvent(window, QEvent(QEvent.Type.LayoutRequest))
+    pane.process.readyReadStandardOutput.emit()
+    app.processEvents()
+    assert trace.rows == recorded

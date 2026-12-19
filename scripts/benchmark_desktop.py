@@ -108,6 +108,7 @@ class Probe:
         self.ready = None
         self.pending = {}
         self.latency = {}
+        self.trace = None
         self.frame_callbacks = {}
         self.paint_entries = {}
         self.roll = hashlib.sha256()
@@ -123,6 +124,8 @@ class Probe:
             # One callback can finish several frames or just part of one.
             first = (self.bytes - len(data)) // BATCH
             stop = self.bytes // BATCH
+            if self.trace:
+                self.trace.record("decode_begin", self.session)
             if self.pending and first < stop:
                 entered = perf_counter()
                 original(data)
@@ -131,6 +134,8 @@ class Probe:
                     self.frame_callbacks[number] = (entered, returned)
             else:
                 original(data)
+            if self.trace:
+                self.trace.record("decode_end", self.session)
 
         pane.append_decoded_process_output = receive
         pane.output.benchmark_probe = self
@@ -150,11 +155,15 @@ class Probe:
             if entry is not None:
                 self.paint_entries[seq] = entry
             self.latency[seq] = (now - sent) * 1000
+            if self.trace:
+                self.trace.record("echo_painted", seq)
 
     def request(self, number: int) -> float:
         command = b"%06d" % number
         sent = perf_counter()
         self.pending[(MARK + command).decode()] = number, sent
+        if self.trace:
+            self.trace.record("dispatch", number)
         self.pane.send_raw_input(command)
         if self.pane.output.property("terminalLastInputBytesAccepted") != len(command):
             raise RuntimeError("local echo input rejected")
@@ -448,7 +457,13 @@ def run_load(probes, warm, count):
     beats = []
     timer = QTimer()
     timer.setTimerType(Qt.TimerType.PreciseTimer)
-    timer.timeout.connect(lambda: beats.append(perf_counter()))
+
+    def heartbeat():
+        beats.append(perf_counter())
+        if front.trace:
+            front.trace.record("heartbeat")
+
+    timer.timeout.connect(heartbeat)
     timer.start(10)
     usage = []
     # Give each background process a staggered absolute schedule. A blocked
@@ -471,7 +486,11 @@ def run_load(probes, warm, count):
         if n >= warm:
             delay.append((sent - due) * 1000)
         if n % 4 == 3:
+            if front.trace:
+                front.trace.record("resources_begin", n)
             usage.append(resources(probes))
+            if front.trace:
+                front.trace.record("resources_end", n)
     wait(start + (warm + count) * PERIOD - perf_counter())
     dispatch_s = perf_counter() - start
     queued = [len(p.pane._process_output_buffer) for p in probes]
@@ -595,7 +614,15 @@ def run(args):
             p.bytes = 0
             p.roll = hashlib.sha256()
         if args.mode == "load":
-            result.update(observed_load(window, probes, 2 if args.smoke else 40, 12 if args.smoke else 240))
+            warm, count = (2, 12) if args.smoke else (40, 240)
+            if getattr(args, "trace", False):
+                from scripts.benchmark_qt_trace import observe
+
+                with observe(window, probes) as trace:
+                    result.update(observed_load(window, probes, warm, count))
+                result["trace"] = {**trace.report(), "warmup": warm}
+            else:
+                result.update(observed_load(window, probes, warm, count))
         else:
             result.update(interaction(window, probes, args.smoke))
         close_sessions(window, probes)
@@ -617,8 +644,11 @@ def main():
     parser.add_argument("--mode", choices=["load", "interaction"], default="load")
     parser.add_argument("--varied", action="store_true", help="vary row widths, text and ANSI styles")
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--trace", action="store_true", help="record GUI CPU and event activity for load diagnosis")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.trace and args.mode != "load":
+        parser.error("--trace requires load mode")
     if args.mode == "interaction" and args.sessions < 2:
         parser.error("interaction needs at least two sessions")
     with tempfile.TemporaryDirectory(prefix="row-bench-") as home:

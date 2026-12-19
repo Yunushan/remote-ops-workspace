@@ -235,3 +235,49 @@ def test_slow_paint_separates_dispatch_wait_and_handler_time():
     assert report["paint_handler_ms"] == 125
     assert report["timer_beats_while_waiting"] == 1
     assert report["after_callback_ms"] == 250
+
+
+def test_event_trace_tracks_gui_time_and_drops_excess_rows(monkeypatch):
+    from scripts import benchmark_qt_trace as tracing
+
+    clock = SimpleNamespace(wall=1, cpu=10_000, app=70_000)
+    monkeypatch.setattr(tracing, "perf_counter", lambda: clock.wall)
+    monkeypatch.setattr(tracing, "thread_time_ns", lambda: clock.cpu)
+    monkeypatch.setattr(tracing, "process_time_ns", lambda: clock.app)
+    t = tracing.EventTrace()
+    t.on_awake()
+    t.on_block()
+    clock.wall += 0.5
+    clock.cpu += 30_000_000
+    clock.app += 50_000_000
+    t.record("dispatch", 40)
+    assert t.report()["events"] == [(500_000, 30_000, 50_000, 1, 1, "dispatch", 40)]
+    t.collection("start", {"generation": 2})
+    assert t.rows[-1][-2:] == ("gc_start", 2)
+    monkeypatch.setattr(tracing.threading, "get_native_id", lambda: t.thread + 1)
+    t.collection("stop", {"generation": 2})
+    assert len(t.rows) == 2
+    t.rows = [None] * 100_000
+    t.record("timer")
+    assert len(t.rows) == 100_000
+    assert t.report()["dropped"] == 1
+
+
+def test_trace_records_callbacks_without_terminal_contents(monkeypatch):
+    from scripts.benchmark_qt_trace import EventTrace
+
+    pane = SimpleNamespace(
+        output=SimpleNamespace(property=lambda key: 6), _process_output_buffer=b"",
+        append_decoded_process_output=lambda data: None, send_raw_input=lambda data: None,
+    )
+    probe = bench.Probe(pane)
+    probe.trace = EventTrace()
+    probe.session = 0
+    monkeypatch.setattr(bench, "visible_marker", lambda *args: "ROW-ECHO-000040")
+    probe.request(40)
+    pane.append_decoded_process_output(b"Private synthetic text")
+    probe.painted(SimpleNamespace(property=lambda name: False), None)
+    assert [(r[5], r[6]) for r in probe.trace.rows] == [
+        ("dispatch", 40), ("decode_begin", 0), ("decode_end", 0), ("echo_painted", 40),
+    ]
+    assert "Private" not in str(probe.trace.report())

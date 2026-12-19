@@ -206,6 +206,8 @@ def write_notes(
         "",
         channel_section,
         "",
+        f"[Read the changelog for {tag}](https://github.com/{repository}/blob/{tag}/CHANGELOG.md)",
+        "",
         "## Included release families",
         "",
         f"- Source/Python: {source_names}.",

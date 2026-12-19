@@ -14,6 +14,29 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
 
 ## [Unreleased]
 
+## [1.0.37]
+
+### Added
+
+- Measure terminal replay, tab changes and input-to-paint latency with
+  synthetic local sessions. Optional traces record Qt events and CPU time
+  without saving terminal contents.
+
+### Changed
+
+- Keep background terminals current with less copying. Reuse repeated
+  log text and ANSI styles, and format visible rows first when opening
+  a tab with a long history.
+- Combine scrollback eviction and new output in a single Qt edit. Reuse
+  toolbar icons and actions when switching tabs and restoring windows.
+
+### Fixed
+
+- Resume terminal painting after tab changes and window restoration,
+  and keep restored windows within the available scaled desktop.
+- Check installer recovery evidence before reporting a successful signed
+  Windows MSI recovery test. This preview remains unsigned.
+
 ## [1.0.36]
 
 ### Added
@@ -184,7 +207,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   protected-platform evidence. See
   [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
 
-[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.36...HEAD
+[Unreleased]: https://github.com/Yunushan/remote-ops-workspace/compare/v1.0.37...HEAD
+[1.0.37]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.37
 [1.0.36]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.36
 [1.0.35]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.35
 [1.0.34]: https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.34

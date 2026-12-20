@@ -758,6 +758,8 @@ class QtHiddenProcess(QObject):
         self._buffer_lock = threading.Lock()
         self._output_pause_condition = threading.Condition()
         self._output_paused = False
+        self._output_draining = False
+        self._read_ahead_limit = _HIDDEN_OUTPUT_HIGH_WATER_BYTES
         self._write_condition = threading.Condition()
         self._write_queue: queue.Queue[bytes | _WriteClose] = queue.Queue(
             maxsize=_HIDDEN_INPUT_QUEUE_MAX_ITEMS,
@@ -864,6 +866,7 @@ class QtHiddenProcess(QObject):
             self._stderr.clear()
         with self._output_pause_condition:
             self._output_paused = False
+            self._output_draining = False
             self._output_pause_condition.notify_all()
         with self._notification_lock:
             self._pending_stdout_ready = False
@@ -1119,16 +1122,19 @@ class QtHiddenProcess(QObject):
                 while generation == self._generation:
                     with self._output_pause_condition:
                         while generation == self._generation and not self._disposed:
+                            limit = (
+                                _HIDDEN_OUTPUT_HIGH_WATER_BYTES
+                                if self._output_draining
+                                else self._read_ahead_limit
+                            )
                             with self._buffer_lock:
-                                buffer_full = (
-                                    len(target) >= _HIDDEN_OUTPUT_HIGH_WATER_BYTES
-                                )
-                            if not self._output_paused and not buffer_full:
+                                available = limit - len(target)
+                            if not self._output_paused and available > 0:
                                 break
                             self._output_pause_condition.wait(timeout=0.1)
                         if generation != self._generation or self._disposed:
                             break
-                    payload = stream.read(_OUTPUT_READ_CHUNK_BYTES)
+                    payload = stream.read(min(_OUTPUT_READ_CHUNK_BYTES, available))
                     if not payload:
                         break
                     with self._buffer_lock:
@@ -1235,6 +1241,9 @@ class QtHiddenProcess(QObject):
         """Wake a paused reader so process teardown cannot deadlock on output."""
 
         with self._output_pause_condition:
+            # A final read may still be needed for EOF. Keep the original
+            # hard cap, but lift the smaller live window until the next start.
+            self._output_draining = True
             self._output_paused = False
             self._output_pause_condition.notify_all()
         # ``_wait_for_process`` runs on a worker thread; Qt properties must
@@ -1338,11 +1347,17 @@ class QtHiddenProcess(QObject):
                 self._output_pause_condition.notify_all()
         return payload
 
+    def set_read_ahead_limit(self, max_bytes: int) -> None:
+        """Let hidden terminals throttle a burst before its first GUI callback."""
+        with self._output_pause_condition:
+            self._read_ahead_limit = min(_HIDDEN_OUTPUT_HIGH_WATER_BYTES, max(1, max_bytes))
+            self._output_pause_condition.notify_all()
+
     def setOutputPaused(self, paused: bool) -> None:  # noqa: N802
         """Stop pipe readers at a byte-preserving OS backpressure boundary."""
 
         with self._output_pause_condition:
-            self._output_paused = bool(paused)
+            self._output_paused = bool(paused) and not self._output_draining
             if not self._output_paused:
                 self._output_pause_condition.notify_all()
         self.setProperty("terminalTransportOutputPaused", self._output_paused)

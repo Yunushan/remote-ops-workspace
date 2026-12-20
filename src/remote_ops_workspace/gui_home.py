@@ -25,10 +25,10 @@ from .gui_designs import (
     gui_design_moba_home_welcome_geometry,
     gui_design_workspace_surface,
 )
+from .gui_desktop_icons import standard_style_icon
 from .gui_dialogs import _literal_label
 from .gui_host_catalog import HostCatalog
 from .gui_moba_appearance import AppearancePicker
-from .gui_values import _widget_style
 from .quick_connect import QuickConnectCandidate
 
 if TYPE_CHECKING:
@@ -138,17 +138,16 @@ class WindowHome:
 
     def apply_home_search_route_for_design(self, route: GuiPresetHomeSearchRoute | None) -> None:
         window = cast(QWidget, self)
+        search_names = {
+            "homeSearch", "quickConnect", "secureCrtSessionFilter", "termiusHostSearch",
+            "remminaProfileFilter", "mRemoteNgDocumentFilter",
+        }
         for widget in [
             window,
             self.tabs,
             *window.findChildren(QWidget, "welcomePanel"),
             *window.findChildren(QWidget, "mobaHomeWelcomeSurface"),
-            *window.findChildren(QLineEdit, "homeSearch"),
-            *window.findChildren(QLineEdit, "quickConnect"),
-            *window.findChildren(QLineEdit, "secureCrtSessionFilter"),
-            *window.findChildren(QLineEdit, "termiusHostSearch"),
-            *window.findChildren(QLineEdit, "remminaProfileFilter"),
-            *window.findChildren(QLineEdit, "mRemoteNgDocumentFilter"),
+            *(edit for edit in window.findChildren(QLineEdit) if edit.objectName() in search_names),
         ]:
             gui_preset_properties.clear_preset_home_search_route_properties(widget)
         if route is None:
@@ -368,9 +367,7 @@ class WindowHome:
             self.home_action_operations["primary"],
         )
         start_button.setIcon(
-            _widget_style(cast(QWidget, self)).standardIcon(
-                self.standard_icon("SP_DialogApplyButton")
-            )
+            standard_style_icon(cast(QWidget, self), self.standard_icon("SP_DialogApplyButton"))
         )
         start_button.setMinimumWidth(200)
         recover_button = QPushButton(secondary_action)
@@ -381,9 +378,7 @@ class WindowHome:
             self.home_action_operations["secondary"],
         )
         recover_button.setIcon(
-            _widget_style(cast(QWidget, self)).standardIcon(
-                self.standard_icon("SP_BrowserReload")
-            )
+            standard_style_icon(cast(QWidget, self), self.standard_icon("SP_BrowserReload"))
         )
         recover_button.setMinimumWidth(218)
         start_button.clicked.connect(

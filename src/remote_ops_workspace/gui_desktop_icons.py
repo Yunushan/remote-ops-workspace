@@ -1,9 +1,30 @@
-"""Small line icons drawn at high DPI, with no platform font dependency."""
+"""High-DPI line icons and shared platform icons for desktop controls."""
 
 from __future__ import annotations
 
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygon
+from PyQt6.QtWidgets import QApplication, QStyle, QWidget
+
+from .gui_values import _widget_style
+
+
+def standard_style_icon(widget: QWidget, icon: QStyle.StandardPixmap) -> QIcon:
+    # Let the style own one generation per symbol. A replacement style gets
+    # its own cache, and a palette or theme change replaces the old entry.
+    style = _widget_style(widget)
+    key = f"_rowStandardIcon{icon.value}"
+    context = (
+        QApplication.palette().cacheKey(),
+        QApplication.layoutDirection(),
+        QIcon.themeName(),
+        widget.devicePixelRatioF(),
+    )
+    cached = style.property(key)
+    if cached is None or cached[0] != context:
+        cached = (context, style.standardIcon(icon))
+        style.setProperty(key, cached)
+    return QIcon(cached[1])
 
 
 def desktop_icon(symbol: str, color: str = "#b8bbd1") -> QIcon:

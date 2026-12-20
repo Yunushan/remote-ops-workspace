@@ -29,6 +29,8 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   a tab with a long history.
 - Combine scrollback eviction and new output in a single Qt edit. Reuse
   toolbar icons and actions when switching tabs and restoring windows.
+- Speed up desktop preset changes by reusing platform icons and looking
+  up search controls together.
 
 ### Fixed
 

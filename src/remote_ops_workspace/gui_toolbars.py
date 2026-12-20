@@ -35,7 +35,7 @@ from .gui_designs import (
     gui_design_securecrt_top_chrome,
     gui_design_toolbar_actions,
 )
-from .gui_desktop_icons import desktop_icon
+from .gui_desktop_icons import desktop_icon, standard_style_icon
 from .gui_values import _required_gui_value, _short_native_window, _widget_style
 
 if TYPE_CHECKING:
@@ -488,7 +488,7 @@ class WindowToolbars:
         button.setToolTip(tooltip)
         button.setProperty("standardIconName", icon_name)
         button.setIcon(
-            _widget_style(cast(QWidget, self)).standardIcon(self.standard_icon(icon_name))
+            standard_style_icon(cast(QWidget, self), self.standard_icon(icon_name))
         )
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         button.setAutoRaise(False)
@@ -734,7 +734,7 @@ class WindowToolbars:
             else:
                 standard_icon_name = str(button.property("standardIconName") or "SP_FileIcon")
                 button.setIcon(
-                    _widget_style(cast(QWidget, self)).standardIcon(self.standard_icon(standard_icon_name))
+                    standard_style_icon(cast(QWidget, self), self.standard_icon(standard_icon_name))
                 )
             button.setProperty(
                 "secureCrtTopToolbarKey", securecrt_action.key if securecrt_action else ""

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 
-def release(tag="v1.0.36", preview=True):
+def release(tag="v1.0.37", preview=True):
     return {
         "tag_name": tag,
         "draft": False,
@@ -83,7 +83,7 @@ def updates(tmp_path, monkeypatch):
 
     monkeypatch.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
     monkeypatch.setenv("ROW_HOME", str(tmp_path / "workspace"))
-    monkeypatch.setattr(gui_updates, "__version__", "1.0.35")
+    monkeypatch.setattr(gui_updates, "__version__", "1.0.36")
     monkeypatch.setattr(gui_updates.QNetworkAccessManager, "get", get)
     monkeypatch.setattr(gui_updates.QDesktopServices, "openUrl", lambda url: visits.append(url.toString()) or True)
     app, window = create_main_window(["check-for-updates"], show=True)
@@ -173,15 +173,15 @@ def test_help_workspaces_and_native_status_share_a_single_on_demand_check(update
     assert not updates.visits
     reply.readyRead.emit()
     reply.finish(json.dumps([release(), release("v1.0.9")]).encode())
-    assert "Preview v1.0.36 is available" in dialog.heading.text()
+    assert "Preview v1.0.37 is available" in dialog.heading.text()
     assert "unsigned" in dialog.detail.text() and "<img" not in dialog.detail.text()
     assert dialog.retry.isEnabled() and not dialog._deadline.isActive()
     assert not updates.visits
     dialog.open_page.click()
-    assert updates.visits == ["https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.36"]
+    assert updates.visits == ["https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.37"]
     dialog.previews.setChecked(False)
     assert updates.requests[-1].request.url().path().endswith("/releases/latest")
-    updates.requests[-1].finish(json.dumps(release("v1.0.35", False)).encode())
+    updates.requests[-1].finish(json.dumps(release("v1.0.36", False)).encode())
     assert "up to date" in dialog.heading.text() and "unsigned" not in dialog.detail.text()
     dialog.retry.click()
     updates.requests[-1].finish(json.dumps(release("v1.0.5", False)).encode())
@@ -312,4 +312,4 @@ def test_browser_failure_keeps_an_official_copyable_url(updates, monkeypatch):
     dialog = updates.window.update_dialog
     updates.requests[-1].finish(json.dumps([release()]).encode())
     dialog.open_page.click()
-    assert "https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.36" in dialog.detail.text()
+    assert "https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.37" in dialog.detail.text()

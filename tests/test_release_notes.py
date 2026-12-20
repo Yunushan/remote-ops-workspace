@@ -46,6 +46,7 @@ def test_unsigned_preview_notes_report_boundaries(tmp_path: Path, monkeypatch) -
     )
     notes = output.read_text(encoding="utf-8")
     assert "Channel: unsigned preview" in notes
+    assert f"https://github.com/Yunushan/remote-ops-workspace/blob/{tag}/CHANGELOG.md" in notes
     assert "This lane does not use production signing or notarization credentials." in notes
     assert "selected signed promotion registry" not in notes
     assert f"remote-ops-workspace-{tag}-windows.zip" in notes

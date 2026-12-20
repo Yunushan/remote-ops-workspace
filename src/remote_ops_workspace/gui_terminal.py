@@ -572,6 +572,7 @@ class TerminalPane(QWidget):
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
     BACKGROUND_BATCH_BYTES = 4 * 1024
+    BACKGROUND_READ_AHEAD_BYTES = 64 * 1024
     HISTORY_BATCH_ROWS = 4096
     OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
@@ -627,6 +628,8 @@ class TerminalPane(QWidget):
             profile,
         )
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._background_pipe = False
+        self._set_pipe_background(True)
         self._restart_after_stop = False
         self._terminal_snapshot: str | None = ""
         self._document_text = ""
@@ -662,7 +665,7 @@ class TerminalPane(QWidget):
         self.setProperty("terminalAutostart", bool(autostart))
         self.setProperty(
             "terminalOutputCoalescing",
-            "normal-next-turn-alt-16ms-coalesce-256KiB-adaptive-turn-4MiB-backpressure",
+            "normal-next-turn-alt-16ms-coalesce-16KiB-turn-shared-background-queue",
         )
         self.startup_preamble = ""
         self.show_launch_command = True
@@ -843,6 +846,10 @@ class TerminalPane(QWidget):
             "terminalOutputBufferLowWaterBytes",
             self.OUTPUT_BUFFER_LOW_WATER_BYTES,
         )
+        if self._background_pipe:
+            self.output.setProperty(
+                "terminalBackgroundReadAheadBytes", self.BACKGROUND_READ_AHEAD_BYTES,
+            )
         self.output.setProperty("terminalOutputReadPaused", False)
         self.output.setProperty("terminalOutputDeferredTrailerCount", 0)
         self.output.setProperty("terminalMouseMultilineSelection", True)
@@ -1057,8 +1064,25 @@ class TerminalPane(QWidget):
 
         self._authentication_change_handler = handler
 
+    def _set_pipe_background(self, background: bool) -> None:
+        set_limit = getattr(self.process, "set_read_ahead_limit", None)
+        if callable(set_limit):
+            self._background_pipe = background
+            # Leave room for the next read while Qt consumes a whole batch.
+            limit = (
+                2 * self.BACKGROUND_READ_AHEAD_BYTES
+                if background
+                else self.OUTPUT_BUFFER_HIGH_WATER_BYTES
+            )
+            set_limit(limit)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._set_pipe_background(True)
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._set_pipe_background(False)
         if self._background_flush is not None:
             # The tab is active again. Do not wait behind other terminals.
             self._cancel_background_flush()
@@ -2469,6 +2493,15 @@ class TerminalPane(QWidget):
         )
         return bytes(fallback())
 
+    def _output_read_limits(self) -> tuple[int, int]:
+        high = self.OUTPUT_BUFFER_HIGH_WATER_BYTES
+        low = self.OUTPUT_BUFFER_LOW_WATER_BYTES
+        if self._background_pipe and not self._process_output_source_end_pending:
+            # Pause the reader before every hidden tab fills its entire buffer.
+            high = min(high, self.BACKGROUND_READ_AHEAD_BYTES)
+            low = min(low, self.BACKGROUND_READ_AHEAD_BYTES // 4)
+        return high, low
+
     def pull_process_output_channel(self, channel: str) -> tuple[int, bool]:
         """Fill the GUI queue up to its high-water mark.
 
@@ -2479,8 +2512,9 @@ class TerminalPane(QWidget):
 
         total = 0
         observed_empty = False
-        while len(self._process_output_buffer) < self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
-            allowance = self.OUTPUT_BUFFER_HIGH_WATER_BYTES - len(self._process_output_buffer)
+        high_water, _ = self._output_read_limits()
+        while len(self._process_output_buffer) < high_water:
+            allowance = high_water - len(self._process_output_buffer)
             payload = self.read_process_output_chunk(
                 channel,
                 min(self.OUTPUT_READ_CHUNK_BYTES, allowance),
@@ -2490,7 +2524,7 @@ class TerminalPane(QWidget):
                 break
             total += len(payload)
             self.queue_process_output(payload)
-        if len(self._process_output_buffer) >= self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
+        if len(self._process_output_buffer) >= high_water:
             self.set_process_output_read_paused(True)
         return total, observed_empty
 
@@ -2512,14 +2546,15 @@ class TerminalPane(QWidget):
     def refill_process_output(self) -> None:
         """Pull retained transport bytes whenever the GUI queue has capacity."""
 
-        if len(self._process_output_buffer) > self.OUTPUT_BUFFER_LOW_WATER_BYTES:
+        high_water, low_water = self._output_read_limits()
+        if len(self._process_output_buffer) > low_water:
             return
         self.set_process_output_read_paused(False)
         if self._process_output_source_end_pending:
             self.pull_ended_process_output()
             return
         self.pull_process_output_channel("stdout")
-        if len(self._process_output_buffer) < self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
+        if len(self._process_output_buffer) < high_water:
             self.pull_process_output_channel("stderr")
 
     def schedule_process_output_flush(self, *, backlog: bool = False) -> None:
@@ -2573,7 +2608,9 @@ class TerminalPane(QWidget):
             and self.parentWidget() is not None
         ):
             app = _application_instance()
-            timer = app.findChild(_BackgroundOutputTimer, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            timer = app.findChild(
+                _BackgroundOutputTimer, options=Qt.FindChildOption.FindDirectChildrenOnly,
+            )
             if timer is None:
                 timer = _BackgroundOutputTimer(app)
             self._background_flush = timer

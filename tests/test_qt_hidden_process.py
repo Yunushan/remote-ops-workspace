@@ -819,6 +819,50 @@ def test_hidden_reader_handles_missing_stale_and_normal_streams() -> None:
     process.close()
 
 
+@pytest.mark.parametrize("action", ["activate", "shutdown"])
+def test_hidden_reader_lifts_early_limit_for_activation_and_eof(action, monkeypatch):
+    process = QtHiddenProcess()
+    process._generation = 1
+    process.set_read_ahead_limit(8)
+    waiting = threading.Event()
+    wait = process._output_pause_condition.wait
+
+    def observed_wait(timeout):
+        waiting.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(process._output_pause_condition, "wait", observed_wait)
+    requests = []
+
+    class Stream(_FakeStream):
+        def read(self, size):
+            requests.append(size)
+            return super().read(size)
+
+    stream = Stream(reads=(b"ab", b"tail", b""))
+    target = bytearray(b"prefix")
+    reader = process._start_reader(stream, target, "stdout", 1)
+    assert reader is not None
+    try:
+        assert waiting.wait(2)
+        assert target == b"prefixab" and requests == [2]
+        if action == "activate":
+            process.set_read_ahead_limit(32)
+        else:
+            process.setOutputPaused(True)
+            process._resume_output_reader_after_shutdown()
+            process.setOutputPaused(True)
+            assert not process._output_paused
+        reader.join(timeout=2)
+        assert stream.closed.is_set()
+        assert target == b"prefixabtail"
+        assert requests[1] == (
+            24 if action == "activate" else qt_terminal_process._OUTPUT_READ_CHUNK_BYTES
+        )
+    finally:
+        process.close()
+
+
 def test_hidden_reader_waits_for_pause_and_buffer_capacity() -> None:
     process = QtHiddenProcess()
     process._generation = 1

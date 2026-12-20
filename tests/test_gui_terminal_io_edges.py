@@ -1515,6 +1515,80 @@ def _expire_output_timer(pane, payload):
     pane._process_output_timer.timeout.emit()
 
 
+def test_hidden_pipe_limits_read_ahead_and_restores_it_on_show(gui_window, monkeypatch):
+    from remote_ops_workspace import gui_terminal
+    from remote_ops_workspace.qt_terminal_process import QtHiddenProcess
+
+    _app, window = gui_window
+    monkeypatch.setattr(
+        gui_terminal, "_terminal_process_backend", lambda parent, *_: (QtHiddenProcess(parent), ""),
+    )
+    pane = _new_pane(window)
+    pane.setParent(window)
+    limit = pane.BACKGROUND_READ_AHEAD_BYTES
+    block = pane.OUTPUT_RENDER_TURN_BUDGET_BYTES
+    assert pane.process._read_ahead_limit == 2 * limit
+    data = b"0123456789abcdef" * (limit // 4)
+    pane.process._stdout.extend(data)
+    received = []
+    monkeypatch.setattr(pane, "append_decoded_process_output", received.append)
+
+    pane.read_stdout()
+    assert len(pane._process_output_buffer) == limit
+    assert pane.process._output_paused
+    pane.read_stdout()
+    assert len(pane.process._stdout) == len(data) - limit
+    for _ in range((limit - limit // 4) // block - 1):
+        pane._process_output_timer.stop()
+        pane.flush_process_output()
+        assert pane.process._output_paused
+        assert len(pane.process._stdout) == len(data) - limit
+    pane._process_output_timer.stop()
+    pane.flush_process_output()
+    assert pane.process._output_paused
+    assert len(pane._process_output_buffer) == limit
+    assert len(pane.process._stdout) < len(data) - limit
+
+    pane.show()
+    assert pane.process._read_ahead_limit == pane.OUTPUT_BUFFER_HIGH_WATER_BYTES
+    pane._process_output_timer.stop()
+    pane.flush_process_output()
+    assert not pane.process._output_paused and not pane.process._stdout
+    for _ in range(len(data) // block):
+        if not pane.process_output_pending():
+            break
+        pane._process_output_timer.stop()
+        pane.flush_process_output()
+    assert not pane.process_output_pending()
+    assert b"".join(received) == data
+
+    pane.hide()
+    assert pane.process._read_ahead_limit == 2 * limit
+    pane.process._stdout.extend(data)
+    pane.read_stdout()
+    assert pane.process._output_paused
+    pane.mark_process_output_end()
+    assert not pane.process._output_paused and pane._process_output_source_drained
+    assert len(pane._process_output_buffer) == len(data)
+    pane.reset_process_output_pipeline()
+
+
+def test_hidden_standard_qprocess_keeps_normal_buffer_limits(gui_window, monkeypatch):
+    from PyQt6.QtCore import QProcess
+
+    from remote_ops_workspace import gui_terminal
+
+    _app, window = gui_window
+    monkeypatch.setattr(
+        gui_terminal, "_terminal_process_backend", lambda parent, *_: (QProcess(parent), ""),
+    )
+    pane = _new_pane(window)
+    pane.setParent(window)
+    assert pane._output_read_limits() == (
+        pane.OUTPUT_BUFFER_HIGH_WATER_BYTES, pane.OUTPUT_BUFFER_LOW_WATER_BYTES,
+    )
+
+
 def test_hidden_bulk_flushes_yield_in_arrival_order(gui_window, monkeypatch):
     _app, window = gui_window
     first, second, third = (_new_pane(window) for _ in range(3))

@@ -31,6 +31,9 @@ For the change classes used below, see [Keep a Changelog](https://keepachangelog
   toolbar icons and actions when switching tabs and restoring windows.
 - Speed up desktop preset changes by reusing platform icons and looking
   up search controls together.
+- Keep the active terminal responsive when background tabs receive output
+  together. Limit how far hidden Windows pipe sessions read ahead and
+  restore the normal limit when you return to a tab.
 
 ### Fixed
 

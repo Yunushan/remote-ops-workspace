@@ -5,12 +5,14 @@ import ntpath
 import re
 import time
 from bisect import bisect_left, bisect_right
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import groupby
 from math import ceil
 from typing import Literal
 
+from PyQt6 import sip
 from PyQt6.QtCore import (
     QEvent,
     QEventLoop,
@@ -520,12 +522,57 @@ class TerminalTextEdit(QPlainTextEdit):
             painter.end()
 
 
+class _BackgroundOutputTimer(QTimer):
+    """Share one GUI-thread time slice across hidden terminals with bulk output."""
+
+    SLICE_SECONDS = 0.001
+
+    def __init__(self, app: QApplication) -> None:
+        super().__init__(app)
+        self.setSingleShot(True)
+        self.setTimerType(Qt.TimerType.PreciseTimer)
+        self.timeout.connect(self._drain)
+        self._pending: OrderedDict[TerminalPane, None] = OrderedDict()
+        self._draining = False
+
+    def enqueue(self, pane: TerminalPane) -> None:
+        self._pending[pane] = None
+        if not self._draining and not self.isActive():
+            self.start(0)
+
+    def discard(self, pane: TerminalPane) -> None:
+        del self._pending[pane]
+        if not self._pending:
+            self.stop()
+
+    def _drain(self) -> None:
+        # Many independent zero timers can all fire before Qt paints the
+        # active tab. Check the shared budget after each whole output
+        # batch and resume at the front of the queue on the next turn.
+        self._draining = True
+        deadline = time.perf_counter() + self.SLICE_SECONDS
+        try:
+            while self._pending:
+                pane, _ = self._pending.popitem(last=False)
+                if not sip.isdeleted(pane):
+                    pane._background_flush = None
+                    pane.flush_process_output()
+                if time.perf_counter() >= deadline:
+                    break
+        finally:
+            self._draining = False
+            if self._pending:
+                self.start(0)
+
+
 class TerminalPane(QWidget):
     macroRecordingChanged = pyqtSignal()  # type: ignore[call-arg]
     remoteDirectoryChanged = pyqtSignal()  # type: ignore[call-arg]
     terminalGridResized = pyqtSignal(int, int)  # type: ignore[call-arg]
     STOP_POLICY = ProcessStopPolicy()
     OUTPUT_RENDER_BATCH_BYTES = 16 * 1024
+    BACKGROUND_BATCH_BYTES = 4 * 1024
+    BACKGROUND_READ_AHEAD_BYTES = 64 * 1024
     HISTORY_BATCH_ROWS = 4096
     OUTPUT_RENDER_TURN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
     OUTPUT_SYNC_DRAIN_BUDGET_BYTES = OUTPUT_RENDER_BATCH_BYTES
@@ -581,6 +628,8 @@ class TerminalPane(QWidget):
             profile,
         )
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._background_pipe = False
+        self._set_pipe_background(True)
         self._restart_after_stop = False
         self._terminal_snapshot: str | None = ""
         self._document_text = ""
@@ -616,7 +665,7 @@ class TerminalPane(QWidget):
         self.setProperty("terminalAutostart", bool(autostart))
         self.setProperty(
             "terminalOutputCoalescing",
-            "normal-next-turn-alt-16ms-coalesce-256KiB-adaptive-turn-4MiB-backpressure",
+            "normal-next-turn-alt-16ms-coalesce-16KiB-turn-shared-background-queue",
         )
         self.startup_preamble = ""
         self.show_launch_command = True
@@ -624,10 +673,11 @@ class TerminalPane(QWidget):
         self._stop_timer = QTimer(self)
         self._stop_timer.setSingleShot(True)
         self._stop_timer.timeout.connect(self.kill_after_stop_timeout)
+        self._background_flush: _BackgroundOutputTimer | None = None
         self._process_output_timer = QTimer(self)
         self._process_output_timer.setSingleShot(True)
         self._process_output_timer.setInterval(16)
-        self._process_output_timer.timeout.connect(self.flush_process_output)
+        self._process_output_timer.timeout.connect(self._output_timer_ready)
         self._terminal_resize_timer = QTimer(self)
         self._terminal_resize_timer.setSingleShot(True)
         self._terminal_resize_timer.setInterval(40)
@@ -796,6 +846,10 @@ class TerminalPane(QWidget):
             "terminalOutputBufferLowWaterBytes",
             self.OUTPUT_BUFFER_LOW_WATER_BYTES,
         )
+        if self._background_pipe:
+            self.output.setProperty(
+                "terminalBackgroundReadAheadBytes", self.BACKGROUND_READ_AHEAD_BYTES,
+            )
         self.output.setProperty("terminalOutputReadPaused", False)
         self.output.setProperty("terminalOutputDeferredTrailerCount", 0)
         self.output.setProperty("terminalMouseMultilineSelection", True)
@@ -1010,8 +1064,29 @@ class TerminalPane(QWidget):
 
         self._authentication_change_handler = handler
 
+    def _set_pipe_background(self, background: bool) -> None:
+        set_limit = getattr(self.process, "set_read_ahead_limit", None)
+        if callable(set_limit):
+            self._background_pipe = background
+            # Leave room for the next read while Qt consumes a whole batch.
+            limit = (
+                2 * self.BACKGROUND_READ_AHEAD_BYTES
+                if background
+                else self.OUTPUT_BUFFER_HIGH_WATER_BYTES
+            )
+            set_limit(limit)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._set_pipe_background(True)
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._set_pipe_background(False)
+        if self._background_flush is not None:
+            # The tab is active again. Do not wait behind other terminals.
+            self._cancel_background_flush()
+            self._process_output_timer.start(0)
         if self._background_frame_pending and self._pending_terminal_transcript is None:
             self.render_terminal_transcript(self._rendered_terminal_text)
         self._idle_tail_timer.stop()
@@ -2357,6 +2432,7 @@ class TerminalPane(QWidget):
         self.remote_directory = None
         self.output.clear_input_composition()
         self._process_output_timer.stop()
+        self._cancel_background_flush()
         self.output.live_frame_pending = False
         self._process_output_flush_scheduled = False
         self._process_output_buffer.clear()
@@ -2417,6 +2493,15 @@ class TerminalPane(QWidget):
         )
         return bytes(fallback())
 
+    def _output_read_limits(self) -> tuple[int, int]:
+        high = self.OUTPUT_BUFFER_HIGH_WATER_BYTES
+        low = self.OUTPUT_BUFFER_LOW_WATER_BYTES
+        if self._background_pipe and not self._process_output_source_end_pending:
+            # Pause the reader before every hidden tab fills its entire buffer.
+            high = min(high, self.BACKGROUND_READ_AHEAD_BYTES)
+            low = min(low, self.BACKGROUND_READ_AHEAD_BYTES // 4)
+        return high, low
+
     def pull_process_output_channel(self, channel: str) -> tuple[int, bool]:
         """Fill the GUI queue up to its high-water mark.
 
@@ -2427,8 +2512,9 @@ class TerminalPane(QWidget):
 
         total = 0
         observed_empty = False
-        while len(self._process_output_buffer) < self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
-            allowance = self.OUTPUT_BUFFER_HIGH_WATER_BYTES - len(self._process_output_buffer)
+        high_water, _ = self._output_read_limits()
+        while len(self._process_output_buffer) < high_water:
+            allowance = high_water - len(self._process_output_buffer)
             payload = self.read_process_output_chunk(
                 channel,
                 min(self.OUTPUT_READ_CHUNK_BYTES, allowance),
@@ -2438,7 +2524,7 @@ class TerminalPane(QWidget):
                 break
             total += len(payload)
             self.queue_process_output(payload)
-        if len(self._process_output_buffer) >= self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
+        if len(self._process_output_buffer) >= high_water:
             self.set_process_output_read_paused(True)
         return total, observed_empty
 
@@ -2460,14 +2546,15 @@ class TerminalPane(QWidget):
     def refill_process_output(self) -> None:
         """Pull retained transport bytes whenever the GUI queue has capacity."""
 
-        if len(self._process_output_buffer) > self.OUTPUT_BUFFER_LOW_WATER_BYTES:
+        high_water, low_water = self._output_read_limits()
+        if len(self._process_output_buffer) > low_water:
             return
         self.set_process_output_read_paused(False)
         if self._process_output_source_end_pending:
             self.pull_ended_process_output()
             return
         self.pull_process_output_channel("stdout")
-        if len(self._process_output_buffer) < self.OUTPUT_BUFFER_HIGH_WATER_BYTES:
+        if len(self._process_output_buffer) < high_water:
             self.pull_process_output_channel("stderr")
 
     def schedule_process_output_flush(self, *, backlog: bool = False) -> None:
@@ -2513,7 +2600,31 @@ class TerminalPane(QWidget):
             self.set_process_output_read_paused(True)
         self.schedule_process_output_flush()
 
+    def _output_timer_ready(self) -> None:
+        # Keep small prompts and active terminals on the direct path.
+        if (
+            len(self._process_output_buffer) >= self.BACKGROUND_BATCH_BYTES
+            and not self.isVisible()
+            and self.parentWidget() is not None
+        ):
+            app = _application_instance()
+            timer = app.findChild(
+                _BackgroundOutputTimer, options=Qt.FindChildOption.FindDirectChildrenOnly,
+            )
+            if timer is None:
+                timer = _BackgroundOutputTimer(app)
+            self._background_flush = timer
+            timer.enqueue(self)
+        else:
+            self.flush_process_output()
+
+    def _cancel_background_flush(self) -> None:
+        if self._background_flush is not None:
+            self._background_flush.discard(self)
+            self._background_flush = None
+
     def flush_process_output(self) -> None:
+        self._cancel_background_flush()
         self._process_output_flush_scheduled = False
         if not self._process_output_buffer:
             self.refill_process_output()
@@ -2572,6 +2683,7 @@ class TerminalPane(QWidget):
 
         self._process_output_flush_scheduled = False
         self._process_output_timer.stop()
+        self._cancel_background_flush()
         remaining_budget = self.OUTPUT_SYNC_DRAIN_BUDGET_BYTES
         while self._process_output_buffer and remaining_budget > 0:
             payload = self._process_output_buffer.take(

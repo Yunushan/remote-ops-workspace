@@ -1508,6 +1508,125 @@ def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     assert not pane._history_timer.isActive()
 
 
+def _expire_output_timer(pane, payload):
+    pane.queue_process_output(payload)
+    assert pane._process_output_timer.isActive()
+    pane._process_output_timer.stop()
+    pane._process_output_timer.timeout.emit()
+
+
+def test_hidden_bulk_flushes_yield_in_arrival_order(gui_window, monkeypatch):
+    _app, window = gui_window
+    first, second, third = (_new_pane(window) for _ in range(3))
+    for pane in (first, second, third):
+        pane.setParent(window)
+    received = []
+    block = b"a" * first.BACKGROUND_BATCH_BYTES
+
+    def record_first(payload):
+        received.append(payload)
+        _expire_output_timer(third, block + b"3")
+        assert third._background_flush is timer
+        assert not timer.isActive()  # A nested event loop cannot start a second drain.
+
+    monkeypatch.setattr(first, "append_decoded_process_output", record_first)
+    monkeypatch.setattr(second, "append_decoded_process_output", received.append)
+    monkeypatch.setattr(third, "append_decoded_process_output", received.append)
+    _expire_output_timer(first, block + b"1")
+    _expire_output_timer(second, block + b"2")
+    timer = first._background_flush
+    assert timer is second._background_flush and timer.isActive()
+    assert first.process_output_pending() and second.process_output_pending()
+    first.queue_process_output(b"+")
+    assert not first._process_output_timer.isActive()
+
+    # Force a yield after exactly one pane, independent of machine speed.
+    monkeypatch.setattr(timer, "SLICE_SECONDS", 0)
+    timer.stop()
+    timer.timeout.emit()
+    assert received == [block + b"1+"]
+    assert not first.process_output_pending() and timer.isActive()
+
+    monkeypatch.setattr(timer, "SLICE_SECONDS", 60)
+    timer.stop()
+    timer.timeout.emit()
+    assert received == [block + b"1+", block + b"2", block + b"3"]
+    assert not timer.isActive()
+    assert not any(pane.process_output_pending() for pane in (first, second, third))
+
+
+def test_background_output_promotes_on_show_and_skips_interactive_reads(gui_window, monkeypatch):
+    app, window = gui_window
+    pane = _new_pane(window)
+    received = []
+    monkeypatch.setattr(pane, "append_decoded_process_output", received.append)
+    block = b"*" * pane.BACKGROUND_BATCH_BYTES
+    _expire_output_timer(pane, block)
+    pane.setParent(window)
+    _expire_output_timer(pane, b"prompt")
+    assert received == [block, b"prompt"]
+    _expire_output_timer(pane, block + b"Before show")
+    timer = pane._background_flush
+    pane.show()
+    assert pane._background_flush is None and not timer.isActive()
+    assert pane._process_output_timer.isActive()
+    app.processEvents()
+    _expire_output_timer(pane, block + b"Visible")
+    assert received == [block, b"prompt", block + b"Before show", block + b"Visible"]
+    assert not pane.process_output_pending()
+
+
+def test_background_shutdown_preserves_decoder_and_trailer_order(gui_window, monkeypatch):
+    app, window = gui_window
+    pane = _new_pane(window)
+    pane.setParent(window)
+    received = []
+    monkeypatch.setattr(pane, "append_process_text", received.append)
+    monkeypatch.setattr(pane, "append_terminal_notice", received.append)
+    first = "x" * (pane.OUTPUT_RENDER_TURN_BUDGET_BYTES - 1)
+    final = "€" + "z" * pane.BACKGROUND_BATCH_BYTES
+    _expire_output_timer(pane, (first + final).encode())
+    timer = pane._background_flush
+    pane.mark_process_output_end()
+    pane.queue_process_output_trailer("[done]")
+    pane.flush_process_output_now()
+    assert received == [first] and not timer.isActive()
+    assert pane._process_output_timer.isActive() and pane.process_output_pending()
+    for _ in range(10):
+        app.processEvents()
+        if not pane.process_output_pending():
+            break
+    assert received == [first, final, "[done]"]
+    assert not pane.process_output_pending()
+
+
+def test_background_flush_discards_closed_reset_and_deleted_panes(gui_window, monkeypatch):
+    app, window = gui_window
+    from PyQt6 import sip
+    from PyQt6.QtCore import QEvent
+
+    panes = [_new_pane(window) for _ in range(5)]
+    closed, reset, deleted, direct, last = panes
+    received = []
+    for index, pane in enumerate(panes):
+        pane.setParent(window)
+        monkeypatch.setattr(pane, "append_decoded_process_output", received.append)
+        _expire_output_timer(pane, bytes([index]) * pane.BACKGROUND_BATCH_BYTES)
+    timer = closed._background_flush
+    closed.prepare_for_close()
+    reset.reset_process_output_pipeline()
+    deleted.deleteLater()
+    app.sendPostedEvents(deleted, QEvent.Type.DeferredDelete)
+    assert sip.isdeleted(deleted)
+    direct.flush_process_output()
+    assert len(received) == 1 and timer.isActive()
+    assert all(pane._background_flush is None for pane in (closed, reset, direct))
+    app.processEvents()
+    assert received == [bytes([i]) * last.BACKGROUND_BATCH_BYTES for i in (3, 4)]
+    assert not timer.isActive()
+    assert not any(p.process_output_pending() for p in (closed, reset, direct, last))
+
+
 def test_terminal_output_flush_latency_and_atomic_frame_edges(gui_window) -> None:
     _app, window = gui_window
     pane = _new_pane(window)

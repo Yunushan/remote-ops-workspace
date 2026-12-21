@@ -3174,6 +3174,18 @@ def test_activity_log_append_preserves_markup_like_text_literally(gui_window) ->
     assert "profile <b>literal</b> & remote" in window.log.toPlainText()
 
 
+def test_activity_log_keeps_the_most_recent_blocks(gui_window) -> None:
+    _app, window = gui_window
+    limit = window.ACTIVITY_LOG_BLOCK_LIMIT
+    window.log.setPlainText("\n".join(f"activity {index}" for index in range(limit)))
+    window.log.append("first new line\nrecent <b>literal</b>")
+
+    lines = window.log.toPlainText().splitlines()
+    assert len(lines) == limit
+    assert lines[0] == "activity 2"
+    assert lines[-2:] == ["first new line", "recent <b>literal</b>"]
+
+
 def test_tab_tooltip_preserves_raw_text_but_escapes_qt_rich_text(gui_window) -> None:
     from PyQt6.QtWidgets import QWidget
 

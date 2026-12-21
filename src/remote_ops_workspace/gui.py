@@ -337,6 +337,7 @@ def create_main_window(
         _connected_sftp_dock_type = MobaSftpDock
         CLOSE_STOP_POLICY = ProcessStopPolicy(terminate_timeout_ms=300, kill_timeout_ms=0)
         CLOSE_FORCE_CLOSE_DELAY_MS = 750
+        ACTIVITY_LOG_BLOCK_LIMIT = 1_000
 
         def statusBar(self) -> QStatusBar:  # noqa: N802
             return _required_gui_value(
@@ -414,6 +415,11 @@ def create_main_window(
             self.log = LiteralTextEdit()
             self.log.setObjectName("activityLog")
             self.log.setReadOnly(True)
+            # This panel is a view of recent activity. Keep Qt from retaining
+            # a new document block forever for every tab that closes.
+            _required_gui_value(self.log.document(), "activity log").setMaximumBlockCount(
+                self.ACTIVITY_LOG_BLOCK_LIMIT
+            )
             self.log.setPlaceholderText("Launch output, dry-run commands and doctor reports appear here.")
 
             self.workspace = QSplitter(Qt.Orientation.Vertical)

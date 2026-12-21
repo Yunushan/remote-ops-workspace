@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from PyQt6 import sip
 from PyQt6.QtCore import QSize, QTimer
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QSizePolicy, QSplitter, QTabBar, QTabWidget, QWidget
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
 class WorkspaceTabs:
     """Workspace page selection, terminal transitions, and tab context menus."""
+
+    _direct_terminal_paint_pair: tuple[TerminalPane, TerminalPane] | None = None
 
     if TYPE_CHECKING:
         tabs: QTabWidget
@@ -187,18 +190,20 @@ class WorkspaceTabs:
             return
         current = self.tabs.currentWidget()
         destination = self.tabs.widget(index)
-        settle_after_selection = (
+        direct_terminals = None
+        if (
             isinstance(current, TerminalPane) and isinstance(destination, TerminalPane)
             and current.is_running() and destination.is_running()
             and self.tabs.isVisible() and self.tabs.updatesEnabled()
             and not self.tabs.property("terminalTabTransitionActive")
             and not cast(QWidget, self).property("designTransitionActive")
-        )
+        ):
+            direct_terminals = (current, destination)
         generation = self._tab_transition_generation
-        self.prepare_tab_transition(index)
+        self.prepare_tab_transition(index, direct_terminals=direct_terminals)
         self.tabs.setCurrentIndex(index)
         if (
-            settle_after_selection and self.tabs.currentWidget() is destination
+            direct_terminals is not None and self.tabs.currentWidget() is destination
             and self._tab_transition_generation == generation + 1
         ):
             # Both terminal layouts already exist. After setCurrentIndex
@@ -428,18 +433,35 @@ class WorkspaceTabs:
         tab_bar.updateGeometry()
 
     def set_terminal_tab_paint_frozen(self, frozen: bool) -> None:
-        """Freeze every embedded terminal while a workspace page changes."""
+        """Freeze the terminals affected by the active workspace transition."""
 
         frozen = bool(frozen)
         self.tabs.setProperty("terminalTabPaintFrozen", frozen)
-        for pane in self.all_terminal_panes():
+        direct_terminals = self._direct_terminal_paint_pair
+        if direct_terminals is not None and (
+            cast(QWidget, self).property("designTransitionActive")
+            or (
+                self.tabs.property("terminalTabTransitionActive")
+                and self.tabs.currentWidget() is not direct_terminals[1]
+            )
+        ):
+            # A nested selection or design change can expose other pages.
+            direct_terminals = self._direct_terminal_paint_pair = None
+        if not frozen:
+            self._direct_terminal_paint_pair = None
+        panes = direct_terminals if direct_terminals is not None else self.all_terminal_panes()
+        for pane in panes:
+            if direct_terminals is not None and sip.isdeleted(pane):
+                continue
             # Prepaint and currentChanged can overlap. Keep scanning for
             # newly inserted panes, but do not disable existing ones twice.
             if frozen and pane.property("terminalTabPaintFrozen"):
                 continue
             pane.set_terminal_paint_frozen(frozen)
 
-    def prepare_tab_transition(self, index: int) -> None:
+    def prepare_tab_transition(
+        self, index: int, *, direct_terminals: tuple[TerminalPane, TerminalPane] | None = None
+    ) -> None:
         """Freeze terminal painting before Qt activates a different page."""
 
         if index >= 0 and index == self.tabs.currentIndex():
@@ -448,6 +470,7 @@ class WorkspaceTabs:
             return
         if bool(self.tabs.property("terminalTabPrepaintGuardActive")):
             return
+        self._direct_terminal_paint_pair = direct_terminals
         self._tab_prepaint_guard_generation += 1
         generation = self._tab_prepaint_guard_generation
         current_index = self.tabs.currentIndex()

@@ -639,8 +639,11 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
                                      autostart=False)
     second = window.new_terminal_pane(TerminalPanePlan(title="running-second", command=[], source="test"),
                                       autostart=False)
+    background = window.new_terminal_pane(TerminalPanePlan(title="unrelated", command=[], source="test"),
+                                          autostart=False)
     first_index = window.add_workspace_tab(first, "running-first", role="terminal")
     second_index = window.add_workspace_tab(second, "running-second", select=False, role="terminal")
+    window.add_workspace_tab(background, "unrelated", select=False, role="terminal")
     window.set_workspace_tab_index(first_index)
     app.processEvents()
     assert window.tabs.isVisible()
@@ -657,6 +660,8 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
     def append_during_switch(index: int) -> None:
         if index == second_index:
             changes.append(bool(second.output.property("terminalTabPaintFrozen")))
+            assert first.output.property("terminalTabPaintFrozen") is True
+            assert background.output.property("terminalTabPaintFrozen") is False
             second.append_text("running-switch-marker\n")
             assert "running-switch-marker" not in second.output.toPlainText()
 
@@ -673,6 +678,7 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
             assert window.tabs.property("terminalTabTransitionActive") is False
             assert window.tabs.property("terminalTabPrepaintGuardActive") is False
             assert second.output.updatesEnabled()
+            assert window._direct_terminal_paint_pair is None
             assert "running-switch-marker" in second.output.toPlainText()
             assert releases == [False]
             app.processEvents()

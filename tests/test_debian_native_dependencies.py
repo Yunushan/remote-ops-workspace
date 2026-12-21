@@ -28,14 +28,16 @@ Version needs section '.gnu.version_r' contains 1 entry:
 def test_dependency_calculation_includes_daemons_and_archive_glibc(monkeypatch):
     launcher = Path("row")
     helper = Path("sshd-auth")
+    daemon = Path("atftpd")
     monkeypatch.setattr(dependencies, "launcher_archive_requirements", lambda _: ({"libc.so.6"}, {(2, 38)}))
     requirements = {
         launcher: ({"libz.so.1", "libc.so.6"}, {(2, 14)}),
-        helper: ({"libcrypto.so.3", "libssl.so.3", "libpam.so.0"}, {(2, 36)}),
+        helper: ({"libaudit.so.1", "libcrypto.so.3", "libssl.so.3", "libpam.so.0"}, {(2, 36)}),
+        daemon: ({"libpcre2-8.so.0"}, {(2, 38)}),
     }
     monkeypatch.setattr(dependencies, "elf_requirements", requirements.__getitem__)
-    assert dependencies.debian_dependencies(launcher, [helper]) == [
-        "libc6 (>= 2.38)", "libpam0g", "libssl3t64", "zlib1g",
+    assert dependencies.debian_dependencies(launcher, [helper, daemon]) == [
+        "libaudit1", "libc6 (>= 2.38)", "libpam0g", "libpcre2-8-0", "libssl3t64", "zlib1g",
     ]
 
     requirements[helper] = ({"libunknown.so.1"}, set())

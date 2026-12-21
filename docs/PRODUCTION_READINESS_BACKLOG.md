@@ -285,8 +285,11 @@ Rules:
 
   The current MobApt selection still identifies v1.0.28. Prepare and review
   new tag-specific Debian server, MobApt and Xvfb inputs for the intended
-  production release. The smart-card, transport and Professional review
-  environments were absent on 2026-12-21. Configure the required reviewers
+  production release after its version commit is on protected `main`. The
+  [MobApt](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798676180)
+  and [Xvfb](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798865728)
+  preparation rehearsals passed for v1.0.37. The smart-card, transport and
+  Professional review environments were absent on 2026-12-21. Configure the required reviewers
   and approved update origins before the [pre-tag audit](runbooks/RELEASE_PROMOTION.md).
 
 ## Decisions

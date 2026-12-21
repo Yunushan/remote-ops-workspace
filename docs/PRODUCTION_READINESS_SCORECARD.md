@@ -277,6 +277,16 @@ the verified build statement for the exact tag, commit and workflow. A
 release. The retained reports cover seven builder inventories, 21 native
 packages, 14 frozen desktop startup checks and both Linux DEB loader probes.
 
+Separate Debian amd64 preparation runs on `a6c281d` produced a
+[MobApt cache](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798676180)
+with Bash `5.2.37-2+b10` and tree `2.2.1-1`, and an
+[Xvfb input](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798865728)
+at `2:21.1.7-3+deb12u13`. The downloaded ZIPs matched the GitHub artifact
+digests. The audit verified the cache manifests, embedded package and
+copyright digests, and matched the Xvfb DEB against its retained Debian
+package metadata. These rehearsals verify input preparation. Production
+parity still requires a sealed target build and independent acceptance.
+
 The authenticated governance check passed for the exact preview tag. The
 optional stricter policy audit found no required approving review and no
 signed-commit enforcement. Independent signed governance evidence remains

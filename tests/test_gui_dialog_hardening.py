@@ -630,7 +630,8 @@ def test_programmatic_terminal_tab_selection_arms_prepaint_guard(gui_window) -> 
         widget.deleteLater()
 
 
-def test_switch_between_running_terminals_settles_once_before_return(gui_window, monkeypatch) -> None:
+@pytest.mark.parametrize("changes_design", [False, True])
+def test_switch_between_running_terminals_settles_once_before_return(gui_window, monkeypatch, changes_design) -> None:
     from remote_ops_workspace.terminal import TerminalPanePlan
 
     app, window = gui_window
@@ -662,6 +663,13 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
             changes.append(bool(second.output.property("terminalTabPaintFrozen")))
             assert first.output.property("terminalTabPaintFrozen") is True
             assert background.output.property("terminalTabPaintFrozen") is False
+            if changes_design:
+                window.begin_design_transition()
+                try:
+                    assert window._direct_terminal_paint_pair is None
+                    assert background.output.property("terminalTabPaintFrozen") is True
+                finally:
+                    window.finish_design_transition()
             second.append_text("running-switch-marker\n")
             assert "running-switch-marker" not in second.output.toPlainText()
 
@@ -679,12 +687,34 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
             assert window.tabs.property("terminalTabPrepaintGuardActive") is False
             assert second.output.updatesEnabled()
             assert window._direct_terminal_paint_pair is None
+            assert background.output.property("terminalTabPaintFrozen") is False
             assert "running-switch-marker" in second.output.toPlainText()
             assert releases == [False]
             app.processEvents()
             assert releases == [False]
         finally:
             window.tabs.currentChanged.disconnect(append_during_switch)
+
+
+def test_scoped_paint_guard_releases_after_source_pane_is_deleted(gui_window) -> None:
+    from PyQt6 import sip
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _app, window = gui_window
+    source = window.new_terminal_pane(TerminalPanePlan(title="source", command=[], source="test"), autostart=False)
+    destination = window.new_terminal_pane(
+        TerminalPanePlan(title="destination", command=[], source="test"), autostart=False
+    )
+    window._direct_terminal_paint_pair = (source, destination)
+    window.set_terminal_tab_paint_frozen(True)
+    assert destination.output.property("terminalTabPaintFrozen") is True
+
+    sip.delete(source)
+    window.set_terminal_tab_paint_frozen(False)
+
+    assert destination.output.property("terminalTabPaintFrozen") is False
+    assert window._direct_terminal_paint_pair is None
 
 
 def test_new_terminal_tab_starts_after_transition_guard_releases(gui_window) -> None:

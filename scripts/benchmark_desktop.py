@@ -14,6 +14,7 @@ import platform
 import struct
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter, sleep
 
@@ -253,10 +254,17 @@ def close_sessions(window, probes):
     wait(0.08)
 
 
+def process_ids(probes):
+    return (os.getpid(), *(probe.pane.process.processId() for probe in probes))
+
+
 def resources(probes):
-    """Sample the benchmark and its own child processes on the Windows reference host."""
-    if sys.platform != "win32":
-        return None
+    """Sample the Windows process tree outside the timed foreground workload."""
+    return process_resources(process_ids(probes)) if sys.platform == "win32" else None
+
+
+def process_resources(pids):
+    """Read Windows counters using process IDs only, without touching Qt objects."""
     import ctypes
     from ctypes import wintypes
 
@@ -274,7 +282,7 @@ def resources(probes):
     memory = ctypes.WinDLL("psapi", use_last_error=True)
     cpu = 0
     rss = 0
-    for pid in [os.getpid(), *(p.pane.process.processId() for p in probes)]:
+    for pid in pids:
         handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
         if not handle:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -451,6 +459,31 @@ def pending_paint_state(probe, warm):
 
 
 def run_load(probes, warm, count):
+    if sys.platform != "win32":
+        return _run_load(probes, warm, count)
+
+    pids = process_ids(probes)
+
+    def sample(requested, epoch):
+        started = perf_counter()
+        result = process_resources(pids)
+        result.update(
+            requested_ms=(requested - epoch) * 1000,
+            started_ms=(started - epoch) * 1000,
+            finished_ms=(perf_counter() - epoch) * 1000,
+        )
+        return result
+
+    # Reading 51 sets of OS counters can hold the caller for an entire
+    # frame. The sampler uses captured PIDs and never calls a Qt method.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="terminal-benchmark-sample") as pool:
+        def schedule(epoch):
+            return pool.submit(sample, perf_counter(), epoch)
+
+        return _run_load(probes, warm, count, schedule)
+
+
+def _run_load(probes, warm, count, schedule_sample=None):
     from PyQt6.QtCore import Qt, QTimer
 
     front = probes[0]
@@ -465,7 +498,8 @@ def run_load(probes, warm, count):
 
     timer.timeout.connect(heartbeat)
     timer.start(10)
-    usage = []
+    samples_pending = []
+    samples_skipped = 0
     # Give each background process a staggered absolute schedule. A blocked
     # GUI cannot quietly lower the offered load by postponing the next burst.
     start = perf_counter() + 0.3
@@ -485,12 +519,15 @@ def run_load(probes, warm, count):
         sent_at.append(sent)
         if n >= warm:
             delay.append((sent - due) * 1000)
-        if n % 4 == 3:
-            if front.trace:
-                front.trace.record("resources_begin", n)
-            usage.append(resources(probes))
-            if front.trace:
-                front.trace.record("resources_end", n)
+        if schedule_sample is not None and n % 4 == 3:
+            if samples_pending and not samples_pending[-1].done():
+                # A blocked counter must neither delay input nor accumulate
+                # a queue of stale measurements.
+                samples_skipped += 1
+            else:
+                samples_pending.append(schedule_sample(start))
+                if front.trace:
+                    front.trace.record("resources_scheduled", n)
     wait(start + (warm + count) * PERIOD - perf_counter())
     dispatch_s = perf_counter() - start
     queued = [len(p.pane._process_output_buffer) for p in probes]
@@ -507,9 +544,13 @@ def run_load(probes, warm, count):
     identical = all(p.roll.digest() == expected.digest() for p in probes)
     gap = longest_timer_gap(beats, start, sent_at, front.latency, warm)
     complete = identical and ordered and not front.pending and len(valid) == count
+    # The measurement window has closed. Joining the sampler here cannot
+    # delay any of the paints included in the reported percentile.
+    usage = [sample.result() for sample in samples_pending]
     return {
         "dispatch_s": dispatch_s,
         "resources": usage,
+        "resource_samples_skipped": samples_skipped,
         "peak_rss_bytes": max((v["rss_bytes"] for v in usage if v), default=None),
         "samples_ms": samples,
         "slow_paints": slow_paints(front, sent_at, warm, beats),

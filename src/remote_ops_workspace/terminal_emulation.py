@@ -673,10 +673,16 @@ class AnsiTerminalTranscript:
         self._mouse_encoding = 0
         return self.text()
 
-    def text(self) -> str:
+    def text(self, *, cache_styles: bool = True) -> str:
         if self._alternate_screen:
             return "\n".join(line for line, _styles in self._alternate_render_rows())
         if self._text_cache is None:
+            if not cache_styles and not self.primary_reflow and self._render_rows_cache is None:
+                # Let range queries materialize only the styles they need.
+                lines = [line if isinstance(line, str) else "".join(line) for line in self._lines]
+                lines.append("".join(self._line))
+                self._text_cache = "\n".join(lines)
+                return self._text_cache
             rows = self._cached_render_rows()
             if self.primary_reflow:
                 self._text_cache = "".join(

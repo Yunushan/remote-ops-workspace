@@ -2812,7 +2812,7 @@ class TerminalPane(QWidget):
         # Saving a hidden transcript and showing its tab both need the full
         # text. Until then the emulator owns the only copy of new bulk rows.
         if self._terminal_snapshot is None:
-            return self.terminal_emulator.text()
+            return self.terminal_emulator.text(cache_styles=False)
         return self._terminal_snapshot
 
     @_rendered_terminal_text.setter

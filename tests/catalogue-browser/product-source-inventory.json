@@ -348,8 +348,8 @@
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal.py",
-      "sha256": "52822c90192d9cd8f02cd2ce402f89b39f81015623f6b1833c211cffeff5d90f",
-      "size": 171034
+      "sha256": "68b42d33970009e2b5700b33e98a501b0794d635de8ad3e9c5e21597ebefdc57",
+      "size": 171052
     },
     {
       "path": "src/remote_ops_workspace/gui_terminal_grid.py",
@@ -578,8 +578,8 @@
     },
     {
       "path": "src/remote_ops_workspace/terminal_emulation.py",
-      "sha256": "ea52ea54a2701a7a7843e962903701144fdc09b503d1eca986a021850ea214e6",
-      "size": 84626
+      "sha256": "c10282dd8dc2c37fd21ad97950288a7c4753148c0cf21fe88503c34b41c858df",
+      "size": 85069
     },
     {
       "path": "src/remote_ops_workspace/terminal_highlighting.py",

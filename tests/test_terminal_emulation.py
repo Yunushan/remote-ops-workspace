@@ -87,6 +87,24 @@ def test_primary_transcript_preserves_long_literals_and_ignores_non_ascii_csi() 
     assert terminal.feed(content + "\x1b[²G\x1b[²m!") == content + "!"
 
 
+def test_unwrapped_text_leaves_styled_rows_lazy_for_a_trailing_range() -> None:
+    terminal = AnsiTerminalTranscript()
+    terminal.feed("first\r\n界z\r\n")
+    assert terminal.append_complete_log(("middle\r\n" * 160) + "\x1b[31mred\x1b[0m\r\n") == "red"
+    text = terminal.text(cache_styles=False)
+
+    assert text == "first\n界z\n" + ("middle\n" * 160) + "red\n"
+    assert terminal._render_rows_cache is None
+    start = text.index("red")
+    fragments = terminal.styled_fragments(start=start, end=start + 3)
+    assert terminal._render_rows_cache is None
+    assert [part.text for part in fragments] == ["red"]
+    assert fragments[0].style.foreground == ANSI_16_COLOR_PALETTE[1]
+
+    terminal.styled_fragments()
+    assert terminal.styled_fragments(start=start, end=start + 3) == fragments
+
+
 def test_primary_grid_reflows_wide_cells_styles_and_cursor_reports_on_resize() -> None:
     terminal = AnsiTerminalTranscript(primary_reflow=True)
     terminal.set_screen_size(20, 5)

@@ -22,6 +22,59 @@ def qt_app():
     return qt_core.QCoreApplication(["remote-ops-workspace-hidden-process-tests"])
 
 
+@pytest.mark.parametrize("channel", ["Output", "Error"])
+@pytest.mark.parametrize("mode", ["hidden", "visible", "shutdown"])
+def test_pipe_reader_wakes_only_when_a_read_crosses_its_resume_threshold(qt_app, monkeypatch, channel, mode):
+    monkeypatch.setattr(qt_terminal_process, "_HIDDEN_OUTPUT_HIGH_WATER_BYTES", 16)
+    monkeypatch.setattr(qt_terminal_process, "_HIDDEN_OUTPUT_LOW_WATER_BYTES", 4)
+    process = QtHiddenProcess()
+    process.set_read_ahead_limit(4 if mode != "visible" else 16)
+    if mode == "shutdown":
+        process._resume_output_reader_after_shutdown()
+    buffer = process._stdout if channel == "Output" else process._stderr
+    read = getattr(process, f"readStandard{channel}")
+    buffer.extend(b"ABCDEFG")
+    wakes = []
+    with monkeypatch.context() as m:
+        m.setattr(process._output_pause_condition, "notify_all", lambda: wakes.append(len(buffer)))
+        assert read(0) == b""
+        assert wakes == []
+        assert read(3) == b"ABC"
+        assert wakes == ([] if mode == "hidden" else [4])
+        assert read(1) == b"D"
+        assert read(99) == b"EFG"
+        assert read(1) == b""
+        assert wakes == ([3] if mode == "hidden" else [4])
+    process.close()
+
+
+def test_hidden_pipe_resumes_after_consuming_bytes_at_the_limit(qt_app, monkeypatch):
+    process = QtHiddenProcess()
+    process._generation = 1
+    process.set_read_ahead_limit(8)
+    process._stdout.extend(b"prefix")
+    sleeping = threading.Event()
+    wait = process._output_pause_condition.wait
+
+    def wait_for_signal(*, timeout):
+        sleeping.set()
+        return wait()
+
+    monkeypatch.setattr(process._output_pause_condition, "wait", wait_for_signal)
+    stream = _FakeStream(reads=(b"ab", b"tail", b""))
+    reader = process._start_reader(stream, process._stdout, "stdout", 1)
+    assert reader is not None
+    try:
+        assert sleeping.wait(2)
+        assert process.readStandardOutput(6) == b"prefix"
+        reader.join(timeout=2)
+        assert not reader.is_alive()
+        assert process.readAllStandardOutput() == b"abtail"
+    finally:
+        process.close()
+        reader.join(timeout=2)
+
+
 def _process_events_until(app, predicate, *, timeout: float = 5.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

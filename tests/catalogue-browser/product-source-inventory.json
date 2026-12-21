@@ -528,8 +528,8 @@
     },
     {
       "path": "src/remote_ops_workspace/qt_terminal_process.py",
-      "sha256": "afea31dad29f6199a1e39f9949873f65f29b381161a9445b8e9eb277970da04a",
-      "size": 62805
+      "sha256": "45048f8e864b9ff3593393decaf09de5a429210c33541cd3d6655d97e185c814",
+      "size": 63076
     },
     {
       "path": "src/remote_ops_workspace/quick_connect.py",

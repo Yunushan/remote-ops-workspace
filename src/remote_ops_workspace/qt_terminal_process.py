@@ -1327,21 +1327,24 @@ class QtHiddenProcess(QObject):
         return self.readStandardOutput(len(self._stdout))
 
     def readStandardOutput(self, max_bytes: int) -> bytes:  # noqa: N802
-        with self._buffer_lock:
-            payload = _take_buffer_prefix(self._stdout, max_bytes)
-            should_resume = len(self._stdout) <= _HIDDEN_OUTPUT_LOW_WATER_BYTES
-        if should_resume:
-            with self._output_pause_condition:
-                self._output_pause_condition.notify_all()
-        return payload
+        return self._read_output(self._stdout, max_bytes)
 
     def readAllStandardError(self) -> bytes:  # noqa: N802
         return self.readStandardError(len(self._stderr))
 
     def readStandardError(self, max_bytes: int) -> bytes:  # noqa: N802
+        return self._read_output(self._stderr, max_bytes)
+
+    def _read_output(self, buffer: bytearray, max_bytes: int) -> bytes:
         with self._buffer_lock:
-            payload = _take_buffer_prefix(self._stderr, max_bytes)
-            should_resume = len(self._stderr) <= _HIDDEN_OUTPUT_LOW_WATER_BYTES
+            before = len(buffer)
+            # The reader waits when its buffer reaches the active limit.
+            # A smaller hidden limit must regain capacity before the usual
+            # low-water mark applies. Limit and pause changes wake it separately.
+            limit = _HIDDEN_OUTPUT_HIGH_WATER_BYTES if self._output_draining else self._read_ahead_limit
+            resume_at = min(_HIDDEN_OUTPUT_LOW_WATER_BYTES, limit - 1)
+            payload = _take_buffer_prefix(buffer, max_bytes)
+            should_resume = len(buffer) <= resume_at < before
         if should_resume:
             with self._output_pause_condition:
                 self._output_pause_condition.notify_all()

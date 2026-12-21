@@ -15,6 +15,7 @@ from .gui_designs import (
     gui_design_interaction_state,
     gui_design_preset_reference_session_action_route,
 )
+from .gui_terminal import TerminalPane
 from .gui_values import _required_gui_value, _safe_tooltip_html
 from .gui_workspace import MobaWorkspaceTabBar
 from .moba_connected import (
@@ -29,7 +30,6 @@ if TYPE_CHECKING:
     from PyQt6.QtWidgets import QComboBox
 
     from .gui_designs import GuiDesignPreset, GuiInteractionState
-    from .gui_terminal import TerminalPane
     from .moba_connected import MobaConnectedSessionState
 
 
@@ -183,9 +183,27 @@ class WorkspaceTabs:
 
         if index < 0 or index >= self.tabs.count():
             return
-        if index != self.tabs.currentIndex():
-            self.prepare_tab_transition(index)
+        if index == self.tabs.currentIndex():
+            return
+        current = self.tabs.currentWidget()
+        destination = self.tabs.widget(index)
+        settle_after_selection = (
+            isinstance(current, TerminalPane) and isinstance(destination, TerminalPane)
+            and current.is_running() and destination.is_running()
+            and self.tabs.isVisible() and self.tabs.updatesEnabled()
+            and not self.tabs.property("terminalTabTransitionActive")
+            and not cast(QWidget, self).property("designTransitionActive")
+        )
+        generation = self._tab_transition_generation
+        self.prepare_tab_transition(index)
         self.tabs.setCurrentIndex(index)
+        if (
+            settle_after_selection and self.tabs.currentWidget() is destination
+            and self._tab_transition_generation == generation + 1
+        ):
+            # Both terminal layouts already exist. After setCurrentIndex
+            # returns, finish can activate the destination layout directly.
+            self.finish_tab_transition(generation + 1)
 
     def add_workspace_tab(self, widget: QWidget, title: str, *, select: bool = True, role: str = "session") -> int:
         widget.setProperty("tabRole", role)
@@ -459,6 +477,8 @@ class WorkspaceTabs:
             return
         if bool(self.tabs.property("terminalTabTransitionActive")):
             return
+        if not self.tabs.property("terminalTabPrepaintGuardActive"):
+            return
         self.tabs.setProperty(
             "terminalTabPrepaintGuardRecoveredWithoutTransition",
             self.tabs.currentIndex() != previous_index,
@@ -548,7 +568,7 @@ class WorkspaceTabs:
     def finish_tab_transition(self, transition: int) -> None:
         """Apply deferred chrome only for the still-active tab transition."""
 
-        if transition != self._tab_transition_generation:
+        if transition != self._tab_transition_generation or not self.tabs.property("terminalTabTransitionActive"):
             return
         self.configure_product_connected_chrome()
         self.refresh_moba_left_dock_for_current_tab()

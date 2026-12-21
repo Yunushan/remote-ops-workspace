@@ -2503,11 +2503,15 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
         def setProperty(self, key: str, value: object) -> None:  # noqa: N802
             self.properties[key] = value
 
+        def property(self, key: str) -> object:
+            return self.properties.get(key)
+
         def setUpdatesEnabled(self, enabled: bool) -> None:  # noqa: N802
             self.updates.append(enabled)
 
     transition = 7
     fake_tabs = _Tabs(None)
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     frozen: list[bool] = []
     transition_owner = SimpleNamespace(
         _tab_transition_generation=transition,
@@ -2529,6 +2533,7 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
     splitter.show()
     app.processEvents()
     fake_tabs.current = splitter
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     transition_owner.terminal_panes_in = lambda _widget: [splitter]
     finish_tab_transition(transition_owner, transition)
     assert fake_tabs.properties["terminalTabGeometryStabilized"] is True

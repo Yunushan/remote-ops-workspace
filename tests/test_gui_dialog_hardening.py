@@ -630,6 +630,57 @@ def test_programmatic_terminal_tab_selection_arms_prepaint_guard(gui_window) -> 
         widget.deleteLater()
 
 
+def test_switch_between_running_terminals_settles_once_before_return(gui_window, monkeypatch) -> None:
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.show()
+    first = window.new_terminal_pane(TerminalPanePlan(title="running-first", command=[], source="test"),
+                                     autostart=False)
+    second = window.new_terminal_pane(TerminalPanePlan(title="running-second", command=[], source="test"),
+                                      autostart=False)
+    first_index = window.add_workspace_tab(first, "running-first", role="terminal")
+    second_index = window.add_workspace_tab(second, "running-second", select=False, role="terminal")
+    window.set_workspace_tab_index(first_index)
+    app.processEvents()
+    assert window.tabs.isVisible()
+
+    changes: list[bool] = []
+    releases: list[bool] = []
+    original_freeze = window.set_terminal_tab_paint_frozen
+
+    def observe_freeze(frozen: bool) -> None:
+        if not frozen:
+            releases.append(frozen)
+        original_freeze(frozen)
+
+    def append_during_switch(index: int) -> None:
+        if index == second_index:
+            changes.append(bool(second.output.property("terminalTabPaintFrozen")))
+            second.append_text("running-switch-marker\n")
+            assert "running-switch-marker" not in second.output.toPlainText()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "is_running", lambda: True)
+        patch.setattr(second, "is_running", lambda: True)
+        patch.setattr(window, "set_terminal_tab_paint_frozen", observe_freeze)
+        window.tabs.currentChanged.connect(append_during_switch)
+        try:
+            window.set_workspace_tab_index(second_index)
+            assert changes == [True]
+            assert window.tabs.currentWidget() is second
+            assert window.tabs.property("terminalTabGeometryStabilized") is True
+            assert window.tabs.property("terminalTabTransitionActive") is False
+            assert window.tabs.property("terminalTabPrepaintGuardActive") is False
+            assert second.output.updatesEnabled()
+            assert "running-switch-marker" in second.output.toPlainText()
+            assert releases == [False]
+            app.processEvents()
+            assert releases == [False]
+        finally:
+            window.tabs.currentChanged.disconnect(append_during_switch)
+
+
 def test_new_terminal_tab_starts_after_transition_guard_releases(gui_window) -> None:
     import sys
     import time

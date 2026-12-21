@@ -214,18 +214,20 @@ Rules:
 
 - [ ] **G1** Merge the release commit to `main`, cut the exact version tag, and
   confirm the exact-SHA `ci` push run is successful.
-  On 2026-12-15, the [v1.0.36 preview tag](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.36)
-  and main both resolved to `1900e77d04caf271fd75a6be35e1e99d7ad01b3a`.
-  [Push CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/49334835149/attempts/4)
-  passed the exact-commit audit. Repeat for the signed release.
+  The [v1.0.37 preview tag](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.37)
+  resolves to `78b29d4c75283cd823a194285bb061058be0acfb`, with passing
+  [push CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50595487667)
+  for that commit. Repeat for the first signed release.
   Validate: `python scripts/check_python315_ci_evidence.py --repository <owner/repo> --branch main --sha <release-sha>`.
 - [ ] **G2** Enable branch protection (required checks, conversation
   resolution, linear history, no force-push/deletion) and an active tag ruleset
   with no bypass actors; enroll the governance auditor key.
   On 2026-12-15, all five required push checks and both weekly CodeQL
   checks passed for the preview commit. Version tags remain protected
-  without bypass actors. Independent auditor enrollment and a signed
-  production tag snapshot remain open.
+  without bypass actors. The exact-tag v1.0.37 audit passed on 2026-12-21.
+  The separate optional audit found no required approving review and no
+  signed-commit enforcement. Independent auditor enrollment and a signed
+  production tag snapshot remain required.
   [Tag ruleset](https://github.com/Yunushan/remote-ops-workspace/rules/24350907)
   Validate: `python scripts/check_repository_governance.py --repository <owner/repo> --branch main --sha <release-sha> --release-tag <tag>`.
 - [ ] **G3** Run the strict aggregate gate; it must print
@@ -238,10 +240,10 @@ Rules:
 - [ ] **E1 (Production signing, about +6)** Obtain Windows Authenticode and
   macOS Developer ID/notarization credentials and produce release-bound native
   proofs. Configure protected `release` environment secrets (never commit them).
-  On 2026-12-15, GitHub listed zero secrets in the repository and in each
+  On 2026-12-21, GitHub listed zero secrets in the repository and in each
   of the release, compliance review and platform evidence environments.
   The repository requires immutable releases. Use a new tag for the first
-  signed candidate. The unsigned v1.0.36 preview cannot be promoted in place.
+  signed candidate. The unsigned v1.0.37 preview cannot be promoted in place.
 - [ ] **E2 (Independent compliance approval, about +4)** Enroll a real Ed25519
   public key from an independent compliance authority in
   `configs/release_compliance_policy.json` and sign the exact approval JSON over
@@ -272,7 +274,7 @@ Rules:
   separate Linux x64 collector labelled `i386` and `armhf`, and Windows XP SP3
   x86 plus XP x64 with a modern
   `self-hosted,xp-evidence` collector. GitHub reported zero registered
-  repository runners on 2026-12-15. The pre-tag audit also requires idle
+  repository runners on 2026-12-21. The pre-tag audit also requires idle
   Linux x64 runners for the smart-card and native terminal capture jobs.
   [Check all six runner requirements](runbooks/RELEASE_PROMOTION.md).
 - [ ] **P2** Produce accepted release-bound records for the four protected
@@ -284,7 +286,7 @@ Rules:
   The current MobApt selection still identifies v1.0.28. Prepare and review
   new tag-specific Debian server, MobApt and Xvfb inputs for the intended
   production release. The smart-card, transport and Professional review
-  environments were absent on 2026-12-15. Configure the required reviewers
+  environments were absent on 2026-12-21. Configure the required reviewers
   and approved update origins before the [pre-tag audit](runbooks/RELEASE_PROMOTION.md).
 
 ## Decisions

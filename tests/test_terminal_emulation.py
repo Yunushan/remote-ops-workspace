@@ -676,9 +676,9 @@ def test_adjacent_log_rows_reuse_only_equivalent_style_runs():
     calls = []
 
     class Tracked(AnsiTerminalTranscript):
-        def _append_log_styles(self, parts, transitions):
-            calls.append(tuple(parts))
-            super()._append_log_styles(parts, transitions)
+        def _append_log_styles(self, row, transitions):
+            calls.append(row)
+            super()._append_log_styles(row, transitions)
 
     class Reference(AnsiTerminalTranscript):
         def _append_log_rows(self, *args):
@@ -695,11 +695,11 @@ def test_adjacent_log_rows_reuse_only_equivalent_style_runs():
     for part in ("start", data, "\r\n\x1b[2A\x1b[0mEDIT", "\x1b[2B!"):
         assert terminal.feed(part) == reference.feed(part)
         assert terminal.styled_fragments() == reference.styled_fragments()
-    assert calls.count(("alpha",)) == 1
-    assert ("bravo",) not in calls
-    assert ("xyz", "31", "red", "0", "") not in calls
-    assert calls.count(("abc", "31", "red", "0", "")) == 1
-    assert calls.count(("ab", "32", "cd")) == 2
+    assert calls.count("alpha") == 1
+    assert "bravo" not in calls
+    assert colored.replace("abc", "xyz").rstrip() not in calls
+    assert calls.count(colored.rstrip()) == 1
+    assert calls.count(carry.rstrip()) == 2
 
 
 def test_repeated_compact_text_preserves_partial_rows_styles_and_independent_edits():

@@ -72,6 +72,24 @@ def test_custom_rule_with_a_builtin_name_uses_its_own_pattern():
     assert highlight_terminal_text("TICKET-42", (rule,))[0].text == "TICKET-42"
 
 
+def test_overlapping_rules_fill_only_the_uncovered_unicode_ranges() -> None:
+    rules = (
+        TerminalSyntaxRule("first", "First", r"[é界]", "#ff0000"),
+        TerminalSyntaxRule("second", "Second", r".+", "#00ff00"),
+        TerminalSyntaxRule("third", "Third", r".+", "#0000ff"),
+    )
+    spans = highlight_terminal_text("AéB界CéD", rules)
+    assert [(span.start, span.end, span.text, span.rule_key) for span in spans] == [
+        (0, 1, "A", "second"),
+        (1, 2, "é", "first"),
+        (2, 3, "B", "second"),
+        (3, 4, "界", "first"),
+        (4, 5, "C", "second"),
+        (5, 6, "é", "first"),
+        (6, 7, "D", "second"),
+    ]
+
+
 def test_terminal_highlight_fragments_cover_plain_and_colored_text() -> None:
     text = (
         "ok on 192.0.2.10\n"

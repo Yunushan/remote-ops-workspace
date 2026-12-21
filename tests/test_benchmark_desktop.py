@@ -4,11 +4,49 @@ from __future__ import annotations
 
 import io
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
 
 from scripts import benchmark_desktop as bench
+
+
+def test_load_samples_windows_counters_without_waiting_on_the_gui_thread(monkeypatch):
+    caller = threading.get_ident()
+    reading = threading.Event()
+    finish = threading.Event()
+
+    def pid():
+        assert threading.get_ident() == caller
+        return 42
+
+    def counters(pids):
+        assert pids[-1] == 42
+        assert threading.get_ident() != caller
+        reading.set()
+        assert finish.wait(5)
+        return {"cpu_s": 1.25, "rss_bytes": 256}
+
+    def load(probes, warm, count, schedule):
+        assert (warm, count) == (40, 240)
+        future = schedule(bench.perf_counter())
+        try:
+            assert reading.wait(5)
+            # The caller can continue dispatching and painting with an
+            # unfinished sample. Results are reclaimed after the load.
+            assert not future.done()
+        finally:
+            finish.set()
+        return future.result(timeout=5)
+
+    monkeypatch.setattr(bench.sys, "platform", "win32")
+    monkeypatch.setattr(bench, "process_resources", counters)
+    monkeypatch.setattr(bench, "_run_load", load)
+    probe = SimpleNamespace(pane=SimpleNamespace(process=SimpleNamespace(processId=pid)))
+    result = bench.run_load([probe], 40, 240)
+    assert result["cpu_s"] == 1.25 and result["rss_bytes"] == 256
+    assert 0 <= result["requested_ms"] <= result["started_ms"] <= result["finished_ms"]
 
 
 def test_fixed_output_replies_and_staggered_background(monkeypatch):

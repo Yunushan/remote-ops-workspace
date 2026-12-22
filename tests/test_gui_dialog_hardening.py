@@ -696,6 +696,61 @@ def test_switch_between_running_terminals_settles_once_before_return(gui_window,
             window.tabs.currentChanged.disconnect(append_during_switch)
 
 
+def test_rapid_terminal_switches_only_focus_the_final_pane(gui_window, monkeypatch) -> None:
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.show()
+    first = window.new_terminal_pane(TerminalPanePlan(title="first", command=[], source="test"), autostart=False)
+    second = window.new_terminal_pane(TerminalPanePlan(title="second", command=[], source="test"), autostart=False)
+    first_index = window.add_workspace_tab(first, "first", role="terminal")
+    second_index = window.add_workspace_tab(second, "second", role="terminal", select=False)
+    app.processEvents()
+    assert window.tabs.currentWidget() is first
+
+    focused = []
+    with monkeypatch.context() as patch:
+        for pane in (first, second):
+            patch.setattr(pane, "is_running", lambda: True)
+            patch.setattr(pane, "focus_terminal_input", lambda pane=pane: focused.append(pane))
+
+        for index in [second_index, first_index] * 15 + [second_index]:
+            window.set_workspace_tab_index(index)
+            assert not window._tab_prepaint_timer.isActive()
+            assert not window._tab_finish_timer.isActive()
+            assert window._tab_focus_timer.isActive()
+
+        assert focused == []
+        app.processEvents()
+        assert focused == [second]
+    assert not window._tab_focus_timer.isActive()
+    assert window._tab_focus_request is None
+
+
+def test_queued_tab_focus_ignores_stale_hidden_and_deleted_panes(gui_window, monkeypatch) -> None:
+    from PyQt6 import sip
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _app, window = gui_window
+    pane = window.new_terminal_pane(TerminalPanePlan(title="background", command=[], source="test"), autostart=False)
+    focused = []
+    monkeypatch.setattr(pane, "focus_terminal_input", lambda: focused.append(pane))
+    generation = window._tab_transition_generation
+
+    for transition in (generation - 1, generation):
+        window._tab_focus_request = (transition, pane)
+        window.focus_current_terminal_after_tab_change()
+        assert window._tab_focus_request is None
+
+    sip.delete(pane)
+    window._tab_focus_request = (generation, pane)
+    window.focus_current_terminal_after_tab_change()
+    window.focus_current_terminal_after_tab_change()
+    assert window._tab_focus_request is None
+    assert focused == []
+
+
 def test_scoped_paint_guard_releases_after_source_pane_is_deleted(gui_window) -> None:
     from PyQt6 import sip
 
@@ -1083,6 +1138,11 @@ def test_terminal_tab_prepaint_guard_recovers_when_change_signal_is_blocked(
     finally:
         window.tabs.blockSignals(False)
 
+    window.tabs.setProperty("terminalTabTransitionActive", True)
+    window.release_tab_prepaint_guard_if_idle()
+    assert window.tabs.updatesEnabled() is False
+    assert window.tabs.property("terminalTabPrepaintGuardActive") is True
+    window.tabs.setProperty("terminalTabTransitionActive", False)
     app.processEvents()
     assert window.tabs.updatesEnabled() is True
     assert window.tabs.property("terminalTabPrepaintGuardActive") is False
@@ -1090,6 +1150,8 @@ def test_terminal_tab_prepaint_guard_recovers_when_change_signal_is_blocked(
         window.tabs.property("terminalTabPrepaintGuardRecoveredWithoutTransition")
         is True
     )
+    window.release_tab_prepaint_guard_if_idle()
+    assert window.tabs.updatesEnabled() is True
 
     for widget in (first, second):
         index = window.tabs.indexOf(widget)

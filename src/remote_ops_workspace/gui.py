@@ -410,7 +410,7 @@ def create_main_window(
             )
             self.moba_tab_guard = False
             self._tab_transition_generation = 0
-            self._tab_prepaint_guard_generation = 0
+            self.initialize_tab_transition_timers()
             self.recent_terminal_plans: list[tuple[TerminalPanePlan, Profile | None]] = []
             self.log = LiteralTextEdit()
             self.log.setObjectName("activityLog")

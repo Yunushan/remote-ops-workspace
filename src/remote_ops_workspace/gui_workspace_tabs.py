@@ -48,7 +48,6 @@ class WorkspaceTabs:
         next_workspace_tab_shortcut: QShortcut
         previous_workspace_tab_shortcut: QShortcut
         _tab_transition_generation: int
-        _tab_prepaint_guard_generation: int
 
         def current_design_id(self) -> str: ...
         def add_welcome_tab(self, *, select: bool | None = None) -> None: ...
@@ -71,6 +70,30 @@ class WorkspaceTabs:
 
         @staticmethod
         def moba_connected_state_in_widget(widget: QWidget | None) -> MobaConnectedSessionState | None: ...
+
+    def initialize_tab_transition_timers(self) -> None:
+        self._tab_prepaint_index = -1
+        self._tab_focus_request: tuple[int, TerminalPane] | None = None
+        self._tab_prepaint_timer = QTimer(self.tabs)
+        self._tab_finish_timer = QTimer(self.tabs)
+        self._tab_focus_timer = QTimer(self.tabs)
+        for timer in (self._tab_prepaint_timer, self._tab_finish_timer, self._tab_focus_timer):
+            timer.setSingleShot(True)
+        self._tab_prepaint_timer.timeout.connect(self.release_tab_prepaint_guard_if_idle)
+        self._tab_finish_timer.timeout.connect(lambda: self.finish_tab_transition(self._tab_transition_generation))
+        self._tab_focus_timer.timeout.connect(self.focus_current_terminal_after_tab_change)
+
+    def focus_current_terminal_after_tab_change(self) -> None:
+        request = self._tab_focus_request
+        self._tab_focus_request = None
+        if request is None:
+            return
+        transition, pane = request
+        if transition != self._tab_transition_generation or sip.isdeleted(pane):
+            return
+        current = self.tabs.currentWidget()
+        if current is not None and (current is pane or current.isAncestorOf(pane)):
+            pane.focus_terminal_input()
 
     def tab_position_for_design(self, value: str):
         if value == "west":
@@ -478,9 +501,7 @@ class WorkspaceTabs:
         if bool(self.tabs.property("terminalTabPrepaintGuardActive")):
             return
         self._direct_terminal_paint_pair = direct_terminals
-        self._tab_prepaint_guard_generation += 1
-        generation = self._tab_prepaint_guard_generation
-        current_index = self.tabs.currentIndex()
+        self._tab_prepaint_index = self.tabs.currentIndex()
         self.tabs.setProperty("terminalTabPrepaintGuardActive", True)
         self.tabs.setProperty("terminalTabPrepaintTargetIndex", index)
         self.set_terminal_tab_paint_frozen(True)
@@ -488,30 +509,16 @@ class WorkspaceTabs:
         # A click on a disabled/current tab or an intercepted keyboard
         # navigation event may not produce currentChanged.  Release that
         # speculative guard on the next event-loop turn.
-        QTimer.singleShot(
-            0,
-            lambda generation=generation, current_index=current_index: (
-                self.release_tab_prepaint_guard_if_idle(
-                    generation,
-                    current_index,
-                )
-            ),
-        )
+        self._tab_prepaint_timer.start(0)
 
-    def release_tab_prepaint_guard_if_idle(
-        self,
-        generation: int,
-        previous_index: int,
-    ) -> None:
-        if generation != self._tab_prepaint_guard_generation:
-            return
+    def release_tab_prepaint_guard_if_idle(self) -> None:
         if bool(self.tabs.property("terminalTabTransitionActive")):
             return
         if not self.tabs.property("terminalTabPrepaintGuardActive"):
             return
         self.tabs.setProperty(
             "terminalTabPrepaintGuardRecoveredWithoutTransition",
-            self.tabs.currentIndex() != previous_index,
+            self.tabs.currentIndex() != self._tab_prepaint_index,
         )
         self.tabs.setUpdatesEnabled(True)
         # The terminal output can be nested under this tab widget. Enable
@@ -525,6 +532,11 @@ class WorkspaceTabs:
     def handle_tab_changed(self, index: int) -> None:
         self._tab_transition_generation += 1
         transition = self._tab_transition_generation
+        # The new selection supersedes callbacks for the previous page.
+        self._tab_prepaint_timer.stop()
+        self._tab_finish_timer.stop()
+        self._tab_focus_timer.stop()
+        self._tab_focus_request = None
         self.tabs.setProperty("terminalTabTransitionGeneration", transition)
         self.tabs.setProperty("terminalTabTransitionActive", True)
         # QTabWidget can paint the page once before its new splitter/layout
@@ -548,10 +560,8 @@ class WorkspaceTabs:
         # emitting currentChanged.  Re-apply once the splitter has its
         # final geometry so the activity pane and side chrome cannot stay
         # collapsed after returning from a connected Termius document.
-        QTimer.singleShot(
-            0,
-            lambda transition=transition: self.finish_tab_transition(transition),
-        )
+        if transition == self._tab_transition_generation:
+            self._tab_finish_timer.start(0)
         # A newly inserted pane deliberately waits for its first selected
         # layout before starting.  If the user changes tabs in the same
         # event-loop turn, the original one-shot sees the pane as hidden;
@@ -578,15 +588,9 @@ class WorkspaceTabs:
                 gui_design_interaction_state(preset.id),
             )
             pane = self.active_terminal_pane()
-            if pane is not None:
-                def focus_if_current(pane=pane, transition=transition) -> None:
-                    if transition != self._tab_transition_generation:
-                        return
-                    current = self.tabs.currentWidget()
-                    if current is not None and (current is pane or current.isAncestorOf(pane)):
-                        pane.focus_terminal_input()
-
-                QTimer.singleShot(0, focus_if_current)
+            if pane is not None and transition == self._tab_transition_generation:
+                self._tab_focus_request = (transition, pane)
+                self._tab_focus_timer.start(0)
             return
         self.moba_tab_guard = True
         try:
@@ -600,6 +604,7 @@ class WorkspaceTabs:
 
         if transition != self._tab_transition_generation or not self.tabs.property("terminalTabTransitionActive"):
             return
+        self._tab_finish_timer.stop()
         self.configure_product_connected_chrome()
         self.refresh_moba_left_dock_for_current_tab()
         current = self.tabs.currentWidget()

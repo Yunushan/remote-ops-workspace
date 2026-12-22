@@ -761,8 +761,26 @@ def test_layout_cache_overflow_preserves_distinct_widths():
     fast.feed("\n".join(rows * 2) + "\n")
     assert [len(s) for s in fast._line_styles] == [len(row) for row in rows * 2]
     assert fast._line_styles[0] is fast._line_styles[len(rows)]
-    assert fast._line_styles[-1] is not fast._line_styles[len(rows) - 1]
-    assert not fast._log_layouts
+    assert fast._line_styles[-1] is fast._line_styles[len(rows) - 1]
+    assert len(fast._log_layouts) == 64
+    shared = fast._line_styles[-1]
+    assert fast.append_complete_log((rows[-1] + "\r\n") * 16) == rows[-1]
+    assert fast._line_styles[-1] is shared
+
+
+def test_layout_cache_adapts_after_saturation_without_clearing_all_entries():
+    fast = AnsiTerminalTranscript()
+    rows = ["x" * width for width in range(40, 104)]
+    first_packet = "\r\n".join(rows) + "\r\n"
+    assert fast.append_complete_log(first_packet) == rows[-1]
+    assert len(fast._log_layouts) == len(rows)
+    warm = list(fast._line_styles)
+
+    new_row = "x" * 104
+    assert fast.append_complete_log((new_row + "\r\n") * 16 + first_packet) == rows[-1]
+    assert len(fast._log_layouts) == len(rows)
+    assert all(old is new for old, new in zip(warm, fast._line_styles[-len(rows):], strict=True))
+    assert all(styles is not warm[0] for styles, _ in fast._log_layouts.values())
 
 
 def test_log_layout_reuse_across_packets_survives_edits_and_eviction():

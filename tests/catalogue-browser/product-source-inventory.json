@@ -578,8 +578,8 @@
     },
     {
       "path": "src/remote_ops_workspace/terminal_emulation.py",
-      "sha256": "4f7df47cf666344f4e8465734586fefe36bf7be545996e203616067994012957",
-      "size": 85224
+      "sha256": "54f8210eaa3173ba4f0269b2563b026a05b556fc4ec33e36922a6295b9fd5879",
+      "size": 85465
     },
     {
       "path": "src/remote_ops_workspace/terminal_highlighting.py",

@@ -542,7 +542,7 @@ class AnsiTerminalTranscript:
                 continue
             # A partial line owns its prefix cells and styles. Its first
             # continuation must be appended even if the suffix looks familiar.
-            if not self._line and cache and (cached := cache.get(key)) is not None:
+            if not self._line and (cached := cache.get(key) or packet_layouts.get(key)) is not None:
                 previous_styles, self._style = cached
                 previous_key = key
                 self._lines.append(visible)
@@ -561,13 +561,16 @@ class AnsiTerminalTranscript:
                     self._styles = previous_styles
                 previous_styles = self._styles
                 previous_key = key
+                if cache is layouts and len(layouts) == _LOG_LAYOUT_LIMIT:
+                    oldest = next(iter(layouts))
+                    evicted = layouts.pop(oldest)
+                    # A later row in this packet can still reuse the layout.
+                    if len(packet_layouts) < _LOG_LAYOUT_LIMIT:
+                        packet_layouts[oldest] = evicted
                 if len(cache) < _LOG_LAYOUT_LIMIT:
                     cache[key] = previous_styles, self._style
             self._line_styles.append(self._styles)
             self._styles = []
-        # A full cache starts fresh so new output can replace old shapes.
-        if len(layouts) == _LOG_LAYOUT_LIMIT:
-            layouts.clear()
         self._column = 0
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()

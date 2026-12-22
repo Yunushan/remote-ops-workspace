@@ -225,9 +225,12 @@ class _TerminalActionButton(QToolButton):
             # pixel. Preserve that origin when rasterizing text and borders.
             transform = target.deviceTransform()
             dx, dy = transform.dx() % 1, transform.dy() % 1
+            icon_size = option.iconSize
+            # Value fields can keep the PyQt style option wrapper alive.
+            # Cached faces need only the scalar values used for comparison.
             key = (
-                option.state, option.rect, option.direction, option.palette.cacheKey(),
-                option.text, option.icon.cacheKey(), option.iconSize, option.toolButtonStyle,
+                option.state.value, *option.rect.getRect(), option.direction.value, option.palette.cacheKey(),
+                option.text, option.icon.cacheKey(), icon_size.width(), icon_size.height(), option.toolButtonStyle.value,
                 background.rgba(), scale, dx, dy,
             )
             # A restored window can paint before it regains activation. Keep

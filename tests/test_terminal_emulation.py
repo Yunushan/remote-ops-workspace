@@ -372,6 +372,29 @@ def test_ansi_transcript_editor_exit_discards_full_screen_content() -> None:
     assert restored == "root# "
 
 
+def test_conpty_primary_repaint_starts_after_scrollback() -> None:
+    terminal = AnsiTerminalTranscript(conpty_cursor_addressing=True)
+    terminal.set_screen_size(40, 5)
+    terminal.feed("oldest\r\nolder\r\n1\r\n2\r\n3\r\n4\r\nshell>\x1b[1C")
+    terminal.feed("\x1b[?1049h\x1b[Hfull-screen program")
+    terminal.set_screen_size(40, 6)
+
+    # ConPTY restores the primary viewport with home and a full repaint.
+    assert terminal.feed(
+        "\x1b[?1049l\x1b[?25l\x1b[H1\x1b[K\r\n2\x1b[K\r\n3\x1b[K\r\n4\x1b[K\r\n"
+        "shell>\x1b[K\r\n\x1b[K\x1b[5;7H\x1b[?25h\r\nnext>\x1b[1C"
+    ) == "oldest\nolder\n1\n2\n3\n4\nshell>\nnext>"
+    assert (terminal.cursor_row, terminal.cursor_column) == (7, 6)
+    assert not terminal.primary_reflow
+
+
+def test_conpty_cursor_addressing_can_reach_an_unused_row() -> None:
+    terminal = AnsiTerminalTranscript(conpty_cursor_addressing=True)
+    terminal.set_screen_size(20, 5)
+    terminal.feed("header\x1b[20;40H*")
+    assert terminal.text() == "header\n\n\n\n" + " " * 19 + "*"
+
+
 def test_ansi_transcript_handles_vim_scroll_regions_and_cursor_save_restore() -> None:
     terminal = AnsiTerminalTranscript()
     terminal.set_screen_size(20, 6)

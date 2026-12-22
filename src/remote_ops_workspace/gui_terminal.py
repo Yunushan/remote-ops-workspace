@@ -751,11 +751,13 @@ class TerminalPane(QWidget):
             "terminal vertical scroll bar",
         )
         terminal_scroll_bar.valueChanged.connect(self._on_terminal_scroll_value_changed)
+        transport_backend = getattr(self.process, "transport_backend", None)
         self.terminal_emulator = AnsiTerminalTranscript(
             # Linux delivers the PTY byte stream. ConPTY also emits console
             # repaint frames during resize, which need separate handling.
-            primary_reflow=getattr(self.process, "transport_backend", None) == "linux-pty",
+            primary_reflow=transport_backend == "linux-pty",
             reflow_on_cursor_address=not getattr(self.process, "is_pty", False),
+            conpty_cursor_addressing=transport_backend == "windows-conpty",
         )
         self._terminal_mouse_mode = 0
         self._terminal_mouse_buttons: list[Qt.MouseButton] = []
@@ -1121,6 +1123,15 @@ class TerminalPane(QWidget):
             return
         cell_width, cell_height = self.terminal_cell_size()
         viewport = self.output_viewport.size()
+        if self.terminal_emulator.conpty_cursor_addressing:
+            # Scrollbar policies change during alternate-screen switches.
+            # Keep ConPTY's grid stable so that change does not emit another
+            # console repaint before the primary viewport is restored.
+            viewport = self.output.maximumViewportSize()
+            vertical = _required_gui_value(self.output.verticalScrollBar(), "terminal vertical scroll bar")
+            horizontal = _required_gui_value(self.output.horizontalScrollBar(), "terminal horizontal scroll bar")
+            viewport.setWidth(viewport.width() - vertical.sizeHint().width())
+            viewport.setHeight(viewport.height() - horizontal.sizeHint().height())
         if viewport.isEmpty():
             return
         document = _required_gui_value(self.output.document(), "terminal text document")

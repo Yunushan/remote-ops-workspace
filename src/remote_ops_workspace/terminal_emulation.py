@@ -153,6 +153,7 @@ class AnsiTerminalTranscript:
     max_scrollback_lines: int = 10_000
     primary_reflow: bool = False
     reflow_on_cursor_address: bool = field(default=False, kw_only=True)
+    conpty_cursor_addressing: bool = field(default=False, kw_only=True)
     _lines: list[list[str] | str] = field(default_factory=list)
     _line_styles: list[list[AnsiTextStyle]] = field(default_factory=list)
     _line: list[str] = field(default_factory=list)
@@ -390,6 +391,10 @@ class AnsiTerminalTranscript:
             return
         columns_changed = columns != self._screen_columns
         self._invalidate_render_cache()
+        if self.conpty_cursor_addressing:
+            # When ConPTY grows the grid it can add blank rows underneath the
+            # viewport while keeping the existing top row in place.
+            self._conpty_view_top()
         self._screen_columns = columns
         self._screen_rows = rows
         if self._alternate_screen:
@@ -1213,13 +1218,23 @@ class AnsiTerminalTranscript:
                 min(len(self._lines), (first or 1) - 1),
             )
         elif command in {"H", "f"}:
-            # Bare home is emitted by ``clear`` and remains useful for the
-            # stream transcript.  Keep parameterized primary-screen H/f
-            # conservative; only the bounded alternate screen has a stable
-            # viewport coordinate system for arbitrary addresses.
-            if not values or values in ([0], [1], [0, 0], [1, 1]):
+            if self.conpty_cursor_addressing:
+                row = self._conpty_view_top() + min(self._screen_rows, first or 1) - 1
+                column = (values[1] if len(values) > 1 else 0) or 1
+                for _ in range(row - len(self._lines)):
+                    self._commit_normal_row()
+                self._normal_cursor_row = min(row, len(self._lines))
+                self._column = min(self._screen_columns, column) - 1
+            elif not values or values in ([0], [1], [0, 0], [1, 1]):
+                # A stream transcript without a tracked viewport has no
+                # origin for parameterized cursor addresses.
                 self._normal_cursor_row = 0
                 self._column = 0
+
+    def _conpty_view_top(self) -> int:
+        top = max(self._primary_view_start[0], len(self._lines) + 1 - self._screen_rows)
+        self._primary_view_start = (top, 0)
+        return top
 
     def _save_or_restore_cursor_position(self, *, save: bool) -> None:
         if self._alternate_screen:

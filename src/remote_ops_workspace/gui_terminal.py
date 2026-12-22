@@ -2825,8 +2825,9 @@ class TerminalPane(QWidget):
         if not text:
             return
         last_row = None
+        visible = self.isVisible()
         if (
-            len(text) >= 4096 and not self.isVisible() and self.parentWidget() is not None
+            len(text) >= 4096 and not visible and self.parentWidget() is not None
             and self._terminal_follow_output and not self.output.textCursor().hasSelection()
             and not self._pty_initial_clear_pending and not self._pending_history_rows
             and not self.output.property("terminalTabPaintFrozen")
@@ -2842,12 +2843,14 @@ class TerminalPane(QWidget):
                 self._background_frame_pending = True
                 self.refresh_terminal_input_security(last_row)
                 return
-            transcript = self.terminal_emulator.text()
+            transcript = self.terminal_emulator.text(cache_styles=visible)
         elif self.directory_report_host is None:
-            transcript = self.terminal_emulator.feed(text)
+            transcript = self.terminal_emulator.feed(text, cache_styles=visible)
         else:
             previous = self.remote_directory
-            transcript = self.terminal_emulator.feed(text, directory_report=self.remember_remote_directory)
+            transcript = self.terminal_emulator.feed(
+                text, directory_report=self.remember_remote_directory, cache_styles=visible,
+            )
             if self.remote_directory != previous:
                 self.remoteDirectoryChanged.emit()
         alternate_screen_active = self.terminal_emulator.alternate_screen_active

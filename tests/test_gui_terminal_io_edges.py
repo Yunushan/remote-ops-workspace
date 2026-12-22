@@ -706,7 +706,7 @@ def test_terminal_response_forwarding_clear_link_and_deferred_output_edges(
     monkeypatch.setattr(
         type(pane.terminal_emulator),
         "feed",
-        lambda _self, _text: "\n\nvisible",
+        lambda _self, _text, *, cache_styles=True: "\n\nvisible",
     )
     monkeypatch.setattr(pane, "terminal_startup_context_text", lambda: "")
     monkeypatch.setattr(
@@ -2961,7 +2961,7 @@ def test_remaining_terminal_pipeline_branch_outcomes(
     monkeypatch.setattr(
         type(pane.terminal_emulator),
         "feed",
-        lambda _self, _text: "visible",
+        lambda _self, _text, *, cache_styles=True: "visible",
     )
     monkeypatch.setattr(pane, "is_initial_conpty_screen_clear", lambda _text: False)
     monkeypatch.setattr(pane, "terminal_startup_context_text", lambda: "")
@@ -3612,6 +3612,10 @@ def test_hidden_complete_log_preserves_snapshot_prompt_and_directory_reports(gui
     assert not pane._secret_prompt_active
     assert pane._terminal_snapshot is None and pane.terminal_emulator._text_cache is None
     assert pane._rendered_terminal_text.endswith("healthy\n" * 400)
+    pane.append_process_text("\x1b[34mpartial")
+    assert pane._rendered_terminal_text.endswith("healthy\npartial")
+    assert pane.terminal_emulator._render_rows_cache is None
+    pane.append_process_text("\x1b[0m\r\n")
     for ending in ("Password: \r\n", "Password: \r\n   \r\n"):
         pane.append_process_text(packet + ending)
         assert pane._secret_prompt_active

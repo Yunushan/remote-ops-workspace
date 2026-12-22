@@ -396,7 +396,9 @@ class AnsiTerminalTranscript:
             self._full_redraw_hint = True
             self._resize_alternate_screen(columns_changed=columns_changed)
 
-    def feed(self, text: str, *, directory_report: Callable[[str], None] | None = None) -> str:
+    def feed(
+        self, text: str, *, directory_report: Callable[[str], None] | None = None, cache_styles: bool = True,
+    ) -> str:
         """Apply a stream chunk and return the current transcript text.
 
         Supported SGR styling is retained separately for the Qt renderer.
@@ -462,7 +464,7 @@ class AnsiTerminalTranscript:
                         self._text_cache = previous_text + value
                 else:
                     self._write(char)
-        return self.text()
+        return self.text(cache_styles=cache_styles)
 
     def append_complete_log(self, text: str) -> str | None:
         """Consume complete append-only rows without joining the entire history.

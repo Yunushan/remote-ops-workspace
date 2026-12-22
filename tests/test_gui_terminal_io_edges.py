@@ -3566,6 +3566,10 @@ def test_history_prefix_matches_right_split(text):
         parts = text.rsplit("\n", rows)
         expected = parts[0] + "\n" if len(parts) > rows else ""
         assert _history_prefix_length(text, rows) == len(expected)
+        for end in (0, len(text) // 2, text.rfind("\n") + 1):
+            parts = text[:end].rsplit("\n", rows)
+            expected = parts[0] + "\n" if len(parts) > rows else ""
+            assert _history_prefix_length(text, rows, end=end) == len(expected)
 
 
 def test_benchmark_trace_restores_observers_on_error(gui_window):

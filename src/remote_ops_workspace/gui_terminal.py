@@ -158,9 +158,10 @@ def _terminal_inline_icons() -> list[QIcon]:
     return [QIcon(icon) for icon in icons]
 
 
-def _history_prefix_length(text: str, visible_rows: int) -> int:
-    """Locate the deferred prefix without splitting or copying it before paint."""
-    end = len(text)
+def _history_prefix_length(text: str, visible_rows: int, *, end: int | None = None) -> int:
+    """Locate the deferred prefix without splitting or copying the transcript."""
+    if end is None:
+        end = len(text)
     for _ in range(visible_rows):
         end = text.rfind("\n", 0, end)
         if end < 0:
@@ -3362,7 +3363,9 @@ class TerminalPane(QWidget):
         # incoming data need the complete document before proceeding.
         if batch and rows > self.HISTORY_BATCH_ROWS:
             rows = self.HISTORY_BATCH_ROWS
-            start = len(self._document_text[:end].rsplit("\n", rows + 1)[0]) + 1
+            # This prefix already ends at a newline. Skip that separator
+            # before counting the rows that will be prepended this turn.
+            start = _history_prefix_length(self._document_text, rows + 1, end=end)
             self._history_timer.start(0)
         self._pending_history_end = start
         self._pending_history_rows -= rows

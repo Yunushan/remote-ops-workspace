@@ -1079,6 +1079,7 @@ class TerminalPane(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
+        self._history_timer.stop()
         self._set_pipe_background(True)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -3075,7 +3076,6 @@ class TerminalPane(QWidget):
             edit.endEditBlock()
 
     def render_terminal_transcript(self, transcript: str) -> None:
-        self._restore_terminal_history()
         if bool(self.output.property("terminalTabPaintFrozen")):
             # A live SSH session may deliver a burst while Qt is settling
             # a tab close/switch. Keep emulator state current but avoid
@@ -3096,6 +3096,9 @@ class TerminalPane(QWidget):
             self._rendered_terminal_text = transcript
             self.refresh_terminal_input_security(transcript)
             return
+        # Only an actual document edit needs the pending prefix. A frozen or
+        # hidden viewport can leave that history buffered until it is shown.
+        self._restore_terminal_history()
         previous = self._document_text
         opening_background = self._background_frame_pending
         self._background_frame_pending = False
@@ -3349,7 +3352,10 @@ class TerminalPane(QWidget):
             cursor.endEditBlock()
 
     def _restore_history_batch(self) -> None:
-        self._restore_terminal_history(batch=True)
+        # A hide or transition can occur after the first paint scheduled
+        # this batch. The next visible paint will schedule it again.
+        if self.isVisible() and self.output.updatesEnabled():
+            self._restore_terminal_history(batch=True)
 
     def _restore_terminal_history(self, *, batch: bool = False) -> None:
         """Prepend the unwrapped prefix without disturbing the live viewport."""

@@ -399,7 +399,7 @@ def create_main_window(
             self.tabs.setTabBar(self.moba_tab_bar)
             self.moba_tab_bar.special_tab_handler = self.activate_moba_special_tab
             self.tabs.tab_switch_prepare_handler = self.prepare_tab_transition
-            self.moba_tab_bar.tab_switch_prepare_handler = self.prepare_tab_transition
+            self.moba_tab_bar.tab_switch_prepare_handler = self.prepare_tab_bar_transition
             self.tabs.setObjectName("sessionTabs")
             self.moba_tab_bar.setObjectName("sessionTabBar")
             self.tabs.setTabsClosable(True)

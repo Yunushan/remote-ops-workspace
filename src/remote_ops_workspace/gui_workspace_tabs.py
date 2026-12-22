@@ -188,9 +188,21 @@ class WorkspaceTabs:
             return
         if index == self.tabs.currentIndex():
             return
+        direct_terminals = self._terminal_pair_for_tab_switch(index)
+        generation = self._tab_transition_generation
+        self.prepare_tab_transition(index, direct_terminals=direct_terminals)
+        self.tabs.setCurrentIndex(index)
+        if (
+            direct_terminals is not None and self.tabs.currentWidget() is direct_terminals[1]
+            and self._tab_transition_generation == generation + 1
+        ):
+            # Both terminal layouts already exist. After setCurrentIndex
+            # returns, finish can activate the destination layout directly.
+            self.finish_tab_transition(generation + 1)
+
+    def _terminal_pair_for_tab_switch(self, index: int) -> tuple[TerminalPane, TerminalPane] | None:
         current = self.tabs.currentWidget()
         destination = self.tabs.widget(index)
-        direct_terminals = None
         if (
             isinstance(current, TerminalPane) and isinstance(destination, TerminalPane)
             and current.is_running() and destination.is_running()
@@ -198,17 +210,12 @@ class WorkspaceTabs:
             and not self.tabs.property("terminalTabTransitionActive")
             and not cast(QWidget, self).property("designTransitionActive")
         ):
-            direct_terminals = (current, destination)
-        generation = self._tab_transition_generation
-        self.prepare_tab_transition(index, direct_terminals=direct_terminals)
-        self.tabs.setCurrentIndex(index)
-        if (
-            direct_terminals is not None and self.tabs.currentWidget() is destination
-            and self._tab_transition_generation == generation + 1
-        ):
-            # Both terminal layouts already exist. After setCurrentIndex
-            # returns, finish can activate the destination layout directly.
-            self.finish_tab_transition(generation + 1)
+            return current, destination
+        return None
+
+    def prepare_tab_bar_transition(self, index: int) -> None:
+        """Scope a tab-bar press to its known terminal destination when possible."""
+        self.prepare_tab_transition(index, direct_terminals=self._terminal_pair_for_tab_switch(index))
 
     def add_workspace_tab(self, widget: QWidget, title: str, *, select: bool = True, role: str = "session") -> int:
         widget.setProperty("tabRole", role)

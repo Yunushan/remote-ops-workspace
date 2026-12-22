@@ -717,6 +717,55 @@ def test_scoped_paint_guard_releases_after_source_pane_is_deleted(gui_window) ->
     assert window._direct_terminal_paint_pair is None
 
 
+@pytest.mark.parametrize("destination_running", [True, False])
+def test_mouse_tab_switch_freezes_only_the_running_panes(gui_window, monkeypatch, destination_running) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.set_design_preset("native")
+    window.show()
+    panes = [
+        window.new_terminal_pane(TerminalPanePlan(title=title, command=[], source="test"), autostart=False)
+        for title in ("source", "destination", "unrelated")
+    ]
+    first, second, background = panes
+    indices = [window.add_workspace_tab(pane, title, select=False, role="terminal")
+               for pane, title in zip(panes, ("source", "destination", "unrelated"), strict=True)]
+    window.tabs.setCurrentIndex(indices[0])
+    app.processEvents()
+    bar = window.tabs.tabBar()
+    assert bar is not None
+    clicked = bar.tabRect(indices[1]).center()
+    assert bar.rect().contains(clicked)
+    observations = []
+
+    def observe(index: int) -> None:
+        if index == indices[1]:
+            observations.append(tuple(bool(pane.output.property("terminalTabPaintFrozen")) for pane in panes))
+            second.append_text("clicked-terminal-output\n")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "is_running", lambda: True)
+        patch.setattr(second, "is_running", lambda: destination_running)
+        window.tabs.currentChanged.connect(observe)
+        try:
+            QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=clicked)
+            assert window.tabs.currentWidget() is second
+            assert observations == [(True, True, not destination_running)]
+            app.processEvents()
+        finally:
+            window.tabs.currentChanged.disconnect(observe)
+
+    assert "clicked-terminal-output" in second.output.toPlainText()
+    assert all(not pane.output.property("terminalTabPaintFrozen") for pane in panes)
+    assert window._direct_terminal_paint_pair is None
+    assert not window.tabs.property("terminalTabTransitionActive")
+    assert background.output.updatesEnabled()
+
+
 def test_new_terminal_tab_starts_after_transition_guard_releases(gui_window) -> None:
     import sys
     import time

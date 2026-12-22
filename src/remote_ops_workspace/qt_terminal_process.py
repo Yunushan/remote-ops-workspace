@@ -861,6 +861,8 @@ class QtHiddenProcess(QObject):
             self._pending_start = None
             self._pending_start_input.clear()
             self._pending_start_close_write = False
+        with self._write_condition:
+            self._write_condition.notify_all()
         with self._buffer_lock:
             self._stdout.clear()
             self._stderr.clear()
@@ -1038,18 +1040,19 @@ class QtHiddenProcess(QObject):
         if stream is None:
             return
         try:
-            while generation == self._generation and not self._disposed:
-                try:
-                    item = write_queue.get(timeout=0.1)
-                except queue.Empty:
-                    with self._write_condition:
-                        should_close = (
-                            self._write_close_requested
-                            and self._pending_write_bytes == 0
-                        )
-                    if should_close or process.poll() is not None:
+            while True:
+                with self._write_condition:
+                    if generation != self._generation or self._disposed:
                         break
-                    continue
+                    try:
+                        item = write_queue.get_nowait()
+                    except queue.Empty:
+                        if self._write_close_requested:
+                            break
+                        # Input, closure, and the process waiter all notify this
+                        # condition. Idle sessions need no timed process poll.
+                        self._write_condition.wait()
+                        continue
                 if item is _WRITE_CLOSE:
                     break
                 if not isinstance(item, bytes):
@@ -1311,7 +1314,9 @@ class QtHiddenProcess(QObject):
         try:
             signal = getattr(self, name)
         except (AttributeError, RuntimeError):
-            self._disposed = True
+            with self._write_condition:
+                self._disposed = True
+                self._write_condition.notify_all()
             return
         self._emit_signal(signal, *arguments)
 
@@ -1321,7 +1326,9 @@ class QtHiddenProcess(QObject):
         try:
             signal.emit(*arguments)
         except (AttributeError, RuntimeError):
-            self._disposed = True
+            with self._write_condition:
+                self._disposed = True
+                self._write_condition.notify_all()
 
     def readAllStandardOutput(self) -> bytes:  # noqa: N802
         return self.readStandardOutput(len(self._stdout))
@@ -1405,6 +1412,7 @@ class QtHiddenProcess(QObject):
                 self.setProperty("terminalTransportInputBackpressure", True)
                 return -1
             self._pending_write_bytes += len(data)
+            self._write_condition.notify_all()
             self.setProperty("terminalTransportInputQueuedBytes", self._pending_write_bytes)
             self.setProperty("terminalTransportInputBackpressure", False)
             return len(data)

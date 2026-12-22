@@ -755,50 +755,52 @@ def test_hidden_writer_handles_absent_stale_and_control_items() -> None:
     )
     assert closing_stream.closed.is_set()
 
-    process._write_close_requested = False
-    exited_stream = _FakeStream()
-    process._write_main(
-        _FakeProcess(stdin=exited_stream, poll_result=0),
-        4,
-        qt_terminal_process.queue.Queue(),
-    )
-    assert exited_stream.closed.is_set()
     process.close()
 
 
-def test_hidden_writer_waits_briefly_when_child_is_alive_and_queue_is_empty() -> None:
+@pytest.mark.parametrize("shutdown", ["close-channel", "child-exit", "dispose"])
+def test_hidden_writer_wakes_for_input_and_shutdown(qt_app, monkeypatch, shutdown: str) -> None:
     process = QtHiddenProcess()
-    process._generation = 4
-    process._disposed = False
-    process._write_close_requested = False
-
-    class EmptyOnceQueue:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def get(self, timeout: float):
-            self.calls += 1
-            if self.calls == 1:
-                raise qt_terminal_process.queue.Empty
-            raise AssertionError("writer should stop after the idle iteration")
-
-        def get_nowait(self):
-            raise qt_terminal_process.queue.Empty
-
-    write_queue = EmptyOnceQueue()
+    process._generation = process._write_generation = 4
+    process._state = qt_terminal_process.QProcess.ProcessState.Running
     stream = _FakeStream()
-    child = _FakeProcess(stdin=stream, poll_result=None)
+    child = _FakeProcess(stdin=stream)
+    process._process = child
+    idle = threading.Event()
+    flushed = threading.Event()
+    await_notification = process._write_condition.wait
+    timeouts: list[float | None] = []
 
-    def idle_get(timeout: float):
-        write_queue.calls += 1
-        if write_queue.calls == 1:
-            process._disposed = True
-            raise qt_terminal_process.queue.Empty
-        raise AssertionError("writer should stop after the idle iteration")
+    def observe_wait(timeout: float | None = None) -> bool:
+        timeouts.append(timeout)
+        idle.set()
+        return await_notification(timeout)
 
-    write_queue.get = idle_get
-    process._write_main(child, 4, write_queue)
-    assert stream.closed.is_set()
+    monkeypatch.setattr(process._write_condition, "wait", observe_wait)
+    monkeypatch.setattr(stream, "flush", flushed.set)
+    writer = threading.Thread(
+        target=process._write_main,
+        args=(child, 4, process._write_queue),
+        daemon=True,
+    )
+    writer.start()
+    try:
+        assert idle.wait(2.0)
+        assert process.write(b"payload") == 7
+        assert flushed.wait(2.0)
+        if shutdown == "close-channel":
+            process.closeWriteChannel()
+        elif shutdown == "child-exit":
+            process._wait_for_process(child, 4, [], process._finished_event)
+        else:
+            process.close()
+        writer.join(2.0)
+        assert not writer.is_alive()
+        assert stream.closed.is_set() and stream.writes == [b"payload"]
+        assert timeouts and all(timeout is None for timeout in timeouts)
+    finally:
+        process.close()
+        writer.join(2.0)
 
 
 def test_hidden_writer_reports_active_errors_and_drains_queue() -> None:

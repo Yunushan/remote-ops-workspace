@@ -20,6 +20,7 @@ from scripts.linux_frozen_runpaths import TOOLCACHE_LIB  # noqa: E402
 
 # Package names shared by the supported Debian and Ubuntu builders.
 LIBRARY_PACKAGES = {
+    "libaudit.so.1": "libaudit1",
     "libavahi-client.so.3": "libavahi-client3",
     "libavahi-common.so.3": "libavahi-common3",
     "libcom_err.so.2": "libcom-err2",
@@ -30,6 +31,7 @@ LIBRARY_PACKAGES = {
     "libk5crypto.so.3": "libk5crypto3",
     "libkrb5.so.3": "libkrb5-3",
     "libpam.so.0": "libpam0g",
+    "libpcre2-8.so.0": "libpcre2-8-0",
     "libselinux.so.1": "libselinux1",
     "libssl.so.3": "libssl3t64",
     "libstdc++.so.6": "libstdc++6",

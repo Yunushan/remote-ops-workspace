@@ -1454,7 +1454,9 @@ def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monk
     assert not pane.output.live_frame_pending
 
 
-@pytest.mark.parametrize("action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll", "hide", "freeze"])
+@pytest.mark.parametrize(
+    "action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll", "hide", "freeze", "thaw"],
+)
 def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     app, window = gui_window
     pane = _new_pane(window)
@@ -1508,6 +1510,15 @@ def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     elif action == "search":
         assert window.find_in_text_widget(pane.output, "oldest")
         assert pane.output.textCursor().selectedText() == "oldest"
+    elif action == "thaw":
+        pane.set_terminal_paint_frozen(True)
+        pane.append_process_text("new-tail\r\n")
+        expected += "new-tail\n"
+        assert pane._pending_history_rows
+        pane.set_terminal_paint_frozen(False)
+        assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
+        assert pane.output.document().lastBlock().previous().text() == "new-tail"
+        assert window.find_in_text_widget(pane.output, "oldest")
     elif action == "scroll":
         bar = pane.output.verticalScrollBar()
         target = bar.maximum() - 5

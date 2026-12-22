@@ -23,7 +23,6 @@ _OUTPUT_EOF_DRAIN_TIMEOUT_SECONDS = 2.0
 _FORCED_TERMINATION_TIMEOUT_SECONDS = 2.0
 _SESSION_CLOSE_TIMEOUT_SECONDS = 0.5
 _HIDDEN_OUTPUT_HIGH_WATER_BYTES = 4 * 1024 * 1024
-_HIDDEN_OUTPUT_LOW_WATER_BYTES = 1 * 1024 * 1024
 _HIDDEN_INPUT_HIGH_WATER_BYTES = 1 * 1024 * 1024
 _HIDDEN_INPUT_QUEUE_MAX_ITEMS = 128
 _OUTPUT_READ_CHUNK_BYTES = 64 * 1024
@@ -1134,7 +1133,7 @@ class QtHiddenProcess(QObject):
                                 available = limit - len(target)
                             if not self._output_paused and available > 0:
                                 break
-                            self._output_pause_condition.wait(timeout=0.1)
+                            self._output_pause_condition.wait()
                         if generation != self._generation or self._disposed:
                             break
                     payload = stream.read(min(_OUTPUT_READ_CHUNK_BYTES, available))
@@ -1314,9 +1313,7 @@ class QtHiddenProcess(QObject):
         try:
             signal = getattr(self, name)
         except (AttributeError, RuntimeError):
-            with self._write_condition:
-                self._disposed = True
-                self._write_condition.notify_all()
+            self._retire_signal_target()
             return
         self._emit_signal(signal, *arguments)
 
@@ -1326,9 +1323,15 @@ class QtHiddenProcess(QObject):
         try:
             signal.emit(*arguments)
         except (AttributeError, RuntimeError):
-            with self._write_condition:
-                self._disposed = True
-                self._write_condition.notify_all()
+            self._retire_signal_target()
+
+    def _retire_signal_target(self) -> None:
+        """Wake both workers when the owning Qt object cannot receive signals."""
+        with self._output_pause_condition:
+            self._disposed = True
+            self._output_pause_condition.notify_all()
+        with self._write_condition:
+            self._write_condition.notify_all()
 
     def readAllStandardOutput(self) -> bytes:  # noqa: N802
         return self.readStandardOutput(len(self._stdout))
@@ -1345,13 +1348,11 @@ class QtHiddenProcess(QObject):
     def _read_output(self, buffer: bytearray, max_bytes: int) -> bytes:
         with self._buffer_lock:
             before = len(buffer)
-            # The reader waits when its buffer reaches the active limit.
-            # A smaller hidden limit must regain capacity before the usual
-            # low-water mark applies. Limit and pause changes wake it separately.
+            # Wake a full reader as soon as capacity becomes available.
+            # Changes to its limit or pause state notify it separately.
             limit = _HIDDEN_OUTPUT_HIGH_WATER_BYTES if self._output_draining else self._read_ahead_limit
-            resume_at = min(_HIDDEN_OUTPUT_LOW_WATER_BYTES, limit - 1)
             payload = _take_buffer_prefix(buffer, max_bytes)
-            should_resume = len(buffer) <= resume_at < before
+            should_resume = len(buffer) < limit <= before
         if should_resume:
             with self._output_pause_condition:
                 self._output_pause_condition.notify_all()

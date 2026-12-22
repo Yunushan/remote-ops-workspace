@@ -24,27 +24,28 @@ def qt_app():
 
 @pytest.mark.parametrize("channel", ["Output", "Error"])
 @pytest.mark.parametrize("mode", ["hidden", "visible", "shutdown"])
-def test_pipe_reader_wakes_only_when_a_read_crosses_its_resume_threshold(qt_app, monkeypatch, channel, mode):
+@pytest.mark.parametrize("at_capacity", [False, True])
+def test_pipe_reader_wakes_only_when_capacity_returns(qt_app, monkeypatch, channel, mode, at_capacity):
     monkeypatch.setattr(qt_terminal_process, "_HIDDEN_OUTPUT_HIGH_WATER_BYTES", 16)
-    monkeypatch.setattr(qt_terminal_process, "_HIDDEN_OUTPUT_LOW_WATER_BYTES", 4)
     process = QtHiddenProcess()
     process.set_read_ahead_limit(4 if mode != "visible" else 16)
     if mode == "shutdown":
         process._resume_output_reader_after_shutdown()
     buffer = process._stdout if channel == "Output" else process._stderr
     read = getattr(process, f"readStandard{channel}")
-    buffer.extend(b"ABCDEFG")
+    limit = 4 if mode == "hidden" else 16
+    data = bytes(range(limit if at_capacity else limit - 1))
+    buffer.extend(data)
     wakes = []
     with monkeypatch.context() as m:
         m.setattr(process._output_pause_condition, "notify_all", lambda: wakes.append(len(buffer)))
         assert read(0) == b""
         assert wakes == []
-        assert read(3) == b"ABC"
-        assert wakes == ([] if mode == "hidden" else [4])
-        assert read(1) == b"D"
-        assert read(99) == b"EFG"
+        assert read(1) == data[:1]
+        assert wakes == ([limit - 1] if at_capacity else [])
+        assert read(99) == data[1:]
         assert read(1) == b""
-        assert wakes == ([3] if mode == "hidden" else [4])
+        assert wakes == ([limit - 1] if at_capacity else [])
     process.close()
 
 
@@ -54,22 +55,32 @@ def test_hidden_pipe_resumes_after_consuming_bytes_at_the_limit(qt_app, monkeypa
     process.set_read_ahead_limit(8)
     process._stdout.extend(b"prefix")
     sleeping = threading.Event()
+    sleeping_again = threading.Event()
     wait = process._output_pause_condition.wait
+    waits = 0
 
-    def wait_for_signal(*, timeout):
-        sleeping.set()
+    def wait_for_signal(timeout=None):
+        nonlocal waits
+        assert timeout is None
+        waits += 1
+        if waits == 1:
+            sleeping.set()
+        else:
+            sleeping_again.set()
         return wait()
 
     monkeypatch.setattr(process._output_pause_condition, "wait", wait_for_signal)
-    stream = _FakeStream(reads=(b"ab", b"tail", b""))
+    stream = _FakeStream(reads=(b"ab", b"t", b""))
     reader = process._start_reader(stream, process._stdout, "stdout", 1)
     assert reader is not None
     try:
         assert sleeping.wait(2)
-        assert process.readStandardOutput(6) == b"prefix"
+        assert process.readStandardOutput(1) == b"p"
+        assert sleeping_again.wait(2)
+        assert process.readStandardOutput(1) == b"r"
         reader.join(timeout=2)
         assert not reader.is_alive()
-        assert process.readAllStandardOutput() == b"abtail"
+        assert process.readAllStandardOutput() == b"efixabt"
     finally:
         process.close()
         reader.join(timeout=2)
@@ -874,7 +885,7 @@ def test_hidden_reader_handles_missing_stale_and_normal_streams() -> None:
     process.close()
 
 
-@pytest.mark.parametrize("action", ["activate", "shutdown"])
+@pytest.mark.parametrize("action", ["activate", "shutdown", "deleted-signal-target"])
 def test_hidden_reader_lifts_early_limit_for_activation_and_eof(action, monkeypatch):
     process = QtHiddenProcess()
     process._generation = 1
@@ -882,7 +893,8 @@ def test_hidden_reader_lifts_early_limit_for_activation_and_eof(action, monkeypa
     waiting = threading.Event()
     wait = process._output_pause_condition.wait
 
-    def observed_wait(timeout):
+    def observed_wait(timeout=None):
+        assert timeout is None
         waiting.set()
         return wait(timeout)
 
@@ -903,6 +915,8 @@ def test_hidden_reader_lifts_early_limit_for_activation_and_eof(action, monkeypa
         assert target == b"prefixab" and requests == [2]
         if action == "activate":
             process.set_read_ahead_limit(32)
+        elif action == "deleted-signal-target":
+            process._emit_named_signal("_missing_signal")
         else:
             process.setOutputPaused(True)
             process._resume_output_reader_after_shutdown()
@@ -910,10 +924,13 @@ def test_hidden_reader_lifts_early_limit_for_activation_and_eof(action, monkeypa
             assert not process._output_paused
         reader.join(timeout=2)
         assert stream.closed.is_set()
-        assert target == b"prefixabtail"
-        assert requests[1] == (
-            24 if action == "activate" else qt_terminal_process._OUTPUT_READ_CHUNK_BYTES
-        )
+        if action == "deleted-signal-target":
+            assert target == b"prefixab" and requests == [2]
+        else:
+            assert target == b"prefixabtail"
+            assert requests[1] == (
+                24 if action == "activate" else qt_terminal_process._OUTPUT_READ_CHUNK_BYTES
+            )
     finally:
         process.close()
 
@@ -1329,15 +1346,11 @@ def test_hidden_notification_dispatch_and_deleted_owner_guards() -> None:
 
 def test_hidden_buffer_reads_and_pause_transitions() -> None:
     process = QtHiddenProcess()
-    process._stdout.extend(
-        b"x" * (qt_terminal_process._HIDDEN_OUTPUT_LOW_WATER_BYTES + 2)
-    )
+    process._stdout.extend(b"xxx")
     assert process.readStandardOutput(1) == b"x"
     assert process.readAllStandardOutput().startswith(b"x")
 
-    process._stderr.extend(
-        b"y" * (qt_terminal_process._HIDDEN_OUTPUT_LOW_WATER_BYTES + 2)
-    )
+    process._stderr.extend(b"yyy")
     assert process.readStandardError(1) == b"y"
     assert process.readAllStandardError().startswith(b"y")
 

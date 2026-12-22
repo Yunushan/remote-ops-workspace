@@ -783,6 +783,19 @@ def test_layout_cache_adapts_after_saturation_without_clearing_all_entries():
     assert all(styles is not warm[0] for styles, _ in fast._log_layouts.values())
 
 
+def test_compact_eviction_preserves_rows_when_packet_cache_is_full():
+    fast = AnsiTerminalTranscript()
+    wide = ["w" * width for width in range(257, 322)]
+    compact = ["c" * width for width in range(1, 67)]
+    rows = wide + compact + wide
+    assert fast.append_complete_log("\r\n".join(rows) + "\r\n") == rows[-1]
+    assert fast.text() == "\n".join(rows) + "\n"
+    assert [len(styles) for styles in fast._line_styles] == [len(row) for row in rows]
+    assert len(fast._log_layouts) == 64
+    assert fast._line_styles[0] is fast._line_styles[-len(wide)]
+    assert fast._line_styles[len(wide) - 1] is not fast._line_styles[-1]
+
+
 def test_log_layout_reuse_across_packets_survives_edits_and_eviction():
     class Streaming(AnsiTerminalTranscript):
         def _append_log_rows(self, *args):

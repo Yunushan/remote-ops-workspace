@@ -158,9 +158,10 @@ def _terminal_inline_icons() -> list[QIcon]:
     return [QIcon(icon) for icon in icons]
 
 
-def _history_prefix_length(text: str, visible_rows: int) -> int:
-    """Locate the deferred prefix without splitting or copying it before paint."""
-    end = len(text)
+def _history_prefix_length(text: str, visible_rows: int, *, end: int | None = None) -> int:
+    """Locate the deferred prefix without splitting or copying the transcript."""
+    if end is None:
+        end = len(text)
     for _ in range(visible_rows):
         end = text.rfind("\n", 0, end)
         if end < 0:
@@ -1028,7 +1029,9 @@ class TerminalPane(QWidget):
         if not frozen:
             pending_transcript = self._pending_terminal_transcript
             self._pending_terminal_transcript = None
-            if pending_transcript is not None:
+            if pending_transcript is not None and self._pending_history_rows:
+                self.render_terminal_transcript(pending_transcript, resume_history=True)
+            elif pending_transcript is not None:
                 self.render_terminal_transcript(pending_transcript)
             # Output may have arrived while painting was suppressed. One
             # queued repaint exposes the already-rendered transcript after
@@ -1078,6 +1081,7 @@ class TerminalPane(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         super().hideEvent(event)
+        self._history_timer.stop()
         self._set_pipe_background(True)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -3073,8 +3077,7 @@ class TerminalPane(QWidget):
         finally:
             edit.endEditBlock()
 
-    def render_terminal_transcript(self, transcript: str) -> None:
-        self._restore_terminal_history()
+    def render_terminal_transcript(self, transcript: str, *, resume_history: bool = False) -> None:
         if bool(self.output.property("terminalTabPaintFrozen")):
             # A live SSH session may deliver a burst while Qt is settling
             # a tab close/switch. Keep emulator state current but avoid
@@ -3095,8 +3098,16 @@ class TerminalPane(QWidget):
             self._rendered_terminal_text = transcript
             self.refresh_terminal_input_security(transcript)
             return
+        # Only an actual document edit needs the pending prefix. A frozen or
+        # hidden viewport can leave that history buffered until it is shown.
+        rebuild_pending_history = bool(
+            resume_history and transcript != self._document_text and self.isVisible()
+            and self._can_defer_history(transcript, self.terminal_emulator.alternate_screen_active)
+        )
+        if not rebuild_pending_history:
+            self._restore_terminal_history()
         previous = self._document_text
-        opening_background = self._background_frame_pending
+        opening_background = self._background_frame_pending or rebuild_pending_history
         self._background_frame_pending = False
         self._rendered_terminal_text = transcript
         selected_cursor = self.output.textCursor()
@@ -3184,8 +3195,15 @@ class TerminalPane(QWidget):
         self.output.setUpdatesEnabled(False)
         try:
             if alternate_changes is None:
+                if rebuild_pending_history:
+                    # Rebuild the visible tail from the new frame directly.
+                    # Restoring the old prefix first would lay it out twice.
+                    self._history_timer.stop()
+                    self._pending_history_rows = 0
+                    self._pending_history_end = 0
                 self._replace_terminal_document(
-                    transcript, previous, full_redraw_hint, alternate_screen_active, start_row, opening_background
+                    transcript, previous, full_redraw_hint or rebuild_pending_history,
+                    alternate_screen_active, start_row, opening_background,
                 )
             else:
                 self._patch_alternate_screen(alternate_changes)
@@ -3266,6 +3284,13 @@ class TerminalPane(QWidget):
         self.update_remote_cursor_overlay(transcript)
         self.refresh_terminal_input_security(transcript)
 
+    def _can_defer_history(self, transcript: str, alternate_screen_active: bool) -> bool:
+        return (
+            not alternate_screen_active and not self.terminal_emulator.primary_reflow
+            and self._terminal_follow_output and not self.output.textCursor().hasSelection()
+            and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
+        )
+
     def _replace_terminal_document(
         self,
         transcript: str,
@@ -3325,9 +3350,7 @@ class TerminalPane(QWidget):
             # built-in syntax rules never cross a hard line break.
             if (
                 (opening_background or (append_only and len(fragment_source) >= 4096))
-                and not alternate_screen_active and not self.terminal_emulator.primary_reflow
-                and self._terminal_follow_output and not self.output.textCursor().hasSelection()
-                and transcript.isascii() and self.syntax_rules == default_terminal_syntax_rules()
+                and self._can_defer_history(transcript, alternate_screen_active)
             ):
                 # Live appends already have a laid-out viewport. A tab being
                 # opened may still resize, so keep its larger initial margin.
@@ -3348,7 +3371,10 @@ class TerminalPane(QWidget):
             cursor.endEditBlock()
 
     def _restore_history_batch(self) -> None:
-        self._restore_terminal_history(batch=True)
+        # A hide or transition can occur after the first paint scheduled
+        # this batch. The next visible paint will schedule it again.
+        if self.isVisible() and self.output.updatesEnabled():
+            self._restore_terminal_history(batch=True)
 
     def _restore_terminal_history(self, *, batch: bool = False) -> None:
         """Prepend the unwrapped prefix without disturbing the live viewport."""
@@ -3362,7 +3388,9 @@ class TerminalPane(QWidget):
         # incoming data need the complete document before proceeding.
         if batch and rows > self.HISTORY_BATCH_ROWS:
             rows = self.HISTORY_BATCH_ROWS
-            start = len(self._document_text[:end].rsplit("\n", rows + 1)[0]) + 1
+            # This prefix already ends at a newline. Skip that separator
+            # before counting the rows that will be prepended this turn.
+            start = _history_prefix_length(self._document_text, rows + 1, end=end)
             self._history_timer.start(0)
         self._pending_history_end = start
         self._pending_history_rows -= rows

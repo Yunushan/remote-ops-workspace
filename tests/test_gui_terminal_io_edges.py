@@ -1454,7 +1454,9 @@ def test_live_output_presents_unpainted_batch_before_next_flush(gui_window, monk
     assert not pane.output.live_frame_pending
 
 
-@pytest.mark.parametrize("action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll"])
+@pytest.mark.parametrize(
+    "action", ["timer", "search", "copy", "select", "append", "clear", "close", "scroll", "hide", "freeze", "thaw"],
+)
 def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     app, window = gui_window
     pane = _new_pane(window)
@@ -1468,6 +1470,8 @@ def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
     expected = pane.terminal_emulator.text()
     window.tabs.setCurrentIndex(index)
     pane.set_terminal_paint_frozen(False)
+    app.processEvents()
+    assert pane.output.updatesEnabled()
     assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
     assert pane.output.document().lastBlock().previous().text() == "latest"
     from PyQt6.QtGui import QPaintEvent
@@ -1481,9 +1485,40 @@ def test_progressive_terminal_history_is_lossless(gui_window, action) -> None:
         while pane._pending_history_rows:
             pane._restore_history_batch()
         assert pane.output.verticalScrollBar().value() == pane.output.verticalScrollBar().maximum()
+    elif action in {"hide", "freeze"}:
+        remaining = pane._pending_history_rows
+        assert remaining > 0
+        if action == "hide":
+            window.tabs.setCurrentIndex(window.tabs.count() - 1)
+            assert not pane.isVisible()
+            assert not pane._history_timer.isActive()
+        else:
+            pane.set_terminal_paint_frozen(True)
+            pane.render_terminal_transcript(expected)
+        pane._restore_history_batch()
+        assert pane._pending_history_rows == remaining
+        if action == "hide":
+            window.tabs.setCurrentIndex(index)
+            pane.set_terminal_paint_frozen(False)
+            app.processEvents()
+            pane.eventFilter(pane.output_viewport, QPaintEvent(pane.output_viewport.rect()))
+            assert pane._history_timer.isActive()
+            while pane._pending_history_rows:
+                pane._restore_history_batch()
+        else:
+            pane.set_terminal_paint_frozen(False)
     elif action == "search":
         assert window.find_in_text_widget(pane.output, "oldest")
         assert pane.output.textCursor().selectedText() == "oldest"
+    elif action == "thaw":
+        pane.set_terminal_paint_frozen(True)
+        pane.append_process_text("new-tail\r\n")
+        expected += "new-tail\n"
+        assert pane._pending_history_rows
+        pane.set_terminal_paint_frozen(False)
+        assert pane._pending_history_rows > pane.HISTORY_BATCH_ROWS
+        assert pane.output.document().lastBlock().previous().text() == "new-tail"
+        assert window.find_in_text_widget(pane.output, "oldest")
     elif action == "scroll":
         bar = pane.output.verticalScrollBar()
         target = bar.maximum() - 5
@@ -3566,6 +3601,10 @@ def test_history_prefix_matches_right_split(text):
         parts = text.rsplit("\n", rows)
         expected = parts[0] + "\n" if len(parts) > rows else ""
         assert _history_prefix_length(text, rows) == len(expected)
+        for end in (0, len(text) // 2, text.rfind("\n") + 1):
+            parts = text[:end].rsplit("\n", rows)
+            expected = parts[0] + "\n" if len(parts) > rows else ""
+            assert _history_prefix_length(text, rows, end=end) == len(expected)
 
 
 def test_benchmark_trace_restores_observers_on_error(gui_window):

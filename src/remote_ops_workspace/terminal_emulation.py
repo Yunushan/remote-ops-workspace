@@ -505,7 +505,10 @@ class AnsiTerminalTranscript:
         # Compact rows copy their styles before an edit. The same ANSI
         # layout can therefore serve many packets without keeping log text.
         layouts = self._log_layouts
-        keep_layouts = True
+        packet_layouts: dict[
+            tuple[AnsiTextStyle, int, tuple[tuple[int, str], ...]],
+            tuple[list[AnsiTextStyle], AnsiTextStyle],
+        ] = {}
         previous_key = None
         previous_row = None
         previous_text_row = ""
@@ -529,6 +532,8 @@ class AnsiTerminalTranscript:
             # The previous exit style is already active on a cache hit.
             runs = tuple((m.start(), m[1]) for m in _SGR_RUN.finditer(row)) if "\x1b" in row else ()
             key = self._style, len(visible), runs
+            # Keep unusually wide or dense layouts only inside this packet.
+            cache = packet_layouts if key[1] > 256 or len(runs) > 8 else layouts
             previous_row = row
             previous_text_row = visible
             if previous_styles is not None and key == previous_key:
@@ -537,7 +542,7 @@ class AnsiTerminalTranscript:
                 continue
             # A partial line owns its prefix cells and styles. Its first
             # continuation must be appended even if the suffix looks familiar.
-            if not self._line and layouts and (cached := layouts.get(key)) is not None:
+            if not self._line and cache and (cached := cache.get(key)) is not None:
                 previous_styles, self._style = cached
                 previous_key = key
                 self._lines.append(visible)
@@ -556,15 +561,12 @@ class AnsiTerminalTranscript:
                     self._styles = previous_styles
                 previous_styles = self._styles
                 previous_key = key
-                if len(layouts) < _LOG_LAYOUT_LIMIT:
-                    layouts[key] = previous_styles, self._style
-                    if len(visible) > 256 or len(runs) > 8:
-                        keep_layouts = False
+                if len(cache) < _LOG_LAYOUT_LIMIT:
+                    cache[key] = previous_styles, self._style
             self._line_styles.append(self._styles)
             self._styles = []
-        # Limit unusually wide or dense layouts to the current packet.
-        # A full cache also starts fresh so new output can replace old shapes.
-        if not keep_layouts or len(layouts) == _LOG_LAYOUT_LIMIT:
+        # A full cache starts fresh so new output can replace old shapes.
+        if len(layouts) == _LOG_LAYOUT_LIMIT:
             layouts.clear()
         self._column = 0
         self._normal_cursor_row = len(self._lines)

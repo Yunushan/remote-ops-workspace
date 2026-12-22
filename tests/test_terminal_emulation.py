@@ -837,6 +837,21 @@ def test_large_log_layouts_are_released_at_the_packet_boundary(row):
     assert not fast._log_layouts
 
 
+@pytest.mark.parametrize("large", ["a" * 320, "\x1b[4m\x1b[24m" * 9 + "wide"])
+def test_large_log_layouts_preserve_the_compact_cache(large):
+    model = AnsiTerminalTranscript()
+    compact = "\x1b[32mshort\x1b[0m\r\n"
+    packet = (compact + large + "\r\n") * 24
+    assert model.append_complete_log(packet) is not None
+    short_styles, large_styles = model._line_styles[:2]
+    assert model._line_styles[3] is large_styles
+
+    assert model.append_complete_log(packet) is not None
+    assert model._line_styles[48] is short_styles
+    assert model._line_styles[49] is not large_styles
+    assert model.styled_fragments()[0].style.foreground == ANSI_16_COLOR_PALETTE[2]
+
+
 def test_complete_log_retains_only_rows_until_text_requested():
     fast = AnsiTerminalTranscript(max_scrollback_lines=80)
     normal = AnsiTerminalTranscript(max_scrollback_lines=80)

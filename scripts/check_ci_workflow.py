@@ -293,6 +293,35 @@ def check_parallel_test_jobs(workflow: str) -> list[str]:
     return errors
 
 
+def check_compatibility_matrix(block: str) -> list[str]:
+    """Allow only the documented PR reductions. Pushes keep every supported pair."""
+    hosts = ("macos-15-intel", "macos-26-intel", "macos-15", "macos-26")
+    axes = (
+        "        os: [ubuntu-latest, windows-2025-vs2026, " + ", ".join(hosts) + "]",
+        '        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]',
+        '        event: ["${{ github.event_name }}"]',
+    )
+    matrix = block.partition("      matrix:\n")[2].partition("        include:\n")[0]
+    lines = [line for line in matrix.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    if lines[:4] != [*axes, "        exclude:"]:
+        return ["ci test matrix must retain all host, Python and event axes"]
+    legacy = {(host, version) for host in hosts[1:] for version in ("3.10", "3.11")}
+    pr_keep = {("macos-15-intel", "3.10"), ("macos-26", "3.12")}
+    expected = {
+        f'          - {{os: {host}, python-version: "{version}"}}'
+        for host, version in legacy
+    }
+    expected.update(
+        f'          - {{os: {host}, python-version: "{version}", event: pull_request}}'
+        for host in hosts
+        for version in ("3.10", "3.11", "3.12", "3.13", "3.14")
+        if (host, version) not in legacy | pr_keep
+    )
+    if sorted(lines[4:]) != sorted(expected):
+        return ["ci test matrix exclusions must preserve main and the six macOS PR rows"]
+    return []
+
+
 def check_test_job(workflow: str) -> list[str]:
     errors: list[str] = []
     block = workflow_job_block(workflow, "test")
@@ -315,10 +344,7 @@ def check_test_job(workflow: str) -> list[str]:
     for version in ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15"):
         if f'"{version}"' not in block:
             errors.append(f"ci test matrix missing Python {version}")
-    for os_name in ("macos-26-intel", "macos-15", "macos-26"):
-        for version in ("3.12", "3.13", "3.14", "3.15"):
-            if not workflow_includes_matrix_entry(block, os_name=os_name, python_version=version):
-                errors.append(f"ci test matrix missing macOS smoke row: {os_name} Python {version}")
+    errors.extend(check_compatibility_matrix(block))
     for os_name in ("ubuntu-24.04-arm", "windows-11-arm"):
         if not workflow_includes_matrix_entry(block, os_name=os_name, python_version="3.15"):
             errors.append(f"ci test matrix missing modern ARM64 smoke row: {os_name} Python 3.15")

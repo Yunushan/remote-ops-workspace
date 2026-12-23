@@ -819,16 +819,23 @@ def test_ci_workflow_requires_current_macos_intel_and_apple_silicon_smoke_runner
     checker = _load_checker()
     source = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
 
-    for runner in ("macos-26-intel", "macos-15", "macos-26"):
-        for version in ("3.12", "3.13", "3.14", "3.15"):
-            workflow = source.replace(
-                f'          - os: {runner}\n            python-version: "{version}"\n',
-                "",
-            )
+    axis_error = "ci test matrix must retain all host, Python and event axes"
+    for runner in ("macos-15-intel", "macos-26-intel", "macos-15", "macos-26"):
+        assert axis_error in checker.check_test_job(source.replace(f", {runner}", "", 1))
+    assert axis_error in checker.check_test_job(
+        source.replace('event: ["${{ github.event_name }}"]', 'event: ["pull_request"]')
+    )
 
-            errors = checker.check_ci_workflow(workflow)
-
-            assert f"ci test matrix missing macOS smoke row: {runner} Python {version}" in errors
+    row = '          - {os: macos-15, python-version: "3.12", event: pull_request}'
+    for replacement in (
+        "",
+        row.replace(", event: pull_request", ""),
+        row.replace("pull_request", "push"),
+        row + "\n" + row.replace("3.12", "3.15"),
+        row + "\n" + row.replace("macos-15", "windows-2025-vs2026"),
+    ):
+        errors = checker.check_test_job(source.replace(row, replacement))
+        assert "ci test matrix exclusions must preserve main and the six macOS PR rows" in errors
 
 
 def test_ci_workflow_requires_python_315_linux_and_windows_arm64_smoke_rows() -> None:

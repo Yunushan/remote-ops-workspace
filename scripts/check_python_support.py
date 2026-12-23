@@ -131,9 +131,13 @@ def check_python_support(overrides: dict[str, str] | None = None) -> list[str]:
     for snippet, label in required_workflow_snippets.items():
         if snippet not in workflow:
             errors.append(f"ci workflow missing {label}: {snippet}")
-    for runner in ("macos-26-intel", "macos-15", "macos-26"):
-        row = f'          - os: {runner}\n            python-version: "3.15"'
-        if row not in workflow:
+    matrix = workflow_job_block(workflow, "test").partition("        include:")[0]
+    hosts = re.search(r"(?m)^        os: \[(.+)\]$", matrix)
+    for runner in ("macos-15-intel", "macos-26-intel", "macos-15", "macos-26"):
+        if (
+            not hosts or runner not in hosts.group(1).split(", ")
+            or f'{{os: {runner}, python-version: "3.15"' in matrix
+        ):
             errors.append(f"ci workflow missing {runner} Python 3.15 host row")
     for runner in ("ubuntu-24.04-arm", "windows-11-arm"):
         row = f'          - os: {runner}\n            python-version: "3.15"'

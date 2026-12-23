@@ -288,6 +288,10 @@ class _LoopbackSshServer:
                     elif command == "exit":
                         channel.sendall(_BYE + b"\r\n")
                         channel.send_exit_status(0)
+                        # Close the session first. Let OpenSSH read the status
+                        # and disconnect before finally tears down the socket.
+                        channel.close()
+                        transport.join(timeout=5.0)
                         return
                     else:
                         channel.sendall(b"ROW-SSH-UNEXPECTED:" + command.encode() + b"\r\n")

@@ -317,7 +317,7 @@ def check_region(preset_id: str, image: PngImage, region: dict[str, Any]) -> lis
     pixels = list(region_pixels(image, tuple(region["box"])))
     if not pixels:
         return [f"{preset_id}.{region_id} has no pixels"]
-    mean_luminance = sum(luminance(pixel) for pixel in pixels) / len(pixels)
+    mean_luminance = sum(map(luminance, pixels)) / len(pixels)
     minimum, maximum = region["mean_luminance"]
     errors: list[str] = []
     if not minimum <= mean_luminance <= maximum:
@@ -490,7 +490,9 @@ def read_png_rgb(path: Path, *, max_pixels: int | None = None) -> PngImage:
     raw = decompressor.decompress(compressed, expected_bytes + 1)
     if len(raw) != expected_bytes or not decompressor.eof:
         raise ValueError(f"PNG data size does not match its dimensions: {display(path)}")
-    rows: list[bytes] = []
+    # RGBA previews use the same RGB metrics, ignoring the alpha byte.
+    pixel = struct.Struct("BBB" if channels == 3 else "BBBx")
+    pixels: list[tuple[int, int, int]] = []
     index = 0
     previous = bytes(row_size)
     for _row in range(height):
@@ -500,13 +502,14 @@ def read_png_rgb(path: Path, *, max_pixels: int | None = None) -> PngImage:
         index += 1
         row = bytearray(raw[index : index + row_size])
         index += row_size
+        # PNG Up stores differences from the preceding row. A zero delta
+        # repeats it exactly, and the decoded RGB tuples are immutable.
+        if filter_type == 2 and pixels and not any(row):
+            pixels.extend(pixels[-width:])
+            continue
         unfilter_scanline(row, previous, channels, filter_type)
-        rows.append(bytes(row))
-        previous = rows[-1]
-    pixels: list[tuple[int, int, int]] = []
-    for row in rows:
-        for col in range(0, row_size, channels):
-            pixels.append((row[col], row[col + 1], row[col + 2]))
+        pixels.extend(pixel.iter_unpack(row))
+        previous = bytes(row)
     return PngImage(width, height, pixels)
 
 
@@ -533,7 +536,15 @@ def unfilter_scanline(row: bytearray, previous: bytes, bpp: int, filter_type: in
             left = row[index - bpp] if index >= bpp else 0
             up = previous[index]
             upper_left = previous[index - bpp] if index >= bpp else 0
-            row[index] = (value + paeth(left, up, upper_left)) & 0xFF
+            # If one neighbor matches the corner the estimate is exactly
+            # the other neighbor, common on flat UI backgrounds.
+            if left == upper_left:
+                predictor = up
+            elif up == upper_left:
+                predictor = left
+            else:
+                predictor = paeth(left, up, upper_left)
+            row[index] = (value + predictor) & 0xFF
         return
     raise ValueError(f"unsupported PNG filter type: {filter_type}")
 

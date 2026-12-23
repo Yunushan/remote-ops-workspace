@@ -785,7 +785,8 @@ jobs:
 
   android-emulator-web:
     name: Android emulator Web/PWA response smoke API ${{ matrix.api-level }}
-    needs: fast-checks
+    # mobile-web runs the shared Ubuntu static tests after fast-checks.
+    needs: mobile-web
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -799,10 +800,6 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install mobile verification dependencies
-        run: python -m pip install --only-binary=":all:" -c tests/fixtures/ci-fast.txt pytest
-      - name: Static mobile contract checks
-        run: python -m pytest tests/test_web_hardening.py tests/test_mobile_support.py
       - name: Start Web/PWA server
         shell: bash
         run: |

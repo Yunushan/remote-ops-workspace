@@ -13,7 +13,7 @@ MOBILE_INSTALL = 'python -m pip install --only-binary=":all:" -c tests/fixtures/
 PREFLIGHT_DEPENDENTS = (
     "repo-policy", "secure-server-runtime", "coverage", "test",
     "python315-optional-dependencies", "pyqt6-minimum-runtime", "mobile-web",
-    "web-container", "web-recovery", "android-emulator-web", "ios-simulator-web",
+    "web-container", "web-recovery", "ios-simulator-web",
     "apple-27-validation", "gui-render", "gui-interactions-windows",
 )
 PYQT6_MINIMUM_LOCK = ROOT / "tests" / "fixtures" / "pyqt6-minimum-requirements.txt"
@@ -967,14 +967,18 @@ def check_mobile_web_job(workflow: str) -> list[str]:
         "timeout-minutes: 10": "bounded mobile Web/PWA smoke timeout",
         'python-version: "3.12"': "stable mobile Web/PWA smoke Python version",
         MOBILE_INSTALL: "lightweight mobile test dependencies",
-        "tests/test_web_hardening.py": "Web/PWA hardening tests",
-        "tests/test_mobile_support.py": "mobile support contract tests",
-        "tests/test_platform_targets.py": "mobile platform target tests",
-        "tests/test_platform_support_truth.py": "platform truth tests",
     }
     for snippet, label in required_snippets.items():
         if snippet not in block:
             errors.append(f"ci mobile-web job missing {label}: {snippet}")
+    contract = (
+        "        run: python -m pytest tests/test_web_hardening.py tests/test_platform_targets.py "
+        "tests/test_platform_support_truth.py tests/test_mobile_support.py"
+    )
+    if contract not in block.splitlines():
+        errors.append("ci shared mobile-web job must execute all four contract suites")
+    if re.search(r"(?m)^ +(?:- )?(?:if|continue-on-error):", block):
+        errors.append("ci shared mobile-web tests must run unconditionally and fail closed")
     return errors
 
 
@@ -1057,8 +1061,6 @@ def check_android_emulator_web_job(workflow: str) -> list[str]:
         "fail-fast: false": "non-cancelling Android API matrix",
         "api-level: [31, 32, 33, 34, 35, 36]": "Android 12-16 API matrix",
         'python-version: "3.12"': "stable Android smoke Python version",
-        MOBILE_INSTALL: "lightweight mobile test dependencies",
-        "tests/test_mobile_support.py": "mobile support contract tests",
         "Start Web/PWA server": "host Web/PWA server startup",
         'WEB_PWA_URL="http://127.0.0.1:${WEB_PWA_PORT}/index.html"': "dynamic loopback Web/PWA URL",
         'python -m http.server "$WEB_PWA_PORT" --directory apps/web --bind 127.0.0.1': (
@@ -1110,6 +1112,8 @@ def check_android_emulator_web_job(workflow: str) -> list[str]:
     for snippet, label in required_snippets.items():
         if snippet not in block:
             errors.append(f"ci android-emulator-web job missing {label}: {snippet}")
+    if "    needs: mobile-web" not in block.splitlines():
+        errors.append("ci android-emulator-web must wait for the shared mobile-web tests")
     if "--skip-web-response" in block:
         errors.append("ci android-emulator-web job must not skip the emulator Web/PWA response assertion")
     return errors

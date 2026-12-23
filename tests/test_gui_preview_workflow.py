@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 from remote_ops_workspace.gui_designs import GUI_DESIGN_PRESETS
@@ -202,6 +204,28 @@ def test_renderer_list_mode_does_not_require_pillow() -> None:
     renderer = _load_renderer()
 
     assert renderer.main(["--list"]) == 0
+
+
+def test_rgb_and_rgba_previews_preserve_up_filtered_pixels(tmp_path: Path) -> None:
+    checker = _load_visual_metrics_checker()
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    for color_type, alpha in ((2, b""), (6, bytes([17]))):
+        header = struct.pack(">IIBBBBB", 2, 4, 8, color_type, 0, 0, 0)
+        first = bytes([0, 250, 1, 2]) + alpha + bytes([3, 4, 5]) + alpha
+        up = bytes([2, 10, 9, 8]) + alpha + bytes([7, 6, 5]) + alpha
+        repeat = bytes([2]) + bytes(len(first) - 1)
+        path = tmp_path / f"preview-{color_type}.png"
+        path.write_bytes(
+            checker.PNG_SIGNATURE + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(first + repeat + up + repeat)) + chunk(b"IEND", b"")
+        )
+        assert checker.read_png_rgb(path).pixels == [
+            (250, 1, 2), (3, 4, 5), (250, 1, 2), (3, 4, 5),
+            (4, 10, 10), (10, 10, 10), (4, 10, 10), (10, 10, 10),
+        ]
 
 
 def test_gui_visual_metrics_checker_passes_current_tree() -> None:

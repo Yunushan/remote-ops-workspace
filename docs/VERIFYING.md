@@ -78,6 +78,10 @@ and 3.11 on macOS 15 Intel and 3.12 through 3.15 on all four hosts.
 The separate minimum Qt, optional dependency, packaging and Apple SDK
 checks still run on both events.
 
+The six Android emulator jobs depend on the shared Ubuntu mobile contract
+tests. Each job still boots its own API level and checks the Web/PWA response.
+Both Apple simulator jobs retain their host-specific checks.
+
 The protected policy check fails explicitly if preflight fails. CodeQL and
 the separate candidate and browser workflows remain independent. A newer PR
 push cancels superseded candidate and browser runs. Manual candidate dispatches

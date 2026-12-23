@@ -365,8 +365,10 @@ reviews, and the downloaded release assets. See the
    `mobapt-debian-review.json`. The review manifest's `assembly_sha256`
    pins `mobapt-cache-evidence.json`. Its `notices` object maps each
    `<component>.copyright` filename under `notices/` to its SHA-256.
-   Run **Prepare Debian amd64 MobApt cache** on main with the target tag and
-   exact Debian Bash and tree versions to create the candidate cache. Review
+   Land the intended release version in `pyproject.toml` on protected `main`
+   before running **Prepare Debian amd64 MobApt cache**. Supply the matching
+   version tag and exact Debian Bash and tree versions. Run preparation before
+   creating the tag so the tagged build can use the reviewed cache. Review
    its input digests and notices before using the selection printed in the
    workflow summary. Set the release
    environment variable `ROW_DEBIAN_AMD64_MOBAPT_BUNDLE` to

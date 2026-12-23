@@ -253,6 +253,7 @@ def test_viewport_resize_refreshes_alternate_grid_without_waiting_for_output(gui
 
     app, window = gui_window
     pane = _new_pane(window)
+    pane.terminal_emulator.conpty_cursor_addressing = False
     pane.terminal_emulator.set_screen_size(40, 9)
     pane.append_process_text("shell\x1b[?1049hfirst")
     document = pane.output.document()
@@ -289,6 +290,30 @@ def test_viewport_resize_refreshes_alternate_grid_without_waiting_for_output(gui
     assert sent == []
 
 
+def test_conpty_grid_size_does_not_change_when_scrollbars_hide(gui_window, monkeypatch) -> None:
+    from PyQt6.QtCore import QSize
+
+    _app, window = gui_window
+    pane = _new_pane(window)
+    pane.terminal_emulator.conpty_cursor_addressing = True
+    pane.output.document().setDocumentMargin(4)
+    monkeypatch.setattr(pane.output, "maximumViewportSize", lambda: QSize(326, 95))
+    monkeypatch.setattr(pane.output.verticalScrollBar(), "sizeHint", lambda: QSize(16, 16))
+    monkeypatch.setattr(pane.output.horizontalScrollBar(), "sizeHint", lambda: QSize(16, 16))
+    monkeypatch.setattr(pane, "terminal_cell_size", lambda: (10, 10))
+    sent = []
+    monkeypatch.setattr(
+        pane.process, "setTerminalSize", lambda columns, rows: sent.append((columns, rows)), raising=False,
+    )
+
+    for viewport in (QSize(310, 79), QSize(326, 95)):
+        monkeypatch.setattr(pane.output_viewport, "size", lambda viewport=viewport: viewport)
+        pane.resize_terminal_backend()
+        pane.flush_terminal_resize()
+
+    assert sent == [(30, 7), (30, 7)]
+
+
 def test_primary_viewport_reflow_preserves_selection_links_and_search(gui_window, monkeypatch) -> None:
     from PyQt6.QtCore import QSize
     from PyQt6.QtGui import QTextCursor
@@ -297,6 +322,7 @@ def test_primary_viewport_reflow_preserves_selection_links_and_search(gui_window
 
     _app, window = gui_window
     pane = _new_pane(window)
+    pane.terminal_emulator.conpty_cursor_addressing = False
     pane.terminal_emulator.primary_reflow = True
     pane.terminal_emulator.set_screen_size(20, 6)
     url = "https://example.test/reflow/path"

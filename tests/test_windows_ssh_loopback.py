@@ -1342,6 +1342,83 @@ def test_native_windows_ssh_profile_gui_keyboard_round_trip(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native Windows SSH/ConPTY gate")
+def test_native_windows_ssh_interrupt_restores_alternate_screen_scrollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    paramiko_module = _optional_paramiko()
+    if paramiko_module is None:
+        if _REQUIRE_LOOPBACK:
+            pytest.fail("required Paramiko loopback SSH server dependency is unavailable")
+        pytest.skip("Paramiko loopback SSH server dependency is unavailable")
+
+    monkeypatch.setenv("ROW_HOME", str(tmp_path / "workspace"))
+    server = _LoopbackSshServer(paramiko_module)
+    known_hosts = tmp_path / "known_hosts"
+    server.write_known_hosts(known_hosts)
+    profile = Profile(
+        name="ConPTY scrollback loopback", protocol="ssh", host="127.0.0.1",
+        port=server.port, username=_USERNAME,
+        options={"user_known_hosts_file": known_hosts.as_posix(), "strict_host_key_checking": "yes"},
+    )
+    gui = importlib.import_module("remote_ops_workspace.gui")
+    qt_core = importlib.import_module("PyQt6.QtCore")
+    qt_test = importlib.import_module("PyQt6.QtTest")
+    app, window = gui.create_main_window(["remote-ops-workspace-conpty-scrollback"], show=True)
+    pane: Any | None = None
+    try:
+        server.start()
+        window.open_terminal_tab(terminal_plan_for_profile(profile), profile=profile)
+        pane = window.all_terminal_panes()[-1]
+        output = pane.output
+        _process_events_until(app, lambda: "password:" in output.toPlainText().lower())
+        output.setFocus(qt_core.Qt.FocusReason.OtherFocusReason)
+        qt_test.QTest.keyClicks(output, _PASSWORD)
+        qt_test.QTest.keyClick(output, qt_core.Qt.Key.Key_Return)
+        _process_events_until(app, lambda: _READY.decode() in output.toPlainText())
+        assert server.authenticated
+        assert output.property("terminalProcessBackend") == "windows-conpty"
+        channel = server._channel
+        assert channel is not None
+
+        history = [f"history-{index:03}" for index in range(300)]
+        channel.sendall(("\r\n" + "\r\n".join(history) + "\r\nROW-BEFORE-INTERRUPT> ").encode("ascii"))
+        bar = output.verticalScrollBar()
+        _process_events_until(app, lambda: "ROW-BEFORE-INTERRUPT>" in output.toPlainText() and bar.maximum() > 0)
+        bar.setValue(0)
+        assert output.property("terminalFollowOutput") is False
+        channel.sendall(b"\x1b[?1049h\x1b[HROW-FULL-SCREEN")
+        _process_events_until(app, lambda: "ROW-FULL-SCREEN" in output.toPlainText())
+        assert pane.terminal_emulator.alternate_screen_active
+
+        # The loopback fixture collects CR-delimited input. Return lets it
+        # report the interrupt byte received through SSH and ConPTY.
+        qt_test.QTest.keyClick(output, qt_core.Qt.Key.Key_C, qt_core.Qt.KeyboardModifier.ControlModifier)
+        qt_test.QTest.keyClick(output, qt_core.Qt.Key.Key_Return)
+        _process_events_until(app, lambda: bool(server.received_commands))
+        assert server.received_commands == ["\x03"]
+        assert pane.terminal_emulator.alternate_screen_active
+        channel.sendall(b"\x1b[?1049l\r\nROW-RESTORED> ")
+        _process_events_until(
+            app, lambda: "ROW-RESTORED>" in output.toPlainText() and bar.value() == bar.maximum(),
+        )
+        transcript = output.toPlainText()
+        assert not pane.terminal_emulator.alternate_screen_active
+        assert transcript.rstrip().endswith("ROW-RESTORED>")
+        assert "ROW-FULL-SCREEN" not in transcript
+        assert [line for line in transcript.splitlines() if line.startswith("history-")] == history
+        assert output.property("terminalFollowOutput") is True
+        assert pane.terminal_emulator.cursor_column == len("ROW-RESTORED> ")
+    finally:
+        if pane is not None and pane.is_running():
+            pane.prepare_for_close()
+            pane.process.kill()
+            _process_events_until(app, lambda: not pane.is_running(), timeout=5)
+        window.close()
+        app.processEvents()
+        server.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="native Windows SSH/ConPTY gate")
 @pytest.mark.parametrize(
     "open_via_moba_connected_session",
     [False, True],

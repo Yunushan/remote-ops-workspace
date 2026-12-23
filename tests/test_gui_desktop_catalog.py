@@ -238,6 +238,7 @@ def test_terminal_action_reuses_idle_paint_and_recovers_from_eviction(desktop):
         original = button.grab().toImage()
         first = button._face
         assert first is not None
+        assert all(type(value) in {int, float, str} for value in first[0])
         assert button.grab().toImage() == original
         assert button._face is first
 

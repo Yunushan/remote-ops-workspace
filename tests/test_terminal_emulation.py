@@ -87,6 +87,24 @@ def test_primary_transcript_preserves_long_literals_and_ignores_non_ascii_csi() 
     assert terminal.feed(content + "\x1b[²G\x1b[²m!") == content + "!"
 
 
+def test_unwrapped_text_leaves_styled_rows_lazy_for_a_trailing_range() -> None:
+    terminal = AnsiTerminalTranscript()
+    terminal.feed("first\r\n界z\r\n")
+    assert terminal.append_complete_log(("middle\r\n" * 160) + "\x1b[31mred\x1b[0m\r\n") == "red"
+    text = terminal.text(cache_styles=False)
+
+    assert text == "first\n界z\n" + ("middle\n" * 160) + "red\n"
+    assert terminal._render_rows_cache is None
+    start = text.index("red")
+    fragments = terminal.styled_fragments(start=start, end=start + 3)
+    assert terminal._render_rows_cache is None
+    assert [part.text for part in fragments] == ["red"]
+    assert fragments[0].style.foreground == ANSI_16_COLOR_PALETTE[1]
+
+    terminal.styled_fragments()
+    assert terminal.styled_fragments(start=start, end=start + 3) == fragments
+
+
 def test_primary_grid_reflows_wide_cells_styles_and_cursor_reports_on_resize() -> None:
     terminal = AnsiTerminalTranscript(primary_reflow=True)
     terminal.set_screen_size(20, 5)
@@ -766,8 +784,39 @@ def test_layout_cache_overflow_preserves_distinct_widths():
     fast.feed("\n".join(rows * 2) + "\n")
     assert [len(s) for s in fast._line_styles] == [len(row) for row in rows * 2]
     assert fast._line_styles[0] is fast._line_styles[len(rows)]
-    assert fast._line_styles[-1] is not fast._line_styles[len(rows) - 1]
-    assert not fast._log_layouts
+    assert fast._line_styles[-1] is fast._line_styles[len(rows) - 1]
+    assert len(fast._log_layouts) == 64
+    shared = fast._line_styles[-1]
+    assert fast.append_complete_log((rows[-1] + "\r\n") * 16) == rows[-1]
+    assert fast._line_styles[-1] is shared
+
+
+def test_layout_cache_adapts_after_saturation_without_clearing_all_entries():
+    fast = AnsiTerminalTranscript()
+    rows = ["x" * width for width in range(40, 104)]
+    first_packet = "\r\n".join(rows) + "\r\n"
+    assert fast.append_complete_log(first_packet) == rows[-1]
+    assert len(fast._log_layouts) == len(rows)
+    warm = list(fast._line_styles)
+
+    new_row = "x" * 104
+    assert fast.append_complete_log((new_row + "\r\n") * 16 + first_packet) == rows[-1]
+    assert len(fast._log_layouts) == len(rows)
+    assert all(old is new for old, new in zip(warm, fast._line_styles[-len(rows):], strict=True))
+    assert all(styles is not warm[0] for styles, _ in fast._log_layouts.values())
+
+
+def test_compact_eviction_preserves_rows_when_packet_cache_is_full():
+    fast = AnsiTerminalTranscript()
+    wide = ["w" * width for width in range(257, 322)]
+    compact = ["c" * width for width in range(1, 67)]
+    rows = wide + compact + wide
+    assert fast.append_complete_log("\r\n".join(rows) + "\r\n") == rows[-1]
+    assert fast.text() == "\n".join(rows) + "\n"
+    assert [len(styles) for styles in fast._line_styles] == [len(row) for row in rows]
+    assert len(fast._log_layouts) == 64
+    assert fast._line_styles[0] is fast._line_styles[-len(wide)]
+    assert fast._line_styles[len(wide) - 1] is not fast._line_styles[-1]
 
 
 def test_log_layout_reuse_across_packets_survives_edits_and_eviction():
@@ -840,6 +889,21 @@ def test_large_log_layouts_are_released_at_the_packet_boundary(row):
     fast.feed((row + "\r\n") * 64)
     assert fast._line_styles[-1] is fast._line_styles[-2]
     assert not fast._log_layouts
+
+
+@pytest.mark.parametrize("large", ["a" * 320, "\x1b[4m\x1b[24m" * 9 + "wide"])
+def test_large_log_layouts_preserve_the_compact_cache(large):
+    model = AnsiTerminalTranscript()
+    compact = "\x1b[32mshort\x1b[0m\r\n"
+    packet = (compact + large + "\r\n") * 24
+    assert model.append_complete_log(packet) is not None
+    short_styles, large_styles = model._line_styles[:2]
+    assert model._line_styles[3] is large_styles
+
+    assert model.append_complete_log(packet) is not None
+    assert model._line_styles[48] is short_styles
+    assert model._line_styles[49] is not large_styles
+    assert model.styled_fragments()[0].style.foreground == ANSI_16_COLOR_PALETTE[2]
 
 
 def test_complete_log_retains_only_rows_until_text_requested():

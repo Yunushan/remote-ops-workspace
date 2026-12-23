@@ -2564,14 +2564,19 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
         def setProperty(self, key: str, value: object) -> None:  # noqa: N802
             self.properties[key] = value
 
+        def property(self, key: str) -> object:
+            return self.properties.get(key)
+
         def setUpdatesEnabled(self, enabled: bool) -> None:  # noqa: N802
             self.updates.append(enabled)
 
     transition = 7
     fake_tabs = _Tabs(None)
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     frozen: list[bool] = []
     transition_owner = SimpleNamespace(
         _tab_transition_generation=transition,
+        _tab_finish_timer=SimpleNamespace(stop=lambda: None),
         tabs=fake_tabs,
         configure_product_connected_chrome=lambda: None,
         refresh_moba_left_dock_for_current_tab=lambda: None,
@@ -2590,6 +2595,7 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
     splitter.show()
     app.processEvents()
     fake_tabs.current = splitter
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     transition_owner.terminal_panes_in = lambda _widget: [splitter]
     finish_tab_transition(transition_owner, transition)
     assert fake_tabs.properties["terminalTabGeometryStabilized"] is True
@@ -2837,8 +2843,18 @@ def test_remaining_terminal_window_lifecycle_and_deferred_transition_edges(
 
     deferred_pane = QWidget()
     deferred_pane.setProperty("terminalStartDeferredUntilTabReady", True)
+    timer_events: list[str] = []
     transition_owner = SimpleNamespace(
         _tab_transition_generation=0,
+        _tab_prepaint_timer=SimpleNamespace(stop=lambda: timer_events.append("stop prepaint")),
+        _tab_finish_timer=SimpleNamespace(
+            stop=lambda: timer_events.append("stop finish"),
+            start=lambda _delay: timer_events.append("start finish"),
+        ),
+        _tab_focus_timer=SimpleNamespace(
+            stop=lambda: timer_events.append("stop focus"),
+            start=lambda _delay: timer_events.append("start focus"),
+        ),
         tabs=_TransitionTabs(),
         moba_tab_guard=False,
         set_terminal_tab_paint_frozen=lambda _frozen: None,
@@ -2857,7 +2873,18 @@ def test_remaining_terminal_window_lifecycle_and_deferred_transition_edges(
     with monkeypatch.context() as scoped:
         scoped.setattr(gui_workspace_tabs, "QTimer", fake_timer)
         type(window).handle_tab_changed(transition_owner, 2)
-    assert len(scheduled) == 3
+        assert timer_events == ["stop prepaint", "stop finish", "stop focus", "start finish", "start focus"]
+        assert len(scheduled) == 1
+        assert transition_owner._tab_focus_request == (1, deferred_pane)
+
+        # A selection can change reentrantly while the outgoing pane is frozen.
+        timer_events.clear()
+        transition_owner.set_terminal_tab_paint_frozen = (
+            lambda _frozen: setattr(transition_owner, "_tab_transition_generation", 3)
+        )
+        type(window).handle_tab_changed(transition_owner, 2)
+        assert timer_events == ["stop prepaint", "stop finish", "stop focus"]
+        assert transition_owner._tab_focus_request is None
 
     unrelated = QWidget()
     start_owner = SimpleNamespace(

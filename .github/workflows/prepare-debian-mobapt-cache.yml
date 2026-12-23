@@ -52,7 +52,12 @@ jobs:
             --env RELEASE_TAG --env BASH_PACKAGE_VERSION --env TREE_PACKAGE_VERSION --env PYTHONDONTWRITEBYTECODE=1 \
             docker.io/library/python:3.14.10-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f \
             bash -euo pipefail -c '
-              apt-get update
+              project_version="$(python -c "import tomllib; print(tomllib.load(open(\"/src/pyproject.toml\", \"rb\"))[\"project\"][\"version\"])")"
+              if [[ "$RELEASE_TAG" != "v$project_version" ]]; then
+                printf "MobApt cache tag %s must match project version v%s on main\n" "$RELEASE_TAG" "$project_version" >&2
+                exit 1
+              fi
+              apt-get update --error-on=any
               downloads="$(mktemp -d)"
               chown _apt "$downloads"
               cd "$downloads"

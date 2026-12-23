@@ -149,7 +149,7 @@ def highlight_terminal_text(
     if not source:
         return ()
     spans: list[TerminalHighlightSpan] = []
-    occupied = [False] * len(source)
+    occupied = bytearray(len(source))
     active = rules or DEFAULT_TERMINAL_SYNTAX_RULES
     folded = source.lower() if source.isascii() and active == DEFAULT_TERMINAL_SYNTAX_RULES else None
     for rule in active:
@@ -159,26 +159,24 @@ def highlight_terminal_text(
             start, end = match.span()
             if start == end:
                 continue
-            free_start: int | None = None
-            for index in range(start, end + 1):
-                available = index < end and not occupied[index]
-                if available and free_start is None:
-                    free_start = index
-                if not available and free_start is not None:
-                    free_end = index
-                    for free_index in range(free_start, free_end):
-                        occupied[free_index] = True
-                    spans.append(
-                        TerminalHighlightSpan(
-                            start=free_start,
-                            end=free_end,
-                            text=source[free_start:free_end],
-                            rule_key=rule.key,
-                            label=rule.label,
-                            color=rule.color,
-                        )
+            # A lower-priority match can fill only the uncovered ranges.
+            free_start = occupied.find(b"\x00", start, end)
+            while free_start != -1:
+                free_end = occupied.find(b"\x01", free_start, end)
+                if free_end == -1:
+                    free_end = end
+                occupied[free_start:free_end] = b"\x01" * (free_end - free_start)
+                spans.append(
+                    TerminalHighlightSpan(
+                        start=free_start,
+                        end=free_end,
+                        text=source[free_start:free_end],
+                        rule_key=rule.key,
+                        label=rule.label,
+                        color=rule.color,
                     )
-                    free_start = None
+                )
+                free_start = occupied.find(b"\x00", free_end, end)
     return tuple(sorted(spans, key=lambda span: (span.start, span.end)))
 
 

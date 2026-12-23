@@ -399,7 +399,7 @@ def create_main_window(
             self.tabs.setTabBar(self.moba_tab_bar)
             self.moba_tab_bar.special_tab_handler = self.activate_moba_special_tab
             self.tabs.tab_switch_prepare_handler = self.prepare_tab_transition
-            self.moba_tab_bar.tab_switch_prepare_handler = self.prepare_tab_transition
+            self.moba_tab_bar.tab_switch_prepare_handler = self.prepare_tab_bar_transition
             self.tabs.setObjectName("sessionTabs")
             self.moba_tab_bar.setObjectName("sessionTabBar")
             self.tabs.setTabsClosable(True)
@@ -410,7 +410,7 @@ def create_main_window(
             )
             self.moba_tab_guard = False
             self._tab_transition_generation = 0
-            self._tab_prepaint_guard_generation = 0
+            self.initialize_tab_transition_timers()
             self.recent_terminal_plans: list[tuple[TerminalPanePlan, Profile | None]] = []
             self.log = LiteralTextEdit()
             self.log.setObjectName("activityLog")

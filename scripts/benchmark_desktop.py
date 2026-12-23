@@ -401,6 +401,26 @@ def longest_timer_gap(beats, start, sent_at, latency, warm):
     }
 
 
+def scheduled_paint_report(delay, samples, complete):
+    """Keep time before dispatch visible and preserve missing paint samples."""
+    scheduled = [None if paint is None else late + paint for late, paint in zip(delay, samples, strict=True)]
+    measured = [(i, value) for i, value in enumerate(scheduled) if value is not None]
+    worst = None
+    if measured:
+        index, elapsed = max(measured, key=lambda sample: sample[1])
+        worst = {
+            "sample": index,
+            "scheduled_to_paint_ms": elapsed,
+            "dispatch_late_ms": delay[index],
+            "dispatch_to_paint_ms": samples[index],
+        }
+    return {
+        "scheduled_paint_samples_ms": scheduled,
+        "scheduled_paint_p95_ms": p95([value for _, value in measured]) if complete else None,
+        "worst_scheduled_paint": worst,
+    }
+
+
 def slow_paints(probe, sent_at, warm, beats=()):
     """Locate slow echoes relative to the callback that finished their frame."""
     rows = []
@@ -555,6 +575,7 @@ def _run_load(probes, warm, count, schedule_sample=None):
         "samples_ms": samples,
         "slow_paints": slow_paints(front, sent_at, warm, beats),
         "p95_ms": p95(valid) if complete else None,
+        **scheduled_paint_report(delay, samples, complete),
         "missing": list(front.pending),
         "first_pending_at_dispatch": first_pending,
         "pending_after_drain": pending_paint_state(front, warm) if front.pending else None,
@@ -598,6 +619,7 @@ def observed_load(window, probes, warm, count):
     result["visibility_events"] = events
     if any(event["state"] in {"Minimized", "Hidden"} for event in events):
         result["p95_ms"] = None
+        result["scheduled_paint_p95_ms"] = None
     return result
 
 
@@ -705,6 +727,7 @@ def main():
                 "smoke",
                 "startup_ms",
                 "p95_ms",
+                "scheduled_paint_p95_ms",
                 "observed_echoes",
                 "identical_streams",
                 "dispatch_s",

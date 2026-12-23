@@ -630,6 +630,197 @@ def test_programmatic_terminal_tab_selection_arms_prepaint_guard(gui_window) -> 
         widget.deleteLater()
 
 
+@pytest.mark.parametrize("changes_design", [False, True])
+def test_switch_between_running_terminals_settles_once_before_return(gui_window, monkeypatch, changes_design) -> None:
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.show()
+    first = window.new_terminal_pane(TerminalPanePlan(title="running-first", command=[], source="test"),
+                                     autostart=False)
+    second = window.new_terminal_pane(TerminalPanePlan(title="running-second", command=[], source="test"),
+                                      autostart=False)
+    background = window.new_terminal_pane(TerminalPanePlan(title="unrelated", command=[], source="test"),
+                                          autostart=False)
+    first_index = window.add_workspace_tab(first, "running-first", role="terminal")
+    second_index = window.add_workspace_tab(second, "running-second", select=False, role="terminal")
+    window.add_workspace_tab(background, "unrelated", select=False, role="terminal")
+    window.set_workspace_tab_index(first_index)
+    app.processEvents()
+    assert window.tabs.isVisible()
+
+    changes: list[bool] = []
+    releases: list[bool] = []
+    original_freeze = window.set_terminal_tab_paint_frozen
+
+    def observe_freeze(frozen: bool) -> None:
+        if not frozen:
+            releases.append(frozen)
+        original_freeze(frozen)
+
+    def append_during_switch(index: int) -> None:
+        if index == second_index:
+            changes.append(bool(second.output.property("terminalTabPaintFrozen")))
+            assert first.output.property("terminalTabPaintFrozen") is True
+            assert background.output.property("terminalTabPaintFrozen") is False
+            if changes_design:
+                window.begin_design_transition()
+                try:
+                    assert window._direct_terminal_paint_pair is None
+                    assert background.output.property("terminalTabPaintFrozen") is True
+                finally:
+                    window.finish_design_transition()
+            second.append_text("running-switch-marker\n")
+            assert "running-switch-marker" not in second.output.toPlainText()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "is_running", lambda: True)
+        patch.setattr(second, "is_running", lambda: True)
+        patch.setattr(window, "set_terminal_tab_paint_frozen", observe_freeze)
+        window.tabs.currentChanged.connect(append_during_switch)
+        try:
+            window.set_workspace_tab_index(second_index)
+            assert changes == [True]
+            assert window.tabs.currentWidget() is second
+            assert window.tabs.property("terminalTabGeometryStabilized") is True
+            assert window.tabs.property("terminalTabTransitionActive") is False
+            assert window.tabs.property("terminalTabPrepaintGuardActive") is False
+            assert second.output.updatesEnabled()
+            assert window._direct_terminal_paint_pair is None
+            assert background.output.property("terminalTabPaintFrozen") is False
+            assert "running-switch-marker" in second.output.toPlainText()
+            assert releases == [False]
+            app.processEvents()
+            assert releases == [False]
+        finally:
+            window.tabs.currentChanged.disconnect(append_during_switch)
+
+
+def test_rapid_terminal_switches_only_focus_the_final_pane(gui_window, monkeypatch) -> None:
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.show()
+    first = window.new_terminal_pane(TerminalPanePlan(title="first", command=[], source="test"), autostart=False)
+    second = window.new_terminal_pane(TerminalPanePlan(title="second", command=[], source="test"), autostart=False)
+    first_index = window.add_workspace_tab(first, "first", role="terminal")
+    second_index = window.add_workspace_tab(second, "second", role="terminal", select=False)
+    app.processEvents()
+    assert window.tabs.currentWidget() is first
+
+    focused = []
+    with monkeypatch.context() as patch:
+        for pane in (first, second):
+            patch.setattr(pane, "is_running", lambda: True)
+            patch.setattr(pane, "focus_terminal_input", lambda pane=pane: focused.append(pane))
+
+        for index in [second_index, first_index] * 15 + [second_index]:
+            window.set_workspace_tab_index(index)
+            assert not window._tab_prepaint_timer.isActive()
+            assert not window._tab_finish_timer.isActive()
+            assert window._tab_focus_timer.isActive()
+
+        assert focused == []
+        app.processEvents()
+        assert focused == [second]
+    assert not window._tab_focus_timer.isActive()
+    assert window._tab_focus_request is None
+
+
+def test_queued_tab_focus_ignores_stale_hidden_and_deleted_panes(gui_window, monkeypatch) -> None:
+    from PyQt6 import sip
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _app, window = gui_window
+    pane = window.new_terminal_pane(TerminalPanePlan(title="background", command=[], source="test"), autostart=False)
+    focused = []
+    monkeypatch.setattr(pane, "focus_terminal_input", lambda: focused.append(pane))
+    generation = window._tab_transition_generation
+
+    for transition in (generation - 1, generation):
+        window._tab_focus_request = (transition, pane)
+        window.focus_current_terminal_after_tab_change()
+        assert window._tab_focus_request is None
+
+    sip.delete(pane)
+    window._tab_focus_request = (generation, pane)
+    window.focus_current_terminal_after_tab_change()
+    window.focus_current_terminal_after_tab_change()
+    assert window._tab_focus_request is None
+    assert focused == []
+
+
+def test_scoped_paint_guard_releases_after_source_pane_is_deleted(gui_window) -> None:
+    from PyQt6 import sip
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    _app, window = gui_window
+    source = window.new_terminal_pane(TerminalPanePlan(title="source", command=[], source="test"), autostart=False)
+    destination = window.new_terminal_pane(
+        TerminalPanePlan(title="destination", command=[], source="test"), autostart=False
+    )
+    window._direct_terminal_paint_pair = (source, destination)
+    window.set_terminal_tab_paint_frozen(True)
+    assert destination.output.property("terminalTabPaintFrozen") is True
+
+    sip.delete(source)
+    window.set_terminal_tab_paint_frozen(False)
+
+    assert destination.output.property("terminalTabPaintFrozen") is False
+    assert window._direct_terminal_paint_pair is None
+
+
+@pytest.mark.parametrize("destination_running", [True, False])
+def test_mouse_tab_switch_freezes_only_the_running_panes(gui_window, monkeypatch, destination_running) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtTest import QTest
+
+    from remote_ops_workspace.terminal import TerminalPanePlan
+
+    app, window = gui_window
+    window.set_design_preset("native")
+    window.show()
+    panes = [
+        window.new_terminal_pane(TerminalPanePlan(title=title, command=[], source="test"), autostart=False)
+        for title in ("source", "destination", "unrelated")
+    ]
+    first, second, background = panes
+    indices = [window.add_workspace_tab(pane, title, select=False, role="terminal")
+               for pane, title in zip(panes, ("source", "destination", "unrelated"), strict=True)]
+    window.tabs.setCurrentIndex(indices[0])
+    app.processEvents()
+    bar = window.tabs.tabBar()
+    assert bar is not None
+    clicked = bar.tabRect(indices[1]).center()
+    assert bar.rect().contains(clicked)
+    observations = []
+
+    def observe(index: int) -> None:
+        if index == indices[1]:
+            observations.append(tuple(bool(pane.output.property("terminalTabPaintFrozen")) for pane in panes))
+            second.append_text("clicked-terminal-output\n")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "is_running", lambda: True)
+        patch.setattr(second, "is_running", lambda: destination_running)
+        window.tabs.currentChanged.connect(observe)
+        try:
+            QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=clicked)
+            assert window.tabs.currentWidget() is second
+            assert observations == [(True, True, not destination_running)]
+            app.processEvents()
+        finally:
+            window.tabs.currentChanged.disconnect(observe)
+
+    assert "clicked-terminal-output" in second.output.toPlainText()
+    assert all(not pane.output.property("terminalTabPaintFrozen") for pane in panes)
+    assert window._direct_terminal_paint_pair is None
+    assert not window.tabs.property("terminalTabTransitionActive")
+    assert background.output.updatesEnabled()
+
+
 def test_new_terminal_tab_starts_after_transition_guard_releases(gui_window) -> None:
     import sys
     import time
@@ -947,6 +1138,11 @@ def test_terminal_tab_prepaint_guard_recovers_when_change_signal_is_blocked(
     finally:
         window.tabs.blockSignals(False)
 
+    window.tabs.setProperty("terminalTabTransitionActive", True)
+    window.release_tab_prepaint_guard_if_idle()
+    assert window.tabs.updatesEnabled() is False
+    assert window.tabs.property("terminalTabPrepaintGuardActive") is True
+    window.tabs.setProperty("terminalTabTransitionActive", False)
     app.processEvents()
     assert window.tabs.updatesEnabled() is True
     assert window.tabs.property("terminalTabPrepaintGuardActive") is False
@@ -954,6 +1150,8 @@ def test_terminal_tab_prepaint_guard_recovers_when_change_signal_is_blocked(
         window.tabs.property("terminalTabPrepaintGuardRecoveredWithoutTransition")
         is True
     )
+    window.release_tab_prepaint_guard_if_idle()
+    assert window.tabs.updatesEnabled() is True
 
     for widget in (first, second):
         index = window.tabs.indexOf(widget)

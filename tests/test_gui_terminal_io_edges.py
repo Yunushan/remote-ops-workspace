@@ -732,7 +732,7 @@ def test_terminal_response_forwarding_clear_link_and_deferred_output_edges(
     monkeypatch.setattr(
         type(pane.terminal_emulator),
         "feed",
-        lambda _self, _text: "\n\nvisible",
+        lambda _self, _text, *, cache_styles=True: "\n\nvisible",
     )
     monkeypatch.setattr(pane, "terminal_startup_context_text", lambda: "")
     monkeypatch.setattr(
@@ -2564,14 +2564,19 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
         def setProperty(self, key: str, value: object) -> None:  # noqa: N802
             self.properties[key] = value
 
+        def property(self, key: str) -> object:
+            return self.properties.get(key)
+
         def setUpdatesEnabled(self, enabled: bool) -> None:  # noqa: N802
             self.updates.append(enabled)
 
     transition = 7
     fake_tabs = _Tabs(None)
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     frozen: list[bool] = []
     transition_owner = SimpleNamespace(
         _tab_transition_generation=transition,
+        _tab_finish_timer=SimpleNamespace(stop=lambda: None),
         tabs=fake_tabs,
         configure_product_connected_chrome=lambda: None,
         refresh_moba_left_dock_for_current_tab=lambda: None,
@@ -2590,6 +2595,7 @@ def test_tab_transition_cycle_and_finished_shell_lifecycle_edges(
     splitter.show()
     app.processEvents()
     fake_tabs.current = splitter
+    fake_tabs.setProperty("terminalTabTransitionActive", True)
     transition_owner.terminal_panes_in = lambda _widget: [splitter]
     finish_tab_transition(transition_owner, transition)
     assert fake_tabs.properties["terminalTabGeometryStabilized"] is True
@@ -2837,8 +2843,18 @@ def test_remaining_terminal_window_lifecycle_and_deferred_transition_edges(
 
     deferred_pane = QWidget()
     deferred_pane.setProperty("terminalStartDeferredUntilTabReady", True)
+    timer_events: list[str] = []
     transition_owner = SimpleNamespace(
         _tab_transition_generation=0,
+        _tab_prepaint_timer=SimpleNamespace(stop=lambda: timer_events.append("stop prepaint")),
+        _tab_finish_timer=SimpleNamespace(
+            stop=lambda: timer_events.append("stop finish"),
+            start=lambda _delay: timer_events.append("start finish"),
+        ),
+        _tab_focus_timer=SimpleNamespace(
+            stop=lambda: timer_events.append("stop focus"),
+            start=lambda _delay: timer_events.append("start focus"),
+        ),
         tabs=_TransitionTabs(),
         moba_tab_guard=False,
         set_terminal_tab_paint_frozen=lambda _frozen: None,
@@ -2857,7 +2873,18 @@ def test_remaining_terminal_window_lifecycle_and_deferred_transition_edges(
     with monkeypatch.context() as scoped:
         scoped.setattr(gui_workspace_tabs, "QTimer", fake_timer)
         type(window).handle_tab_changed(transition_owner, 2)
-    assert len(scheduled) == 3
+        assert timer_events == ["stop prepaint", "stop finish", "stop focus", "start finish", "start focus"]
+        assert len(scheduled) == 1
+        assert transition_owner._tab_focus_request == (1, deferred_pane)
+
+        # A selection can change reentrantly while the outgoing pane is frozen.
+        timer_events.clear()
+        transition_owner.set_terminal_tab_paint_frozen = (
+            lambda _frozen: setattr(transition_owner, "_tab_transition_generation", 3)
+        )
+        type(window).handle_tab_changed(transition_owner, 2)
+        assert timer_events == ["stop prepaint", "stop finish", "stop focus"]
+        assert transition_owner._tab_focus_request is None
 
     unrelated = QWidget()
     start_owner = SimpleNamespace(
@@ -3022,7 +3049,7 @@ def test_remaining_terminal_pipeline_branch_outcomes(
     monkeypatch.setattr(
         type(pane.terminal_emulator),
         "feed",
-        lambda _self, _text: "visible",
+        lambda _self, _text, *, cache_styles=True: "visible",
     )
     monkeypatch.setattr(pane, "is_initial_conpty_screen_clear", lambda _text: False)
     monkeypatch.setattr(pane, "terminal_startup_context_text", lambda: "")
@@ -3677,6 +3704,10 @@ def test_hidden_complete_log_preserves_snapshot_prompt_and_directory_reports(gui
     assert not pane._secret_prompt_active
     assert pane._terminal_snapshot is None and pane.terminal_emulator._text_cache is None
     assert pane._rendered_terminal_text.endswith("healthy\n" * 400)
+    pane.append_process_text("\x1b[34mpartial")
+    assert pane._rendered_terminal_text.endswith("healthy\npartial")
+    assert pane.terminal_emulator._render_rows_cache is None
+    pane.append_process_text("\x1b[0m\r\n")
     for ending in ("Password: \r\n", "Password: \r\n   \r\n"):
         pane.append_process_text(packet + ending)
         assert pane._secret_prompt_active

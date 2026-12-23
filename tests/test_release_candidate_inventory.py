@@ -261,6 +261,9 @@ def test_release_workflow_reuses_preflight_mobapt_selection_for_amd64() -> None:
     assert "ROW_RELEASE_MOBAPT_BUNDLE: ${{ steps.debian-amd64-mobapt.outputs.download-path }}" in linux
     assert "matrix.arch == 'x86_64' && needs.release-preflight.outputs.debian_amd64_mobapt_review_sha256" in linux
     preparation = (ROOT / ".github/workflows/prepare-debian-mobapt-cache.yml").read_text(encoding="utf-8")
+    assert preparation.index('if [[ "$RELEASE_TAG" != "v$project_version" ]]') < preparation.index(
+        "apt-get update --error-on=any"
+    )
     assert 'apt-get download "bash=$BASH_PACKAGE_VERSION" "tree=$TREE_PACKAGE_VERSION"' in preparation
     assert 'prepare_debian_mobapt_cache.py --tag "$RELEASE_TAG"' in preparation
     assert '"$RELEASE_TAG" "$GITHUB_RUN_ID" "$ARTIFACT_ID"' in preparation

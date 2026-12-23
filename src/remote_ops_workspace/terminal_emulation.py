@@ -401,7 +401,9 @@ class AnsiTerminalTranscript:
             self._full_redraw_hint = True
             self._resize_alternate_screen(columns_changed=columns_changed)
 
-    def feed(self, text: str, *, directory_report: Callable[[str], None] | None = None) -> str:
+    def feed(
+        self, text: str, *, directory_report: Callable[[str], None] | None = None, cache_styles: bool = True,
+    ) -> str:
         """Apply a stream chunk and return the current transcript text.
 
         Supported SGR styling is retained separately for the Qt renderer.
@@ -467,7 +469,7 @@ class AnsiTerminalTranscript:
                         self._text_cache = previous_text + value
                 else:
                     self._write(char)
-        return self.text()
+        return self.text(cache_styles=cache_styles)
 
     def append_complete_log(self, text: str) -> str | None:
         """Consume complete append-only rows without joining the entire history.
@@ -508,7 +510,10 @@ class AnsiTerminalTranscript:
         # Compact rows copy their styles before an edit. The same ANSI
         # layout can therefore serve many packets without keeping log text.
         layouts = self._log_layouts
-        keep_layouts = True
+        packet_layouts: dict[
+            tuple[AnsiTextStyle, int, tuple[tuple[int, str], ...]],
+            tuple[list[AnsiTextStyle], AnsiTextStyle],
+        ] = {}
         previous_key = None
         previous_row = None
         previous_text_row = ""
@@ -532,6 +537,8 @@ class AnsiTerminalTranscript:
             # The previous exit style is already active on a cache hit.
             runs = tuple((m.start(), m[1]) for m in _SGR_RUN.finditer(row)) if "\x1b" in row else ()
             key = self._style, len(visible), runs
+            # Keep unusually wide or dense layouts only inside this packet.
+            cache = packet_layouts if key[1] > 256 or len(runs) > 8 else layouts
             previous_row = row
             previous_text_row = visible
             if previous_styles is not None and key == previous_key:
@@ -540,7 +547,7 @@ class AnsiTerminalTranscript:
                 continue
             # A partial line owns its prefix cells and styles. Its first
             # continuation must be appended even if the suffix looks familiar.
-            if not self._line and layouts and (cached := layouts.get(key)) is not None:
+            if not self._line and (cached := cache.get(key) or packet_layouts.get(key)) is not None:
                 previous_styles, self._style = cached
                 previous_key = key
                 self._lines.append(visible)
@@ -559,16 +566,16 @@ class AnsiTerminalTranscript:
                     self._styles = previous_styles
                 previous_styles = self._styles
                 previous_key = key
-                if len(layouts) < _LOG_LAYOUT_LIMIT:
-                    layouts[key] = previous_styles, self._style
-                    if len(visible) > 256 or len(runs) > 8:
-                        keep_layouts = False
+                if cache is layouts and len(layouts) == _LOG_LAYOUT_LIMIT:
+                    oldest = next(iter(layouts))
+                    evicted = layouts.pop(oldest)
+                    # A later row in this packet can still reuse the layout.
+                    if len(packet_layouts) < _LOG_LAYOUT_LIMIT:
+                        packet_layouts[oldest] = evicted
+                if len(cache) < _LOG_LAYOUT_LIMIT:
+                    cache[key] = previous_styles, self._style
             self._line_styles.append(self._styles)
             self._styles = []
-        # Limit unusually wide or dense layouts to the current packet.
-        # A full cache also starts fresh so new output can replace old shapes.
-        if not keep_layouts or len(layouts) == _LOG_LAYOUT_LIMIT:
-            layouts.clear()
         self._column = 0
         self._normal_cursor_row = len(self._lines)
         self._trim_normal_scrollback()
@@ -678,10 +685,16 @@ class AnsiTerminalTranscript:
         self._mouse_encoding = 0
         return self.text()
 
-    def text(self) -> str:
+    def text(self, *, cache_styles: bool = True) -> str:
         if self._alternate_screen:
             return "\n".join(line for line, _styles in self._alternate_render_rows())
         if self._text_cache is None:
+            if not cache_styles and not self.primary_reflow and self._render_rows_cache is None:
+                # Let range queries materialize only the styles they need.
+                lines = [line if isinstance(line, str) else "".join(line) for line in self._lines]
+                lines.append("".join(self._line))
+                self._text_cache = "\n".join(lines)
+                return self._text_cache
             rows = self._cached_render_rows()
             if self.primary_reflow:
                 self._text_cache = "".join(

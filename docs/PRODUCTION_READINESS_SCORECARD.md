@@ -264,6 +264,48 @@ Vim screen restoration and terminal modes. All three local reports recorded
 `production_acceptance: false`. GitHub listed zero repository runners for
 the protected platform and native parity workflows.
 
+## v1.0.37 preview evidence and current certification gaps
+
+The [immutable v1.0.37 unsigned preview](https://github.com/Yunushan/remote-ops-workspace/releases/tag/v1.0.37)
+resolves to [the preview commit](https://github.com/Yunushan/remote-ops-workspace/commit/78b29d4c75283cd823a194285bb061058be0acfb).
+[Main CI](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50595487667)
+recorded 73 passing checks and one skipped job for the signed Windows XP
+candidate. All ten [unsigned publishing jobs](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50736656863/attempts/1)
+passed. A separate download check hashed all 48 assets. The hashes matched
+the verified build statement for the exact tag, commit and workflow. A
+2026-12-21 inventory check matched all 48 recorded hashes to the immutable
+release. The retained reports cover seven builder inventories, 21 native
+packages, 14 frozen desktop startup checks and both Linux DEB loader probes.
+
+Separate Debian amd64 preparation runs on `a6c281d` produced a
+[MobApt cache](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798676180)
+with Bash `5.2.37-2+b10` and tree `2.2.1-1`, and an
+[Xvfb input](https://github.com/Yunushan/remote-ops-workspace/actions/runs/50798865728)
+at `2:21.1.7-3+deb12u13`. The downloaded ZIPs matched the GitHub artifact
+digests. The audit verified the cache manifests, embedded package and
+copyright digests, and matched the Xvfb DEB against its retained Debian
+package metadata. These rehearsals verify input preparation. Production
+parity still requires a sealed target build and independent acceptance.
+
+The authenticated governance check passed for the exact preview tag. The
+optional stricter policy audit found no required approving review and no
+signed-commit enforcement. Independent signed governance evidence remains
+a required input.
+
+The live audit on 2026-12-21 found no open code scanning or Dependabot alerts
+and found the following remaining prerequisites.
+
+| Area | Evidence still required |
+| --- | --- |
+| Native signing and promotion | The protected release environment has zero signing secrets. A new release version needs Windows signing, macOS signing and notarization, plus signed MSI upgrade recovery. |
+| Independent approval | Enroll independent compliance and governance reviewers. Bind both signed decisions to the exact production source and evidence. |
+| Protected platforms | The repository has zero registered self-hosted runners. The four protected platform records still need their required hosts, captures and independent approval. |
+| Strict parity | The smart-card, shared transport and Professional review environments are absent. The eight articles still need reviewed release-bound evidence. |
+
+The last numeric engineering assessment remains **82 / 100**. This checkpoint
+adds verified preview and policy evidence. The strict gate still requires
+the independent inputs above.
+
 ## Latest numeric assessment
 
 This assessment covers the immutable unsigned preview. Both Intel and

@@ -12,6 +12,16 @@ def test_python_support_checker_passes_current_tree() -> None:
     assert checker.main() == 0
 
 
+def test_macos_python315_must_remain_on_each_host() -> None:
+    checker = load_checker()
+    source = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for runner in ("macos-15-intel", "macos-26-intel", "macos-15", "macos-26"):
+        excluded = f'          - {{os: {runner}, python-version: "3.15"}}'
+        workflow = source.replace("        exclude:", "        exclude:\n" + excluded, 1)
+        errors = checker.check_python_support({".github/workflows/ci.yml": workflow})
+        assert f"ci workflow missing {runner} Python 3.15 host row" in errors
+
+
 def test_python_readiness_requires_successful_coverage() -> None:
     checker = load_checker()
     source = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")

@@ -69,6 +69,15 @@ code from the checked-out branch, so use manual commands for untrusted changes.
 ### Hosted checks
 
 GitHub Actions runs the quick profile before allocating the CI matrices.
+The normal test matrix runs 20 jobs on pull requests and 32 on main.
+Both run Python 3.10 through 3.15 on Linux and Windows x64 and 3.15 on
+Linux and Windows ARM64. Both test 3.15 on macOS 15 and 26 on Intel and
+Apple Silicon. PRs also run 3.10 on macOS 15 Intel and 3.12 on macOS 26
+Apple Silicon. Main retains all 18 macOS combinations, including 3.10
+and 3.11 on macOS 15 Intel and 3.12 through 3.15 on all four hosts.
+The separate minimum Qt, optional dependency, packaging and Apple SDK
+checks still run on both events.
+
 The protected policy check fails explicitly if preflight fails. CodeQL and
 the separate candidate and browser workflows remain independent. A newer PR
 push cancels superseded candidate and browser runs. Manual candidate dispatches

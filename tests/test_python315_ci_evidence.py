@@ -68,6 +68,25 @@ def test_exact_successful_push_run_and_readiness_job_pass() -> None:
     assert evidence.validate_readiness_job(_jobs(), run=run) == []
 
 
+@pytest.mark.parametrize(("run_id", "error"), [
+    (123, "duplicate"),
+    ("124", "positive integer"),
+    (True, "positive integer"),
+])
+def test_ambiguous_retry_cannot_fall_back_to_a_green_run(run_id, error) -> None:
+    payload = _runs()
+    retry = dict(payload["workflow_runs"][0], id=run_id, run_attempt=2, conclusion="failure")
+    payload["workflow_runs"].append(retry)
+    payload["total_count"] = 2
+
+    run, errors = evidence.select_exact_push_run(
+        payload, repository="example/project", sha=SHA, branch="main",
+    )
+
+    assert run is None
+    assert len(errors) == 1 and error in errors[0]
+
+
 def test_latest_matching_run_must_succeed() -> None:
     payload = _runs(run_id=123)
     payload["workflow_runs"].append(_runs(conclusion="failure", run_id=124)["workflow_runs"][0])

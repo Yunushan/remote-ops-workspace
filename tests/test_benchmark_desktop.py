@@ -183,6 +183,21 @@ def test_gap_excludes_warmup_missing_and_boundary_echoes():
     assert gap == {"start_ms": 1000, "duration_ms": 3000, "overlapping_samples": [1, 2]}
 
 
+def test_scheduled_paint_reports_delay_before_dispatch_and_preserves_missing_echoes():
+    report = bench.scheduled_paint_report([1, 393, 152], [17, 52, 59], True)
+    assert report == {
+        "scheduled_paint_samples_ms": [18, 445, 211],
+        "scheduled_paint_p95_ms": 445,
+        "worst_scheduled_paint": {
+            "sample": 1, "scheduled_to_paint_ms": 445, "dispatch_late_ms": 393, "dispatch_to_paint_ms": 52,
+        },
+    }
+    incomplete = bench.scheduled_paint_report([1, 393, 152], [17, None, 59], False)
+    assert incomplete["scheduled_paint_samples_ms"] == [18, None, 211]
+    assert incomplete["scheduled_paint_p95_ms"] is None
+    assert incomplete["worst_scheduled_paint"]["sample"] == 2
+
+
 @pytest.mark.parametrize("action", ["Windowed", "Minimized", "Hidden", "error"])
 def test_load_visibility_is_recorded_and_disconnected(monkeypatch, action):
     slots = []
@@ -196,7 +211,7 @@ def test_load_visibility_is_recorded_and_disconnected(monkeypatch, action):
             raise RuntimeError("producer stopped")
         probes[0].paint += 1
         slots[0](SimpleNamespace(name=action))
-        return {"p95_ms": 20, "samples_ms": [20]}
+        return {"p95_ms": 20, "samples_ms": [20], "scheduled_paint_p95_ms": 25}
 
     monkeypatch.setattr(bench, "run_load", load)
     if action == "error":
@@ -206,6 +221,7 @@ def test_load_visibility_is_recorded_and_disconnected(monkeypatch, action):
         result = bench.observed_load(window, [probe], 0, 1)
         assert result["samples_ms"] == [20]
         assert result["p95_ms"] == (20 if action == "Windowed" else None)
+        assert result["scheduled_paint_p95_ms"] == (25 if action == "Windowed" else None)
         assert [(r["state"], r["paints"]) for r in result["visibility_events"]] == [("Windowed", 3), (action, 4)]
     assert not slots
 

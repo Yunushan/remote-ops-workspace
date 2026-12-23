@@ -182,8 +182,23 @@ def test_ci_caches_only_preflight_downloads_and_locked_server_dependencies() -> 
         "            ${{ matrix.bootstrap_lock }}\n"
         "            ${{ matrix.lock }}\n"
     ) in block
-    for job in ("mobile-web", "android-emulator-web", "ios-simulator-web", "apple-27-validation"):
+    for job in ("mobile-web", "ios-simulator-web", "apple-27-validation"):
         assert f"        run: {checker.MOBILE_INSTALL}" in checker.workflow_job_block(source, job).splitlines()
+
+
+def test_android_matrix_requires_shared_static_checks_before_emulation() -> None:
+    checker = _load_checker()
+    source = checker.CI_WORKFLOW.read_text(encoding="utf-8")
+    android = checker.workflow_job_block(source, "android-emulator-web")
+    assert "pytest" not in android
+    assert checker.check_android_emulator_web_job(source.replace("    needs: mobile-web", ""))
+    mobile = checker.workflow_job_block(source, "mobile-web")
+    for suffix in (" || true", " -k subset"):
+        changed = mobile.replace("tests/test_mobile_support.py", "tests/test_mobile_support.py" + suffix)
+        assert checker.check_mobile_web_job(source.replace(mobile, changed))
+    for step in ("if: false", "continue-on-error: true"):
+        changed = mobile.replace("        run: python -m pytest", f"        {step}\n        run: python -m pytest")
+        assert checker.check_mobile_web_job(source.replace(mobile, changed))
 
 
 def test_ci_workflow_requires_cross_platform_gui_type_safety() -> None:

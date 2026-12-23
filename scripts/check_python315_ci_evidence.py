@@ -185,10 +185,11 @@ def select_exact_push_run(
         return None, [
             f"no {EXPECTED_WORKFLOW_PATH} push run matches {repository}@{branch} SHA {sha}"
         ]
-    valid_ids = [run for run in candidates if _positive_int(run.get("id"))]
-    if not valid_ids:
+    if any(not _positive_int(run.get("id")) for run in candidates):
         return None, ["matching CI workflow runs must have positive integer ids"]
-    run = max(valid_ids, key=lambda item: int(item["id"]))
+    if len({run["id"] for run in candidates}) != len(candidates):
+        return None, ["matching CI workflow runs contain duplicate run ids"]
+    run = max(candidates, key=lambda item: item["id"])
     errors: list[str] = []
     for field in ("repository", "head_repository"):
         identity = run.get(field)

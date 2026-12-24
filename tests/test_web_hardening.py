@@ -40,7 +40,7 @@ def _live_server(
     handler_type = type("TestWebHandler", (handler_base,), {"api": api})
     handler = partial(handler_type, directory=str(directory))
     with ReusableTCPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         try:
             host, port = server.server_address
@@ -113,7 +113,7 @@ def test_web_handler_emits_security_headers(tmp_path: Path) -> None:
     (tmp_path / "index.html").write_text("<!doctype html><title>ok</title>", encoding="utf-8")
     handler = partial(QuietHandler, directory=str(tmp_path))
     with ReusableTCPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         try:
             host, port = server.server_address
@@ -151,7 +151,7 @@ def test_web_handler_serves_enterprise_policy_endpoint(tmp_path: Path) -> None:
     os.environ["ROW_HOME"] = str(tmp_path)
     handler = partial(QuietHandler, directory=str(tmp_path))
     with ReusableTCPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         try:
             host, port = server.server_address
@@ -184,7 +184,7 @@ def test_web_handler_serves_enterprise_policy_endpoint(tmp_path: Path) -> None:
 def test_web_handler_serves_unauthenticated_liveness_endpoint(tmp_path: Path) -> None:
     handler = partial(QuietHandler, directory=str(tmp_path))
     with ReusableTCPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         try:
             host, port = server.server_address
@@ -560,7 +560,7 @@ def test_browser_profile_api_serves_authenticated_http_catalogue(tmp_path: Path)
     handler_type = type("ApiHandler", (QuietHandler,), {"api": WebProfileApi(store, token)})
     handler = partial(handler_type, directory=str(tmp_path))
     with ReusableTCPServer(("127.0.0.1", 0), handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
         try:
             host, port = server.server_address
@@ -601,15 +601,19 @@ def test_browser_profile_api_authenticates_every_api_endpoint(tmp_path: Path) ->
         assert headers["cache-control"] == "no-store"
         assert json.loads(body) == {"api_version": 1, "profile_count": 0, "status": "ok"}
 
-        status, headers, body = _http_request(
+        # The server can reject immediately after reading headers. Send this
+        # small POST together so a second write cannot race the Windows close.
+        response = _raw_http_request(
             address,
-            "/api/v1/profiles",
-            method="POST",
-            body=b"{}",
-            headers={"Content-Type": "application/json"},
+            b"POST /api/v1/profiles HTTP/1.1\r\n"
+            b"Host: 127.0.0.1\r\n"
+            b"Content-Type: application/json\r\n"
+            b"Content-Length: 2\r\n\r\n{}",
         )
-        assert status == 401
-        assert headers["connection"] == "close"
+        raw_headers, body = response.split(b"\r\n\r\n", 1)
+        lines = raw_headers.split(b"\r\n")
+        assert lines[0].split()[1] == b"401"
+        assert b"connection: close" in [line.lower() for line in lines[1:]]
         assert body == b""
 
 

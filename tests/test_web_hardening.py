@@ -992,6 +992,7 @@ def _run_web_policy_harness(
     *,
     timeout: float = 10,
     cleanup_timeout: float = 5,
+    post_result_timeout: float | None = None,
 ) -> dict:
     """Retain result-vs-exit evidence; preserve timeout/nonzero as failures."""
     report = {
@@ -1049,6 +1050,11 @@ def _run_web_policy_harness(
                 report["complete_result"] = result is not None
                 observed_at = time.monotonic()
                 report["last_observation_elapsed_seconds"] = observed_at - started
+                if result is not None and post_result_timeout is not None:
+                    # Repeated reads must never extend either deadline.
+                    first = report.setdefault("first_result_elapsed_seconds", observed_at - launched_at)
+                    deadline = min(deadline, launched_at + first + post_result_timeout)
+                    report["effective_timeout_seconds"] = deadline - launched_at
                 if observed_at >= deadline:
                     report["timed_out"] = True
                     raise TimeoutError(
@@ -1156,18 +1162,26 @@ raise SystemExit(1 if mode=="nonzero" else 0)
         )
         with pytest.raises(error):
             _run_web_policy_harness(
-                command, result_path, "pending", "this-run", timeout=fixture_timeout
+                command, result_path, "pending", "this-run", timeout=fixture_timeout,
+                # Give slow runners the full startup budget before bounding the deliberate hang.
+                post_result_timeout=0.2 if mode == "complete-hang" else None,
             )
     report = json.loads(result_path.with_suffix(".runner.json").read_text())
     assert report["child_reaped"] is True
     if mode.endswith("hang"):
         assert report["cleanup_requested"] is True
         assert report["pre_cleanup_returncode"] is None
+        assert report["final_returncode"] != 0
+        assert report["timed_out"] is True
     elif mode in ("success", "nonzero"):
         assert report["cleanup_requested"] is False
         assert report["pre_cleanup_returncode"] == (1 if mode == "nonzero" else 0)
     if mode == "complete-hang":
-        assert report["result_exists"] and report["complete_result"] and report["timed_out"]
+        assert report["result_exists"] and report["complete_result"]
+        assert report["effective_timeout_seconds"] == pytest.approx(
+            min(fixture_timeout, report["first_result_elapsed_seconds"] + 0.2)
+        )
+        assert report["elapsed_seconds"] >= report["effective_timeout_seconds"]
     elif mode == "no-result-hang":
         assert report["result_exists"] is False and report["complete_result"] is False
 
@@ -1213,7 +1227,10 @@ time.sleep(60)
     assert _completed_web_policy_result(published, "pending", "this-run")["saved"] == 0
 
 
-def test_zero_exit_and_complete_record_observed_after_deadline_still_fail(tmp_path, monkeypatch):
+@pytest.mark.parametrize("post_result_timeout", [None, 0.2])
+def test_zero_exit_and_complete_record_observed_after_deadline_still_fail(
+    tmp_path, monkeypatch, post_result_timeout
+):
     result_path = tmp_path / "result.json"
     result_path.write_text(
         json.dumps(
@@ -1246,7 +1263,8 @@ def test_zero_exit_and_complete_record_observed_after_deadline_still_fail(tmp_pa
     )
     with pytest.raises(TimeoutError, match="complete_result=True"):
         _run_web_policy_harness(
-            ["harmless-placeholder"], result_path, "pending", "this-run", timeout=1
+            ["harmless-placeholder"], result_path, "pending", "this-run", timeout=1,
+            post_result_timeout=post_result_timeout,
         )
     report = json.loads(result_path.with_suffix(".runner.json").read_text())
     assert report["timed_out"] and report["complete_result"] and report["child_reaped"]

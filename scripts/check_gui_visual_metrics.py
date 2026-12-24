@@ -105,7 +105,7 @@ def check_metric_images(
             errors.append(f"{collection_label} {preset_id} image missing: {display(path)}")
             continue
         try:
-            image = read_png_rgb(path)
+            image = read_png_rgb(path, max_pixels=expected_size[0] * expected_size[1])
         except ValueError as exc:
             errors.append(str(exc))
             continue
@@ -314,17 +314,27 @@ def preview_images_by_state_preview(manifest: dict[str, Any]) -> dict[str, str]:
 
 def check_region(preset_id: str, image: PngImage, region: dict[str, Any]) -> list[str]:
     region_id = str(region["id"])
-    pixels = list(region_pixels(image, tuple(region["box"])))
+    left, top, right, bottom = region["box"]
+    pixels: list[tuple[int, int, int]] = []
+    for y in range(top, bottom):
+        offset = y * image.width
+        pixels.extend(image.pixels[offset + left : offset + right])
     if not pixels:
         return [f"{preset_id}.{region_id} has no pixels"]
-    mean_luminance = sum(map(luminance, pixels)) / len(pixels)
+    colors = set(pixels)
+    # Preserve the original summation order even for overlapping regions.
+    if len(colors) * 2 < len(pixels):
+        levels = {color: luminance(color) for color in colors}
+        mean_luminance = sum(map(levels.__getitem__, pixels)) / len(pixels)
+    else:
+        mean_luminance = sum(map(luminance, pixels)) / len(pixels)
     minimum, maximum = region["mean_luminance"]
     errors: list[str] = []
     if not minimum <= mean_luminance <= maximum:
         errors.append(
             f"{preset_id}.{region_id} mean luminance {mean_luminance:.1f} outside expected {minimum:.1f}-{maximum:.1f}"
         )
-    unique_colors = len(set(pixels))
+    unique_colors = len(colors)
     min_unique = int(region["min_unique_colors"])
     if unique_colors < min_unique:
         errors.append(f"{preset_id}.{region_id} unique colors {unique_colors} below expected {min_unique}")
@@ -559,14 +569,6 @@ def paeth(left: int, up: int, upper_left: int) -> int:
     if up_distance <= upper_left_distance:
         return up
     return upper_left
-
-
-def region_pixels(image: PngImage, box: tuple[int, int, int, int]):
-    left, top, right, bottom = box
-    for y in range(top, bottom):
-        row_offset = y * image.width
-        for x in range(left, right):
-            yield image.pixels[row_offset + x]
 
 
 def luminance(pixel: tuple[int, int, int]) -> float:

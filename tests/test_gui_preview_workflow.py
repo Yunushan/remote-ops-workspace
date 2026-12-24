@@ -228,6 +228,36 @@ def test_rgb_and_rgba_previews_preserve_up_filtered_pixels(tmp_path: Path) -> No
         ]
 
 
+def test_region_metrics_preserve_pixel_order_and_color_counts() -> None:
+    checker = _load_visual_metrics_checker()
+    for distinct in (1, 3, 12):
+        pixels = [(i % distinct, 20, 240) for i in range(20)]
+        image = checker.PngImage(5, 4, pixels)
+        samples = [pixels[y * 5 + x] for y in range(1, 4) for x in range(1, 5)]
+        mean = sum(map(checker.luminance, samples)) / len(samples)
+        colors = len(set(samples))
+        region = {
+            "id": "panel", "box": [1, 1, 5, 4], "mean_luminance": [mean, mean],
+            "min_unique_colors": colors,
+        }
+        assert checker.check_region("test", image, region) == []
+        region["min_unique_colors"] = colors + 1
+        assert checker.check_region("test", image, region) == [
+            f"test.panel unique colors {colors} below expected {colors + 1}"
+        ]
+
+
+def test_oversized_preview_is_rejected_before_decompression(monkeypatch) -> None:
+    checker = _load_visual_metrics_checker()
+
+    def unexpected_decode():
+        raise AssertionError("oversized preview reached decompression")
+
+    monkeypatch.setattr(checker.zlib, "decompressobj", unexpected_decode)
+    errors = checker.check_metric_images("preset", {"sample": {}}, {"sample": "mobaxterm.png"}, (1, 1))
+    assert len(errors) == 1 and "outside the supported bounds" in errors[0]
+
+
 def test_gui_visual_metrics_checker_passes_current_tree() -> None:
     checker = _load_visual_metrics_checker()
 

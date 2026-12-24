@@ -1570,6 +1570,7 @@ if (!pendingRequest || typeof pendingRequest.then !== 'function') {
         str(result_path.with_suffix(".progress.json")),
     ]
     if mode == "synchronous-stall":
+        command.append("--stall-probe")
         with pytest.raises(RuntimeError, match="exited nonzero"):
             _run_web_policy_harness(command, result_path, "pending", "browser-probe", timeout=30)
         assert result_path.with_suffix(".stderr.log").read_text().strip() == "ERR_SCRIPT_EXECUTION_TIMEOUT"
@@ -1579,6 +1580,9 @@ if (!pendingRequest || typeof pendingRequest.then !== 'function') {
         assert result["saved"] == 0 and result["blocked"] == "enterprise policy is unavailable"
     report = json.loads(result_path.with_suffix(".runner.json").read_text())
     assert report["child_reaped"] is True and report["cleanup_requested"] is False
+    if mode == "synchronous-stall":
+        assert report["final_returncode"] == 1
+        assert report["milestones"] == ["harness-start", "require-enter", "exit-event"]
     assert report["complete_result"] is (mode == "browser-context")
     assert report.get("timed_out", False) is False
 

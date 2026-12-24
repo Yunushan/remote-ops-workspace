@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 // Keep source, completion and progress separate so the parent can diagnose
 // where execution stopped without accepting an unobserved completion.
-const [appPath, scenario, outputPath, nonce, progressPath] = process.argv.slice(2);
+const [appPath, scenario, outputPath, nonce, progressPath, probe] = process.argv.slice(2);
 const marks = [];
 const started = process.hrtime.bigint();
 const renameWait = new Int32Array(new SharedArrayBuffer(4));
@@ -106,7 +106,8 @@ milestone('require-enter');
 try {
   vm.runInNewContext(fs.readFileSync(appPath, 'utf8'), browser, {
     filename: appPath,
-    timeout: 5000,
+    // Only the deliberate infinite loop needs a short CPU budget.
+    timeout: probe === '--stall-probe' ? 250 : 5000,
   });
 } catch (error) {
   if (error.code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;

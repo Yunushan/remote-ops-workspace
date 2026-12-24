@@ -19,14 +19,22 @@ def release(tag="v1.0.37", preview=True):
     }
 
 
-@pytest.fixture
-def updates(tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def update_app():
     pytest.importorskip("PyQt6")
+    from PyQt6.QtWidgets import QApplication
+
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
+        yield QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def update_io(update_app, tmp_path, monkeypatch):
     from PyQt6.QtCore import QObject, pyqtSignal
     from PyQt6.QtNetwork import QNetworkReply
 
     from remote_ops_workspace import gui_updates
-    from remote_ops_workspace.gui import create_main_window
 
     class Reply(QObject):
         finished = pyqtSignal()
@@ -78,21 +86,81 @@ def updates(tmp_path, monkeypatch):
 
     def get(self, request):
         reply = Reply(request)
+        reply.setParent(self)
         requests.append(reply)
         return reply
 
-    monkeypatch.setenv("QT_QPA_PLATFORM", os.getenv("QT_QPA_PLATFORM", "offscreen"))
     monkeypatch.setenv("ROW_HOME", str(tmp_path / "workspace"))
     monkeypatch.setattr(gui_updates, "__version__", "1.0.36")
     monkeypatch.setattr(gui_updates.QNetworkAccessManager, "get", get)
     monkeypatch.setattr(gui_updates.QDesktopServices, "openUrl", lambda url: visits.append(url.toString()) or True)
+    return SimpleNamespace(module=gui_updates, app=update_app, requests=requests, visits=visits)
+
+
+@pytest.fixture
+def updates(update_io):
+    from PyQt6.QtWidgets import QWidget
+
+    from remote_ops_workspace.gui_menus import WindowMenus
+
+    # Exercise the real update action without starting unrelated workspace timers.
+    class UpdateHost(QWidget, WindowMenus):
+        update_dialog = None
+
+    window = update_io.window = UpdateHost()
+    try:
+        yield update_io
+    finally:
+        if window.update_dialog is not None:
+            window.update_dialog.reject()
+        _dispose_window(window)
+
+
+@pytest.fixture
+def workspace_updates(update_io):
+    from remote_ops_workspace.gui import create_main_window
+
     app, window = create_main_window(["check-for-updates"], show=True)
-    window.resize(1280, 800)
-    app.processEvents()
-    assert not requests
-    yield SimpleNamespace(module=gui_updates, app=app, window=window, requests=requests, visits=visits)
+    update_io.window = window
+    try:
+        window.resize(1280, 800)
+        app.processEvents()
+        assert not update_io.requests
+        yield update_io
+    finally:
+        _dispose_window(window)
+
+
+def _dispose_window(window):
+    from PyQt6.QtCore import QCoreApplication, QEvent
+
+    # processEvents() can dispatch unrelated timer slots while mocks are
+    # installed and does not reliably deliver DeferredDelete outside exec().
     window.close()
-    app.processEvents()
+    window.deleteLater()
+    QCoreApplication.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+
+
+def test_update_teardown_destroys_owned_timers_without_dispatching_other_windows(updates):
+    from PyQt6 import sip
+    from PyQt6.QtCore import QTimer
+
+    dialog = updates.module.UpdateDialog(updates.window)
+    dialog.show()
+    dialog.check()
+    deadline = dialog._deadline
+    assert deadline.isActive()
+    other = QTimer()
+    fired = []
+    other.timeout.connect(lambda: fired.append(True))
+    other.start(0)
+    try:
+        _dispose_window(dialog)
+        assert not fired
+        assert sip.isdeleted(deadline) and sip.isdeleted(dialog)
+        assert updates.requests[-1].aborted
+    finally:
+        other.stop()
 
 
 def test_release_selection_is_numeric_and_ignores_noncanonical_or_private_entries(updates):
@@ -109,8 +177,10 @@ def test_release_selection_is_numeric_and_ignores_noncanonical_or_private_entrie
         ui.latest_release(json.dumps(release()).encode(), previews=False)
 
 
-def test_update_dialog_text_contrasts_with_each_workspace_background(updates):
+def test_update_dialog_text_contrasts_with_each_workspace_background(workspace_updates):
     from PyQt6.QtGui import QPalette
+
+    updates = workspace_updates
 
     def luminance(color):
         def linear(value):
@@ -134,7 +204,8 @@ def test_update_dialog_text_contrasts_with_each_workspace_background(updates):
         dialog.deleteLater()
 
 
-def test_help_workspaces_and_native_status_share_a_single_on_demand_check(updates):
+def test_help_workspaces_and_native_status_share_a_single_on_demand_check(workspace_updates):
+    updates = workspace_updates
     window = updates.window
     ui = updates.module
     assert window.update_dialog is None
@@ -215,7 +286,8 @@ def test_check_failures_offer_retry_without_installing_or_launching(updates, mon
     assert updates.visits == ["https://github.com/Yunushan/remote-ops-workspace/releases"]
 
 
-def test_deadline_abort_size_cap_and_user_cancel_ignore_stale_results(updates):
+def test_deadline_abort_size_cap_and_user_cancel_ignore_stale_results(workspace_updates):
+    updates = workspace_updates
     window = updates.window
     window.check_for_updates()
     dialog = window.update_dialog
@@ -251,7 +323,7 @@ def test_unreadable_policy_stops_network_and_browser(updates, monkeypatch, error
     def broken():
         raise error("sensitive policy contents")
 
-    monkeypatch.setattr(ui.enterprise_policy, "load_enterprise_policy", broken)
+    monkeypatch.setattr(ui, "enterprise_policy", SimpleNamespace(load_enterprise_policy=broken))
     dialog.open_page.click()
     assert not updates.visits and not dialog.open_page.isVisible()
     window.check_for_updates()

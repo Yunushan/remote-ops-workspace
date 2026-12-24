@@ -66,6 +66,27 @@ def test_release_badges_link_to_published_previews_in_both_languages(monkeypatch
     assert errors[0].startswith(f"{readme} missing release badge: [![unsigned previews]")
 
 
+def test_release_docs_read_once_per_check_and_detect_new_wrapped_guidance(monkeypatch) -> None:
+    checker = load_script("check_release_truth")
+    original = checker.read
+    seen = set()
+    extra = ""
+
+    def read(path):
+        assert path not in seen
+        seen.add(path)
+        return original(path) + (extra if path == "docs/RELEASE_STRATEGY.md" else "")
+
+    monkeypatch.setattr(checker, "read", read)
+    assert checker.check_release_docs() == []
+    seen.clear()
+    extra = "\nsource-head-bound accepted\n  evidence artifacts\n"
+    assert checker.check_release_docs() == [
+        "release docs still advertise stale platform evidence workflow guidance: "
+        "source-head-bound accepted evidence artifacts"
+    ]
+
+
 def test_release_docs_follow_project_version_and_reject_stale_asset_arches(monkeypatch) -> None:
     checker = load_script("check_release_truth")
     version_errors: list[str] = []

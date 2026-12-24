@@ -1319,14 +1319,8 @@ def check_release_docs() -> list[str]:
         return errors
     readme = normalize_markdown_pipes(read("README.md"))
     release_strategy = normalize_markdown_pipes(read("docs/RELEASE_STRATEGY.md"))
-    docs = "\n".join(
-        normalize_markdown_pipes(read(path))
-        for path in (
-            "docs/PLATFORM_SUPPORT.md",
-            "docs/RELEASE_STRATEGY.md",
-        )
-    )
-    docs = "\n".join((readme, docs))
+    platform_support = normalize_markdown_pipes(read("docs/PLATFORM_SUPPORT.md"))
+    docs = normalize_snippet_text("\n".join((readme, platform_support, release_strategy)))
     turkish_readme = normalize_markdown_pipes(read("README.tr.md"))
     for path, content in (("README.md", readme), ("README.tr.md", turkish_readme)):
         for badge in REQUIRED_RELEASE_BADGES:
@@ -1334,22 +1328,26 @@ def check_release_docs() -> list[str]:
             if expected not in content:
                 errors.append(f"{path} missing release badge: {expected}")
     readme_release_section = bounded_section(readme, "The release workflow starts", "Release phases:")
+    # Keep literal badge and section checks on the original Markdown.
+    readme_release_section = normalize_snippet_text(readme_release_section)
+    release_strategy = normalize_snippet_text(release_strategy)
+    turkish_readme = normalize_snippet_text(turkish_readme)
     for snippet in REQUIRED_DOC_SNIPPETS:
         expected = snippet.replace("<project.version>", version)
-        if not contains_snippet(docs, expected) and not contains_snippet(docs, snippet):
+        if normalize_snippet_text(expected) not in docs and normalize_snippet_text(snippet) not in docs:
             errors.append(f"release docs missing workflow artifact truth snippet: {expected}")
     if not readme_release_section:
         errors.append("README.md missing release workflow truth section")
     else:
         for snippet in REQUIRED_README_RELEASE_SECTION_SNIPPETS:
-            if not contains_snippet(readme_release_section, snippet):
+            if normalize_snippet_text(snippet) not in readme_release_section:
                 errors.append(f"README.md release section missing protected platform evidence truth snippet: {snippet}")
     for snippet in REQUIRED_RELEASE_STRATEGY_SNIPPETS:
-        if not contains_snippet(release_strategy, snippet):
+        if normalize_snippet_text(snippet) not in release_strategy:
             errors.append(f"docs/RELEASE_STRATEGY.md missing pre-release platform import truth snippet: {snippet}")
     for snippet in REQUIRED_TURKISH_DOC_SNIPPETS:
         expected = snippet.replace("<project.version>", version)
-        if not contains_snippet(turkish_readme, expected):
+        if normalize_snippet_text(expected) not in turkish_readme:
             errors.append(f"README.tr.md missing protected platform evidence truth snippet: {expected}")
     for snippet in STALE_TURKISH_RELEASE_SNIPPETS:
         if contains_exact_release_version_snippet(turkish_readme, snippet):
@@ -1359,7 +1357,7 @@ def check_release_docs() -> list[str]:
             if stale in docs:
                 errors.append(f"release docs still advertise stale default artifact pattern: {stale}")
     for snippet in STALE_PLATFORM_EVIDENCE_SNIPPETS:
-        if contains_snippet(docs, snippet):
+        if normalize_snippet_text(snippet) in docs:
             errors.append(f"release docs still advertise stale platform evidence workflow guidance: {snippet}")
     return errors
 
@@ -1634,10 +1632,6 @@ def parse_inline_needs(raw: str) -> set[str]:
 
 def normalize_markdown_pipes(text: str) -> str:
     return text.replace("\\|", "|")
-
-
-def contains_snippet(text: str, snippet: str) -> bool:
-    return normalize_snippet_text(snippet) in normalize_snippet_text(text)
 
 
 def contains_exact_release_version_snippet(text: str, snippet: str) -> bool:

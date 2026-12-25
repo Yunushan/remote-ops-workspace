@@ -1,4 +1,4 @@
 -e .[desktop,security,dev]
 -r tests/fixtures/ci-fast.txt
-mypy==2.4.1
+mypy==2.5.0
 pip-audit==2.10.1
